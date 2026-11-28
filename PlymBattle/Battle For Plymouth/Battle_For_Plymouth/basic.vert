@@ -22,6 +22,8 @@ out vec2 vUV;
 
 layout(location = 2) in vec3 aMapColor;
 out vec3 vMapColor;
+layout(location = 3) in vec3 aSurfaceNormal;
+out vec3 vSurfaceNormal;
 
 uniform bool uMapPreview;
 uniform mat4 uModel;
@@ -40,6 +42,7 @@ void main()
     }
 
     vMapColor = aMapColor;
+    vSurfaceNormal = vec3(0.0);
 
     //map vertices go from mesh-local space to world space, then to camera space.
     if (uMapPreview) {
@@ -47,6 +50,9 @@ void main()
 
         vPosition = world;
         vUV = aUV;
+        if (dot(aSurfaceNormal, aSurfaceNormal) > 0.0) {
+            vSurfaceNormal = transpose(inverse(mat3(uModel))) * aSurfaceNormal;
+        }
 
        vec3 offset = world - uMapEye;
 

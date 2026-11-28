@@ -114,6 +114,13 @@ def export_graphics():
  for o in objects:
   if o.get('replacement_source') and o.type=='MESH':replacement_groups.setdefault(o.data.name,[]).append(o)
  texture_cache={};runtime_stats=[];image_materials=set();packed_images={}
+ if terrain.data.uv_layers.active:
+  for material in terrain.data.materials:
+   if material and material.use_nodes and any(node.type=='TEX_IMAGE' and node.image for node in material.node_tree.nodes):
+    image_materials.add(material)
+  if image_materials:
+   terrain.data.uv_layers.active.active_render=True
+   for attribute in list(terrain.data.color_attributes):terrain.data.color_attributes.remove(attribute)
  def image_pixels(image):
   if image.name not in texture_cache:
    pixels=np.empty(len(image.pixels),np.float32);image.pixels.foreach_get(pixels)

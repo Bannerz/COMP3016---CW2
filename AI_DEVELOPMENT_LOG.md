@@ -59,7 +59,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — I questioned whether the first stair layouts were accessible. AI moved the flights inward using the ground-floor footprint and checked headroom above 46 treads and a clear path through each flue. In the earlier prototype, two full-map stair failures came from neighbouring foundations whose collision boxes extended past the visible stonework. Using the actual foundation mesh for collision resolved both. The automated capsule passed standing ascent and descent on 399 placed staircases. The geometry is AI-scripted and uses the supplied materials.
 
-**References** — [Medieval Townhouse](Plymouth_Editor/Templates/House_Medieval_Townhouse.blend), [Merchant House](Plymouth_Editor/Templates/House_Merchant_House.blend), [Narrow Row House](Plymouth_Editor/Templates/House_Narrow_Row_House.blend), [Weaver's Cottage](Plymouth_Editor/Templates/House_Weavers_Cottage.blend).
+**References** — [Medieval Townhouse](Plymouth_Editor/Templates/Buildings/House_Medieval_Townhouse.blend), [Merchant House](Plymouth_Editor/Templates/Buildings/House_Merchant_House.blend), [Narrow Row House](Plymouth_Editor/Templates/Buildings/House_Narrow_Row_House.blend), [Weaver's Cottage](Plymouth_Editor/Templates/Buildings/House_Weavers_Cottage.blend).
 
 ### AI-05 — Stone foundations and entrance meshes
 

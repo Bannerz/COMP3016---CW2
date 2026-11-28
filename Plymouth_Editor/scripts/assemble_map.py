@@ -114,6 +114,10 @@ for template_number, key in enumerate(template_keys, 1):
  for source in template_objects(col):
   if source.hide_render or source.get('editor_exclude'):continue
   mesh=mesh_from(source,graph);evaluated=source.evaluated_get(graph);m=evaluated.matrix_world.copy();values=props(source);bounds_points.extend(m@Vector(p) for p in evaluated.bound_box)
+  if source.get('editor_use_terrain_paint'):
+   mesh=mesh.copy()
+   mesh.materials.clear()
+   mesh.materials.append(fine_terrain.data.materials[0])
   # Newly added objects work without custom properties; unique names identify parts.
   part=values.get('source_part',values.get('editor_part_id',source.name));values['source_part']=part
   parts.append({'mesh':mesh,'matrix':m,'props':values,'part':part,'door':bool(source.get('interactive_door') or source.get('editor_role')=='door')})

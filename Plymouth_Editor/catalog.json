@@ -2,7 +2,7 @@
   "schema": 1,
   "assets": {
     "House_Gabled_Artisan_House": {
-      "file": "Templates/House_Gabled_Artisan_House.blend",
+      "file": "Templates/Buildings/House_Gabled_Artisan_House.blend",
       "collection": "ASSET | House_Gabled_Artisan_House",
       "kind": "house",
       "entry_asset": "Gabled_Artisan_House",
@@ -24,7 +24,7 @@
       ]
     },
     "House_Weavers_Cottage": {
-      "file": "Templates/House_Weavers_Cottage.blend",
+      "file": "Templates/Buildings/House_Weavers_Cottage.blend",
       "collection": "ASSET | House_Weavers_Cottage",
       "kind": "house",
       "entry_asset": "Weavers_Cottage",
@@ -58,7 +58,7 @@
       ]
     },
     "House_Narrow_Row_House": {
-      "file": "Templates/House_Narrow_Row_House.blend",
+      "file": "Templates/Buildings/House_Narrow_Row_House.blend",
       "collection": "ASSET | House_Narrow_Row_House",
       "kind": "house",
       "entry_asset": "Narrow_Row_House",
@@ -95,7 +95,7 @@
       ]
     },
     "House_Medieval_Townhouse": {
-      "file": "Templates/House_Medieval_Townhouse.blend",
+      "file": "Templates/Buildings/House_Medieval_Townhouse.blend",
       "collection": "ASSET | House_Medieval_Townhouse",
       "kind": "house",
       "entry_asset": "Medieval Townhouse",
@@ -132,7 +132,7 @@
       ]
     },
     "House_Merchant_House": {
-      "file": "Templates/House_Merchant_House.blend",
+      "file": "Templates/Buildings/House_Merchant_House.blend",
       "collection": "ASSET | House_Merchant_House",
       "kind": "house",
       "entry_asset": "Merchant_House",
@@ -169,7 +169,7 @@
       ]
     },
     "Church_St_Andrews_Minster": {
-      "file": "Templates/Church_St_Andrews_Minster.blend",
+      "file": "Templates/Buildings/Church_St_Andrews_Minster.blend",
       "collection": "ASSET | Church_St_Andrews_Minster",
       "kind": "church",
       "entry_asset": "St Andrews Minster",
@@ -198,7 +198,7 @@
       ]
     },
     "Trade_Watermill": {
-      "file": "Templates/Trade_Watermill.blend",
+      "file": "Templates/Buildings/Trade_Watermill.blend",
       "collection": "ASSET | Trade_Watermill",
       "kind": "trade",
       "entry_asset": "Watermill",
@@ -230,7 +230,7 @@
       ]
     },
     "Trade_Barn": {
-      "file": "Templates/Trade_Barn.blend",
+      "file": "Templates/Buildings/Trade_Barn.blend",
       "collection": "ASSET | Trade_Barn",
       "kind": "trade",
       "entry_asset": "Barn",
@@ -256,7 +256,7 @@
       ]
     },
     "Trade_Stable": {
-      "file": "Templates/Trade_Stable.blend",
+      "file": "Templates/Buildings/Trade_Stable.blend",
       "collection": "ASSET | Trade_Stable",
       "kind": "trade",
       "entry_asset": "Stable",
@@ -281,7 +281,7 @@
       ]
     },
     "Trade_Byre": {
-      "file": "Templates/Trade_Byre.blend",
+      "file": "Templates/Buildings/Trade_Byre.blend",
       "collection": "ASSET | Trade_Byre",
       "kind": "trade",
       "entry_asset": "Byre",
@@ -307,7 +307,7 @@
       ]
     },
     "Trade_Pigsty": {
-      "file": "Templates/Trade_Pigsty.blend",
+      "file": "Templates/Buildings/Trade_Pigsty.blend",
       "collection": "ASSET | Trade_Pigsty",
       "kind": "trade",
       "entry_asset": "Pigsty",
@@ -333,7 +333,7 @@
       ]
     },
     "Trade_Windmill": {
-      "file": "Templates/Trade_Windmill.blend",
+      "file": "Templates/Buildings/Trade_Windmill.blend",
       "collection": "ASSET | Trade_Windmill",
       "kind": "trade",
       "entry_asset": "Windmill",
@@ -359,7 +359,7 @@
       ]
     },
     "Trade_Blacksmith_Workshop": {
-      "file": "Templates/Trade_Blacksmith_Workshop.blend",
+      "file": "Templates/Buildings/Trade_Blacksmith_Workshop.blend",
       "collection": "ASSET | Trade_Blacksmith_Workshop",
       "kind": "trade",
       "entry_asset": "Blacksmith_Workshop",
@@ -387,7 +387,7 @@
       ]
     },
     "Trade_Fishery_Shed": {
-      "file": "Templates/Trade_Fishery_Shed.blend",
+      "file": "Templates/Buildings/Trade_Fishery_Shed.blend",
       "collection": "ASSET | Trade_Fishery_Shed",
       "kind": "trade",
       "entry_asset": "Fishery_Shed",
@@ -412,7 +412,7 @@
       ]
     },
     "Trade_Plymouth_Castle": {
-      "file": "Templates/Trade_Plymouth_Castle.blend",
+      "file": "Templates/Buildings/Trade_Plymouth_Castle.blend",
       "collection": "ASSET | Trade_Plymouth_Castle",
       "kind": "trade",
       "entry_asset": "Plymouth_Castle",
@@ -447,7 +447,7 @@
       ]
     },
     "Trade_Market_Produce_Stall": {
-      "file": "Templates/Trade_Market_Produce_Stall.blend",
+      "file": "Templates/Props/Trade_Market_Produce_Stall.blend",
       "collection": "ASSET | Trade_Market_Produce_Stall",
       "kind": "trade",
       "entry_asset": "Market_Produce_Stall",
@@ -470,7 +470,7 @@
       ]
     },
     "Trade_Market_Fish_Stall": {
-      "file": "Templates/Trade_Market_Fish_Stall.blend",
+      "file": "Templates/Props/Trade_Market_Fish_Stall.blend",
       "collection": "ASSET | Trade_Market_Fish_Stall",
       "kind": "trade",
       "entry_asset": "Market_Fish_Stall",
@@ -493,7 +493,7 @@
       ]
     },
     "Trade_Market_Cloth_Stall": {
-      "file": "Templates/Trade_Market_Cloth_Stall.blend",
+      "file": "Templates/Props/Trade_Market_Cloth_Stall.blend",
       "collection": "ASSET | Trade_Market_Cloth_Stall",
       "kind": "trade",
       "entry_asset": "Market_Cloth_Stall",
@@ -516,7 +516,7 @@
       ]
     },
     "Trade_Harbour_Landing_Stage": {
-      "file": "Templates/Trade_Harbour_Landing_Stage.blend",
+      "file": "Templates/Props/Trade_Harbour_Landing_Stage.blend",
       "collection": "ASSET | Trade_Harbour_Landing_Stage",
       "kind": "trade",
       "entry_asset": "Harbour_Landing_Stage",
@@ -537,7 +537,7 @@
       ]
     },
     "Trade_Fish_Drying_Rack": {
-      "file": "Templates/Trade_Fish_Drying_Rack.blend",
+      "file": "Templates/Props/Trade_Fish_Drying_Rack.blend",
       "collection": "ASSET | Trade_Fish_Drying_Rack",
       "kind": "trade",
       "entry_asset": "Fish_Drying_Rack",
@@ -558,7 +558,7 @@
       ]
     },
     "Trade_Fish_Packing_Shelter": {
-      "file": "Templates/Trade_Fish_Packing_Shelter.blend",
+      "file": "Templates/Buildings/Trade_Fish_Packing_Shelter.blend",
       "collection": "ASSET | Trade_Fish_Packing_Shelter",
       "kind": "trade",
       "entry_asset": "Fish_Packing_Shelter",
@@ -582,7 +582,7 @@
       ]
     },
     "Trade_Harbour_Defence_Wall": {
-      "file": "Templates/Trade_Harbour_Defence_Wall.blend",
+      "file": "Templates/Buildings/Trade_Harbour_Defence_Wall.blend",
       "collection": "ASSET | Trade_Harbour_Defence_Wall",
       "kind": "trade",
       "entry_asset": "Harbour_Defence_Wall",
@@ -603,7 +603,7 @@
       ]
     },
     "Trade_Farm_Stall_Fittings": {
-      "file": "Templates/Trade_Farm_Stall_Fittings.blend",
+      "file": "Templates/Props/Trade_Farm_Stall_Fittings.blend",
       "collection": "ASSET | Trade_Farm_Stall_Fittings",
       "kind": "trade",
       "entry_asset": "Farm_Stall_Fittings",
@@ -626,7 +626,7 @@
       ]
     },
     "Trade_Harbour_Tavern": {
-      "file": "Templates/Trade_Harbour_Tavern.blend",
+      "file": "Templates/Buildings/Trade_Harbour_Tavern.blend",
       "collection": "ASSET | Trade_Harbour_Tavern",
       "kind": "trade",
       "entry_asset": "Harbour_Tavern",
@@ -658,7 +658,7 @@
       ]
     },
     "Trade_Market_Alehouse": {
-      "file": "Templates/Trade_Market_Alehouse.blend",
+      "file": "Templates/Buildings/Trade_Market_Alehouse.blend",
       "collection": "ASSET | Trade_Market_Alehouse",
       "kind": "trade",
       "entry_asset": "Market_Alehouse",
@@ -687,7 +687,7 @@
       ]
     },
     "Trade_Courtyard_Inn": {
-      "file": "Templates/Trade_Courtyard_Inn.blend",
+      "file": "Templates/Buildings/Trade_Courtyard_Inn.blend",
       "collection": "ASSET | Trade_Courtyard_Inn",
       "kind": "trade",
       "entry_asset": "Courtyard_Inn",
@@ -723,7 +723,7 @@
       ]
     },
     "Detail_Grass_patch_shared_3": {
-      "file": "Templates/Detail_Grass_patch_shared_3.blend",
+      "file": "Templates/Grass/Detail_Grass_patch_shared_3.blend",
       "collection": "ASSET | Detail_Grass_patch_shared_3",
       "kind": "detail",
       "entry_asset": "Grass patch shared 3",
@@ -744,7 +744,7 @@
       ]
     },
     "Detail_Grass_patch_shared_1": {
-      "file": "Templates/Detail_Grass_patch_shared_1.blend",
+      "file": "Templates/Grass/Detail_Grass_patch_shared_1.blend",
       "collection": "ASSET | Detail_Grass_patch_shared_1",
       "kind": "detail",
       "entry_asset": "Grass patch shared 1",
@@ -765,7 +765,7 @@
       ]
     },
     "Detail_Grass_patch_shared_4": {
-      "file": "Templates/Detail_Grass_patch_shared_4.blend",
+      "file": "Templates/Grass/Detail_Grass_patch_shared_4.blend",
       "collection": "ASSET | Detail_Grass_patch_shared_4",
       "kind": "detail",
       "entry_asset": "Grass patch shared 4",
@@ -786,7 +786,7 @@
       ]
     },
     "Detail_Grass_patch_shared_0": {
-      "file": "Templates/Detail_Grass_patch_shared_0.blend",
+      "file": "Templates/Grass/Detail_Grass_patch_shared_0.blend",
       "collection": "ASSET | Detail_Grass_patch_shared_0",
       "kind": "detail",
       "entry_asset": "Grass patch shared 0",
@@ -807,7 +807,7 @@
       ]
     },
     "Detail_Grass_patch_shared_5": {
-      "file": "Templates/Detail_Grass_patch_shared_5.blend",
+      "file": "Templates/Grass/Detail_Grass_patch_shared_5.blend",
       "collection": "ASSET | Detail_Grass_patch_shared_5",
       "kind": "detail",
       "entry_asset": "Grass patch shared 5",
@@ -828,7 +828,7 @@
       ]
     },
     "Detail_Grass_patch_shared_2": {
-      "file": "Templates/Detail_Grass_patch_shared_2.blend",
+      "file": "Templates/Grass/Detail_Grass_patch_shared_2.blend",
       "collection": "ASSET | Detail_Grass_patch_shared_2",
       "kind": "detail",
       "entry_asset": "Grass patch shared 2",
@@ -849,7 +849,7 @@
       ]
     },
     "Detail_Wildflower_patch_shared_2": {
-      "file": "Templates/Detail_Wildflower_patch_shared_2.blend",
+      "file": "Templates/Flowers/Detail_Wildflower_patch_shared_2.blend",
       "collection": "ASSET | Detail_Wildflower_patch_shared_2",
       "kind": "detail",
       "entry_asset": "Wildflower patch shared 2",
@@ -870,7 +870,7 @@
       ]
     },
     "Detail_Wildflower_patch_shared_0": {
-      "file": "Templates/Detail_Wildflower_patch_shared_0.blend",
+      "file": "Templates/Flowers/Detail_Wildflower_patch_shared_0.blend",
       "collection": "ASSET | Detail_Wildflower_patch_shared_0",
       "kind": "detail",
       "entry_asset": "Wildflower patch shared 0",
@@ -891,7 +891,7 @@
       ]
     },
     "Detail_Wildflower_patch_shared_1": {
-      "file": "Templates/Detail_Wildflower_patch_shared_1.blend",
+      "file": "Templates/Flowers/Detail_Wildflower_patch_shared_1.blend",
       "collection": "ASSET | Detail_Wildflower_patch_shared_1",
       "kind": "detail",
       "entry_asset": "Wildflower patch shared 1",
@@ -912,7 +912,7 @@
       ]
     },
     "Detail_Wildflower_patch_shared_3": {
-      "file": "Templates/Detail_Wildflower_patch_shared_3.blend",
+      "file": "Templates/Flowers/Detail_Wildflower_patch_shared_3.blend",
       "collection": "ASSET | Detail_Wildflower_patch_shared_3",
       "kind": "detail",
       "entry_asset": "Wildflower patch shared 3",
@@ -933,7 +933,7 @@
       ]
     },
     "Detail_Low_berry_scrub_shared": {
-      "file": "Templates/Detail_Low_berry_scrub_shared.blend",
+      "file": "Templates/Grass/Detail_Low_berry_scrub_shared.blend",
       "collection": "ASSET | Detail_Low_berry_scrub_shared",
       "kind": "detail",
       "entry_asset": "Low berry scrub shared",
@@ -954,7 +954,7 @@
       ]
     },
     "Detail_Village_well_curb_roof_and_windlass": {
-      "file": "Templates/Detail_Village_well_curb_roof_and_windlass.blend",
+      "file": "Templates/Props/Detail_Village_well_curb_roof_and_windlass.blend",
       "collection": "ASSET | Detail_Village_well_curb_roof_and_windlass",
       "kind": "prop",
       "entry_asset": "Village well | curb, roof and windlass",
@@ -975,7 +975,7 @@
       ]
     },
     "Detail_Oak_bench_shared": {
-      "file": "Templates/Detail_Oak_bench_shared.blend",
+      "file": "Templates/Props/Detail_Oak_bench_shared.blend",
       "collection": "ASSET | Detail_Oak_bench_shared",
       "kind": "prop",
       "entry_asset": "Oak bench shared",
@@ -996,7 +996,7 @@
       ]
     },
     "Detail_Stone_water_trough_shared": {
-      "file": "Templates/Detail_Stone_water_trough_shared.blend",
+      "file": "Templates/Props/Detail_Stone_water_trough_shared.blend",
       "collection": "ASSET | Detail_Stone_water_trough_shared",
       "kind": "prop",
       "entry_asset": "Stone water trough shared",
@@ -1017,7 +1017,7 @@
       ]
     },
     "Detail_Oak_barrel_shared": {
-      "file": "Templates/Detail_Oak_barrel_shared.blend",
+      "file": "Templates/Props/Detail_Oak_barrel_shared.blend",
       "collection": "ASSET | Detail_Oak_barrel_shared",
       "kind": "prop",
       "entry_asset": "Oak barrel shared",
@@ -1038,7 +1038,7 @@
       ]
     },
     "Tree_Sessile_Oak": {
-      "file": "Templates/Tree_Sessile_Oak.blend",
+      "file": "Templates/Trees/Tree_Sessile_Oak.blend",
       "collection": "ASSET | Tree_Sessile_Oak",
       "kind": "tree",
       "entry_asset": "Sessile_Oak",
@@ -1059,7 +1059,7 @@
       ]
     },
     "Tree_Blackthorn": {
-      "file": "Templates/Tree_Blackthorn.blend",
+      "file": "Templates/Trees/Tree_Blackthorn.blend",
       "collection": "ASSET | Tree_Blackthorn",
       "kind": "tree",
       "entry_asset": "Blackthorn",
@@ -1080,7 +1080,7 @@
       ]
     },
     "Tree_Silver_Birch": {
-      "file": "Templates/Tree_Silver_Birch.blend",
+      "file": "Templates/Trees/Tree_Silver_Birch.blend",
       "collection": "ASSET | Tree_Silver_Birch",
       "kind": "tree",
       "entry_asset": "Silver_Birch",
@@ -1101,7 +1101,7 @@
       ]
     },
     "Tree_Rowan": {
-      "file": "Templates/Tree_Rowan.blend",
+      "file": "Templates/Trees/Tree_Rowan.blend",
       "collection": "ASSET | Tree_Rowan",
       "kind": "tree",
       "entry_asset": "Rowan",
@@ -1122,7 +1122,7 @@
       ]
     },
     "Tree_Field_Maple": {
-      "file": "Templates/Tree_Field_Maple.blend",
+      "file": "Templates/Trees/Tree_Field_Maple.blend",
       "collection": "ASSET | Tree_Field_Maple",
       "kind": "tree",
       "entry_asset": "Field_Maple",
@@ -1143,7 +1143,7 @@
       ]
     },
     "Tree_Crack_Willow": {
-      "file": "Templates/Tree_Crack_Willow.blend",
+      "file": "Templates/Trees/Tree_Crack_Willow.blend",
       "collection": "ASSET | Tree_Crack_Willow",
       "kind": "tree",
       "entry_asset": "Crack_Willow",
@@ -1164,7 +1164,7 @@
       ]
     },
     "Tree_Elm": {
-      "file": "Templates/Tree_Elm.blend",
+      "file": "Templates/Trees/Tree_Elm.blend",
       "collection": "ASSET | Tree_Elm",
       "kind": "tree",
       "entry_asset": "Elm",
@@ -1185,7 +1185,7 @@
       ]
     },
     "Tree_English_Oak": {
-      "file": "Templates/Tree_English_Oak.blend",
+      "file": "Templates/Trees/Tree_English_Oak.blend",
       "collection": "ASSET | Tree_English_Oak",
       "kind": "tree",
       "entry_asset": "English_Oak",
@@ -1206,7 +1206,7 @@
       ]
     },
     "Tree_Hawthorn": {
-      "file": "Templates/Tree_Hawthorn.blend",
+      "file": "Templates/Trees/Tree_Hawthorn.blend",
       "collection": "ASSET | Tree_Hawthorn",
       "kind": "tree",
       "entry_asset": "Hawthorn",
@@ -1227,7 +1227,7 @@
       ]
     },
     "Tree_Holly": {
-      "file": "Templates/Tree_Holly.blend",
+      "file": "Templates/Trees/Tree_Holly.blend",
       "collection": "ASSET | Tree_Holly",
       "kind": "tree",
       "entry_asset": "Holly",
@@ -1248,7 +1248,7 @@
       ]
     },
     "Tree_Hazel_Coppice": {
-      "file": "Templates/Tree_Hazel_Coppice.blend",
+      "file": "Templates/Trees/Tree_Hazel_Coppice.blend",
       "collection": "ASSET | Tree_Hazel_Coppice",
       "kind": "tree",
       "entry_asset": "Hazel_Coppice",
@@ -1269,7 +1269,7 @@
       ]
     },
     "Tree_Wild_Cherry": {
-      "file": "Templates/Tree_Wild_Cherry.blend",
+      "file": "Templates/Trees/Tree_Wild_Cherry.blend",
       "collection": "ASSET | Tree_Wild_Cherry",
       "kind": "tree",
       "entry_asset": "Wild_Cherry",
@@ -1290,7 +1290,7 @@
       ]
     },
     "Tree_Whitebeam": {
-      "file": "Templates/Tree_Whitebeam.blend",
+      "file": "Templates/Trees/Tree_Whitebeam.blend",
       "collection": "ASSET | Tree_Whitebeam",
       "kind": "tree",
       "entry_asset": "Whitebeam",
@@ -1311,7 +1311,7 @@
       ]
     },
     "Tree_Aspen": {
-      "file": "Templates/Tree_Aspen.blend",
+      "file": "Templates/Trees/Tree_Aspen.blend",
       "collection": "ASSET | Tree_Aspen",
       "kind": "tree",
       "entry_asset": "Aspen",
@@ -1332,7 +1332,7 @@
       ]
     },
     "Tree_Ash": {
-      "file": "Templates/Tree_Ash.blend",
+      "file": "Templates/Trees/Tree_Ash.blend",
       "collection": "ASSET | Tree_Ash",
       "kind": "tree",
       "entry_asset": "Ash",
@@ -1353,7 +1353,7 @@
       ]
     },
     "Tree_Churchyard_Yew": {
-      "file": "Templates/Tree_Churchyard_Yew.blend",
+      "file": "Templates/Trees/Tree_Churchyard_Yew.blend",
       "collection": "ASSET | Tree_Churchyard_Yew",
       "kind": "tree",
       "entry_asset": "Churchyard_Yew",
@@ -1374,7 +1374,7 @@
       ]
     },
     "Tree_Downy_Birch": {
-      "file": "Templates/Tree_Downy_Birch.blend",
+      "file": "Templates/Trees/Tree_Downy_Birch.blend",
       "collection": "ASSET | Tree_Downy_Birch",
       "kind": "tree",
       "entry_asset": "Downy_Birch",
@@ -1395,7 +1395,7 @@
       ]
     },
     "Tree_Grey_Willow": {
-      "file": "Templates/Tree_Grey_Willow.blend",
+      "file": "Templates/Trees/Tree_Grey_Willow.blend",
       "collection": "ASSET | Tree_Grey_Willow",
       "kind": "tree",
       "entry_asset": "Grey_Willow",
@@ -1416,7 +1416,7 @@
       ]
     },
     "Tree_Common_Osier": {
-      "file": "Templates/Tree_Common_Osier.blend",
+      "file": "Templates/Trees/Tree_Common_Osier.blend",
       "collection": "ASSET | Tree_Common_Osier",
       "kind": "tree",
       "entry_asset": "Common_Osier",
@@ -1437,7 +1437,7 @@
       ]
     },
     "Tree_Goat_Willow": {
-      "file": "Templates/Tree_Goat_Willow.blend",
+      "file": "Templates/Trees/Tree_Goat_Willow.blend",
       "collection": "ASSET | Tree_Goat_Willow",
       "kind": "tree",
       "entry_asset": "Goat_Willow",
@@ -1458,7 +1458,7 @@
       ]
     },
     "Tree_Alder": {
-      "file": "Templates/Tree_Alder.blend",
+      "file": "Templates/Trees/Tree_Alder.blend",
       "collection": "ASSET | Tree_Alder",
       "kind": "tree",
       "entry_asset": "Alder",
@@ -1479,7 +1479,7 @@
       ]
     },
     "Tree_Crab_Apple": {
-      "file": "Templates/Tree_Crab_Apple.blend",
+      "file": "Templates/Trees/Tree_Crab_Apple.blend",
       "collection": "ASSET | Tree_Crab_Apple",
       "kind": "tree",
       "entry_asset": "Crab_Apple",
@@ -1498,10 +1498,392 @@
       "part_ids": [
         "Body"
       ]
+    },
+    "Coast_Hoe_Limestone": {
+      "file": "Templates/Props/Coast_Hoe_Limestone.blend",
+      "collection": "ASSET | Coast_Hoe_Limestone",
+      "kind": "prop",
+      "bounds": [
+        [
+          -75.0,
+          -30.86822509765625,
+          -2.892343282699585
+        ],
+        [
+          75.42001342773438,
+          48.81988525390625,
+          27.441688537597656
+        ]
+      ],
+      "part_ids": [
+        "01 | ledged tidal rock platform",
+        "02 | jointed limestone cliff",
+        "03 | turf and coastal bluff"
+      ]
+    },
+    "Coast_Fallen_Limestone": {
+      "file": "Templates/Props/Coast_Fallen_Limestone.blend",
+      "collection": "ASSET | Coast_Fallen_Limestone",
+      "kind": "prop",
+      "bounds": [
+        [
+          -1.331653118133545,
+          -0.8893277049064636,
+          -0.14740000665187836
+        ],
+        [
+          1.4542609453201294,
+          0.8782587647438049,
+          0.6460303068161011
+        ]
+      ],
+      "part_ids": [
+        "Limestone | three fallen slabs"
+      ]
+    },
+    "Coast_Grass_Fescue": {
+      "file": "Templates/Grass/Coast_Grass_Fescue.blend",
+      "collection": "ASSET | Coast_Grass_Fescue",
+      "kind": "detail",
+      "bounds": [
+        [
+          -0.34167298674583435,
+          -0.2825721204280853,
+          -0.012000000104308128
+        ],
+        [
+          0.32451409101486206,
+          0.3333377242088318,
+          0.20013880729675293
+        ]
+      ],
+      "part_ids": [
+        "Maritime grass | close cropped"
+      ]
+    },
+    "Coast_Grass_Seedheads": {
+      "file": "Templates/Grass/Coast_Grass_Seedheads.blend",
+      "collection": "ASSET | Coast_Grass_Seedheads",
+      "kind": "detail",
+      "bounds": [
+        [
+          -0.596014142036438,
+          -0.4683701992034912,
+          -0.012000000104308128
+        ],
+        [
+          0.5937694907188416,
+          0.5355533361434937,
+          0.6315742135047913
+        ]
+      ],
+      "part_ids": [
+        "Maritime grass | blades and seed heads"
+      ]
+    },
+    "Coast_Grass_Fern": {
+      "file": "Templates/Grass/Coast_Grass_Fern.blend",
+      "collection": "ASSET | Coast_Grass_Fern",
+      "kind": "detail",
+      "bounds": [
+        [
+          -0.6153689622879028,
+          -0.4881576597690582,
+          -0.002468568505719304
+        ],
+        [
+          0.4618915021419525,
+          0.5902280211448669,
+          0.38031005859375
+        ]
+      ],
+      "part_ids": [
+        "Fern | divided spreading fronds"
+      ]
+    },
+    "Coast_Flower_Thrift": {
+      "file": "Templates/Flowers/Coast_Flower_Thrift.blend",
+      "collection": "ASSET | Coast_Flower_Thrift",
+      "kind": "detail",
+      "bounds": [
+        [
+          -0.22101911902427673,
+          -0.2316739559173584,
+          -0.011969005689024925
+        ],
+        [
+          0.2833947539329529,
+          0.3474786579608917,
+          0.3227666914463043
+        ]
+      ],
+      "part_ids": [
+        "Sea thrift | low leaves and flower heads"
+      ]
+    },
+    "Coast_West_Hoe_Ledges": {
+      "file": "Templates/Props/Coast_West_Hoe_Ledges.blend",
+      "collection": "ASSET | Coast_West_Hoe_Ledges",
+      "kind": "prop",
+      "bounds": [
+        [
+          -148.5,
+          -93.60260009765625,
+          -2.425746202468872
+        ],
+        [
+          148.5,
+          49.1947021484375,
+          10.210585594177246
+        ]
+      ],
+      "part_ids": [
+        "01 | wave-cut rock shelves",
+        "02 | limestone face",
+        "03 | grassy cliff top"
+      ]
+    },
+    "Coast_Hoe_West_Cliff": {
+      "file": "Templates/Props/Coast_Hoe_West_Cliff.blend",
+      "collection": "ASSET | Coast_Hoe_West_Cliff",
+      "kind": "prop",
+      "bounds": [
+        [
+          -53.5,
+          -22.06292724609375,
+          -2.5206637382507324
+        ],
+        [
+          53.5,
+          60.61614990234375,
+          25.729684829711914
+        ]
+      ],
+      "part_ids": [
+        "01 | wave-cut rock shelves",
+        "02 | limestone face",
+        "03 | grassy cliff top"
+      ]
+    },
+    "Coast_Hoe_East_Cliff": {
+      "file": "Templates/Props/Coast_Hoe_East_Cliff.blend",
+      "collection": "ASSET | Coast_Hoe_East_Cliff",
+      "kind": "prop",
+      "bounds": [
+        [
+          -222.0,
+          -33.23199462890625,
+          -2.6570050716400146
+        ],
+        [
+          222.0,
+          75.381591796875,
+          28.581388473510742
+        ]
+      ],
+      "part_ids": [
+        "01 | wave-cut rock shelves",
+        "02 | limestone face",
+        "03 | grassy cliff top"
+      ]
+    },
+    "Coast_Lambhay_Bluff": {
+      "file": "Templates/Props/Coast_Lambhay_Bluff.blend",
+      "collection": "ASSET | Coast_Lambhay_Bluff",
+      "kind": "prop",
+      "bounds": [
+        [
+          -73.78390502929688,
+          -123.0,
+          -2.633157253265381
+        ],
+        [
+          20.58148193359375,
+          123.0,
+          13.170124053955078
+        ]
+      ],
+      "part_ids": [
+        "01 | wave-cut rock shelves",
+        "02 | limestone face",
+        "03 | grassy cliff top"
+      ]
+    },
+    "Coast_Cattedown_Ledges": {
+      "file": "Templates/Props/Coast_Cattedown_Ledges.blend",
+      "collection": "ASSET | Coast_Cattedown_Ledges",
+      "kind": "prop",
+      "bounds": [
+        [
+          -83.0,
+          -147.80767822265625,
+          -4.380705833435059
+        ],
+        [
+          83.0,
+          59.386474609375,
+          10.135464668273926
+        ]
+      ],
+      "part_ids": [
+        "01 | wave-cut rock shelves",
+        "02 | limestone face",
+        "03 | grassy cliff top"
+      ]
+    },
+    "Coast_Cattedown_Headland": {
+      "file": "Templates/Props/Coast_Cattedown_Headland.blend",
+      "collection": "ASSET | Coast_Cattedown_Headland",
+      "kind": "prop",
+      "bounds": [
+        [
+          -131.5,
+          -20.37371826171875,
+          -4.7232184410095215
+        ],
+        [
+          132.1822509765625,
+          231.00244140625,
+          21.53510284423828
+        ]
+      ],
+      "part_ids": [
+        "01 | wave-cut rock shelves",
+        "02 | limestone face",
+        "03 | grassy cliff top"
+      ]
+    },
+    "Coast_Mount_Batten_Ledges": {
+      "file": "Templates/Props/Coast_Mount_Batten_Ledges.blend",
+      "collection": "ASSET | Coast_Mount_Batten_Ledges",
+      "kind": "prop",
+      "bounds": [
+        [
+          -82.0,
+          -62.40380859375,
+          -2.4636876583099365
+        ],
+        [
+          82.0,
+          104.78466796875,
+          15.630622863769531
+        ]
+      ],
+      "part_ids": [
+        "01 | wave-cut rock shelves",
+        "02 | limestone face",
+        "03 | grassy cliff top"
+      ]
+    },
+    "Harbour_Sutton_Quay": {
+      "file": "Templates/Props/Harbour_Sutton_Quay.blend",
+      "collection": "ASSET | Harbour_Sutton_Quay",
+      "kind": "prop",
+      "bounds": [
+        [
+          -51.543792724609375,
+          -85.0,
+          -2.25
+        ],
+        [
+          39.00823211669922,
+          85.5999984741211,
+          3.4711251258850098
+        ]
+      ],
+      "part_ids": [
+        "01 | stone quay and graded approaches",
+        "02 | rubble courses coping and setts",
+        "03 | jetty stairs and deck collision",
+        "04 | timber jetties bracing and mooring"
+      ]
+    },
+    "Harbour_Quay_Warehouse": {
+      "file": "Templates/Buildings/Harbour_Quay_Warehouse.blend",
+      "collection": "ASSET | Harbour_Quay_Warehouse",
+      "kind": "trade",
+      "bounds": [
+        [
+          -4.989998817443848,
+          -4.762517929077148,
+          -0.20000000298023224
+        ],
+        [
+          4.989998817443848,
+          3.9800000190734863,
+          6.699999809265137
+        ]
+      ],
+      "part_ids": [
+        "01 | walk-in warehouse and loft roof",
+        "02 | timber shutters and loading hoist"
+      ]
+    },
+    "Harbour_Fish_Shed": {
+      "file": "Templates/Buildings/Harbour_Fish_Shed.blend",
+      "collection": "ASSET | Harbour_Fish_Shed",
+      "kind": "trade",
+      "bounds": [
+        [
+          -4.670000076293945,
+          -2.930000066757202,
+          -0.12999999523162842
+        ],
+        [
+          4.670000076293945,
+          2.930000066757202,
+          4.398059844970703
+        ]
+      ],
+      "part_ids": [
+        "01 | open fish shed and sales benches",
+        "02 | pegged braces rafters and bench legs"
+      ]
+    },
+    "Harbour_Quay_Cargo": {
+      "file": "Templates/Props/Harbour_Quay_Cargo.blend",
+      "collection": "ASSET | Harbour_Quay_Cargo",
+      "kind": "prop",
+      "bounds": [
+        [
+          -1.307600975036621,
+          -0.8309277296066284,
+          0.019999999552965164
+        ],
+        [
+          0.9300000071525574,
+          0.7934799790382385,
+          0.8500000238418579
+        ]
+      ],
+      "part_ids": [
+        "Barrels crates and coiled hemp"
+      ]
+    },
+    "Harbour_Clinker_Boat": {
+      "file": "Templates/Props/Harbour_Clinker_Boat.blend",
+      "collection": "ASSET | Harbour_Clinker_Boat",
+      "kind": "prop",
+      "bounds": [
+        [
+          -1.9355961084365845,
+          -5.4745707511901855,
+          -0.47999998927116394
+        ],
+        [
+          1.8250421285629272,
+          5.4745707511901855,
+          5.2309746742248535
+        ]
+      ],
+      "part_ids": [
+        "01 | clinker hull and thwarts",
+        "02 | rails mast and furled sail"
+      ]
     }
   },
   "environment_file": "World_Environment.blend",
   "layout_file": "Map_Layout.blend",
-  "environment_objects": 4044,
+  "environment_objects": 3569,
   "initial_placements": 16612
 }

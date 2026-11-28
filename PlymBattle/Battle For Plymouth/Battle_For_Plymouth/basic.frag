@@ -8,9 +8,11 @@ uniform sampler2D uBaseColor;
 uniform bool uUseTexture;
 
 in vec3 vMapColor;
+in vec3 vSurfaceNormal;
 uniform bool uMapPreview;
 uniform vec3 uMapTint;
 uniform int uMapTextureMode;
+uniform vec3 uMapEye;
 
 uniform bool uStaminaHud;
 uniform float uStaminaFraction;
@@ -19,6 +21,9 @@ const int UV_TEXTURE = 1;
 const int PROJECTED_TEXTURE = 2;
 const int CANVAS = 3;
 const int THATCH = 4;
+const int PAINTED_GROUND = 5;
+const int LIMESTONE = 6;
+const int COASTAL_FOLIAGE = 7;
 
 // OpenGL decodes sRGB albedo samples to linear. Convert the lit result for the display.
 vec3 displayColor(vec3 linearColor)
@@ -54,6 +59,40 @@ float fibreDetail(vec3 normal, bool thatch)
     return 1.0 + warp * visible.x * 0.13 + weft * visible.y * 0.06;
 }
 
+float groundRandom(vec2 cell)
+{
+    vec3 p = fract(vec3(cell.xyx) * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+
+float groundNoise(vec2 position)
+{
+    vec2 cell = floor(position);
+    vec2 f = fract(position);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(groundRandom(cell), groundRandom(cell + vec2(1, 0)), f.x),
+        mix(groundRandom(cell + vec2(0, 1)), groundRandom(cell + vec2(1, 1)), f.x), f.y);
+}
+
+float paintedGroundDetail(vec3 albedo)
+{
+    vec2 ground = vPosition.xz;
+    vec2 footprint = fwidth(ground);
+    float nearWeight = 1.0 - smoothstep(14.0, 50.0, distance(vPosition, uMapEye));
+    if (nearWeight <= 0.0) return 1.0;
+
+    float pixelWidth = max(footprint.x, footprint.y);
+    float tufts = (groundNoise(ground * 3.7) - 0.5)
+        * (1.0 - smoothstep(0.10, 0.32, pixelWidth));
+    float grit = (groundNoise(ground * 21.0) - 0.5)
+        * (1.0 - smoothstep(0.017, 0.065, pixelWidth));
+    float grass = smoothstep(0.005, 0.052, albedo.g - albedo.r);
+    return 1.0 + nearWeight * mix(0.17 * tufts + 0.30 * grit,
+        0.38 * tufts + 0.16 * grit, grass);
+}
+
 void main()
 {
 
@@ -79,15 +118,26 @@ void main()
 
     // Cross the position gradients to estimate a flat surface normal.
     vec3 normal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
+    if (dot(vSurfaceNormal, vSurfaceNormal) > 0.0001) {
+        normal = normalize(vSurfaceNormal);
+    }
     vec3 lightDirection = normalize(vec3(-0.5, 0.7, 1.0));
     float sunlight = max(dot(normal, lightDirection), 0.0);
     float brightness = 0.35 + 0.65 * sunlight;
 
     if (uMapPreview) {
         vec3 tint = vMapColor * uMapTint;
-        if (uMapTextureMode == UV_TEXTURE) {
+        if (uMapTextureMode == UV_TEXTURE || uMapTextureMode == PAINTED_GROUND ||
+            uMapTextureMode == LIMESTONE) {
             vec3 albedo = texture(uBaseColor, vUV).rgb * tint;
+            if (uMapTextureMode == PAINTED_GROUND) {
+                albedo *= paintedGroundDetail(albedo);
+            }
             fragColor = vec4(displayColor(albedo * brightness), 1.0);
+            return;
+        }
+        if (uMapTextureMode == COASTAL_FOLIAGE) {
+            fragColor = vec4(displayColor(tint * brightness), 1.0);
             return;
         }
 

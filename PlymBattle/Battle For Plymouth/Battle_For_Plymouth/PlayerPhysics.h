@@ -401,6 +401,57 @@ public:
         return true;
     }
 
+    bool trySetFeet(const physx::PxVec3& position)
+    {
+        using namespace physx;
+
+        if (!controller || !position.isFinite()) return false;
+
+        const auto* capsule = static_cast<const PxCapsuleController*>(controller);
+        const PxCapsuleGeometry geometry(capsule->getRadius(), capsule->getHeight() * 0.5f);
+        const float footToCentre = geometry.radius + geometry.halfHeight + capsule->getContactOffset();
+        const PxTransform pose(position + PxVec3(0.0f, footToCentre, 0.0f),
+            PxQuat(PxHalfPi, PxVec3(0, 0, 1)));
+        const float distance = pose.p.y - ground->getWorldBounds(1.0f).minimum.y;
+        if (distance <= 0.0f) return false;
+
+        struct IgnoreController : PxQueryFilterCallback {
+            explicit IgnoreController(const PxRigidActor* actor) : controllerActor(actor) {}
+
+            PxQueryHitType::Enum preFilter(const PxFilterData&, const PxShape*,
+                const PxRigidActor* actor, PxHitFlags&) override
+            {
+                return actor == controllerActor ? PxQueryHitType::eNONE : PxQueryHitType::eBLOCK;
+            }
+
+            PxQueryHitType::Enum postFilter(const PxFilterData&, const PxQueryHit&,
+                const PxShape*, const PxRigidActor*) override
+            {
+                return PxQueryHitType::eBLOCK;
+            }
+
+            const PxRigidActor* controllerActor;
+        } filter(controller->getActor());
+
+        // Check that the capsule fits at the camera and has a surface below it.
+        // Start at the camera's height and let gravity handle any descent.
+        const PxQueryFilterData query(PxQueryFlag::eSTATIC | PxQueryFlag::eDYNAMIC |
+            PxQueryFlag::ePREFILTER);
+        PxSweepBuffer below;
+        if (!scene->sweep(geometry, pose, PxVec3(0, -1, 0), distance,
+            below, PxHitFlag::eDEFAULT, query, &filter) || below.block.hadInitialOverlap()) {
+            return false;
+        }
+
+        if (!controller->setFootPosition(PxExtendedVec3(position.x, position.y, position.z))) {
+            return false;
+        }
+        controller->invalidateCache();
+        grounded = false;
+        verticalSpeed = 0.0f;
+        return true;
+    }
+
     void update(float vx, float vz, bool jump, float dt)
     {
         using namespace physx;

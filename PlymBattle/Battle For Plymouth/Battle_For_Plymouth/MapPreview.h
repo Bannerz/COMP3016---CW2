@@ -15,7 +15,9 @@
 
 class MapPreview {
     // Values match the map material modes in basic.frag.
-    enum TextureMode { ColourOnly, AuthoredUV, Projected, Canvas, Thatch };
+    enum TextureMode {
+        ColourOnly, AuthoredUV, Projected, Canvas, Thatch, PaintedGround, Limestone, CoastalFoliage
+    };
 
     struct Surface {
         GLuint texture = 0;
@@ -46,6 +48,12 @@ class MapPreview {
         material.Get(AI_MATKEY_NAME, materialName);
         const std::string name = materialName.C_Str();
         const auto has = [&](const char* part) { return name.find(part) != std::string::npos; };
+
+        if (has("Detail foliage | supplied Maritime grass |") ||
+            has("Detail foliage | supplied Sea thrift |") ||
+            has("Detail foliage | supplied Fern |")) {
+            return {0, CoastalFoliage};
+        }
 
         const char* tile = nullptr;
         if (has("Masonry |") || has("masonry |") || has("soot-blackened stone") ||
@@ -114,7 +122,13 @@ public:
             unsigned uvChannel = 0;
             const auto texture = textureLoader.authored(*scene, *source, uvChannel, textures);
             if (texture) {
-                mesh.surface = {texture, AuthoredUV};
+                aiString materialName;
+                material.Get(AI_MATKEY_NAME, materialName);
+                const std::string name = materialName.C_Str();
+                auto mode = AuthoredUV;
+                if (name.find("Plymouth terrain | painted ground") == 0) mode = PaintedGround;
+                if (name.find("Hoe limestone |") == 0) mode = Limestone;
+                mesh.surface = {texture, mode};
                 ++authoredMeshes;
             }
             else {
@@ -122,9 +136,12 @@ public:
                 if (mesh.surface.mode != ColourOnly) ++fallbackMeshes;
             }
 
-            // Keep the same position, UV and RGB attributes as basic.vert.
+            // Keep authored normals on natural rock and terrain without expanding the other buffers.
+            const bool useSurfaceNormals = source->HasNormals() &&
+                (mesh.surface.mode == PaintedGround || mesh.surface.mode == Limestone);
+            const int components = useSurfaceNormals ? 11 : 8;
             std::vector<float> vertices;
-            vertices.reserve(source->mNumVertices * 8);
+            vertices.reserve(source->mNumVertices * components);
             for (unsigned j = 0; j < source->mNumVertices; ++j) {
                 const auto& p = source->mVertices[j];
                 aiColor4D c = source->HasVertexColors(0)
@@ -134,6 +151,10 @@ public:
                 // Assimp flips glTF V. Undo it because WIC returns the top row first.
                 vertices.insert(vertices.end(),
                     { p.x, p.y, p.z, uv.x, texture ? 1.0f - uv.y : 0.0f, c.r, c.g, c.b });
+                if (useSurfaceNormals) {
+                    const auto& n = source->mNormals[j];
+                    vertices.insert(vertices.end(), { n.x, n.y, n.z });
+                }
             }
 
             std::vector<unsigned int> indices;
@@ -155,7 +176,7 @@ public:
             glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float),
                 vertices.data(), GL_STATIC_DRAW);
 
-            constexpr GLsizei stride = 8 * sizeof(float);
+            const GLsizei stride = components * sizeof(float);
             glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
             glEnableVertexAttribArray(0);
             glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride,
@@ -164,6 +185,11 @@ public:
             glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride,
                 reinterpret_cast<const void*>(5 * sizeof(float)));
             glEnableVertexAttribArray(2);
+            if (useSurfaceNormals) {
+                glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, stride,
+                    reinterpret_cast<const void*>(8 * sizeof(float)));
+                glEnableVertexAttribArray(3);
+            }
 
             glGenBuffers(1, &mesh.ebo);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);

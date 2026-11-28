@@ -179,7 +179,8 @@ bpy.context.window.scene=scene
 for screen in bpy.data.screens:
  for area in screen.areas:
   if area.type=='VIEW_3D':
-   space=area.spaces.active;space.shading.type='SOLID';space.shading.color_type='MATERIAL';space.clip_end=12000;space.show_region_ui=True
+   space=area.spaces.active;space.shading.type='SOLID';space.clip_end=12000;space.show_region_ui=True
+   space.shading.color_type='TEXTURE' if scene.get('editor_ground_paint') else 'MATERIAL'
    if scene.get('editor_schema'):
     space.region_3d.view_distance=650;space.region_3d.view_location=(-80,-100,0);space.region_3d.view_rotation=Quaternion((1,0,0,0));space.region_3d.view_perspective='ORTHO'
    else:

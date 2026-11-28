@@ -371,6 +371,8 @@ int main(int argc, char* argv[])
 
     bool flying = true;
 
+    constexpr float eyeHeight = 1.65f;
+    constexpr float flySpeed = 60.0f;
     constexpr float walkSpeed = 4.0f;
     constexpr float sprintSpeed = 10.0f;
     constexpr float maxStamina = 100.0f;
@@ -426,8 +428,15 @@ int main(int argc, char* argv[])
 
                 if (canWalk && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
                     if (event.key.scancode == SDL_SCANCODE_F2) {
-                        flying = !flying;
-                        std::puts(flying ? "Fly mode" : "Walk mode");
+                        if (!flying || player.trySetFeet({mapX, mapY - eyeHeight, mapZ})) {
+                            flying = !flying;
+                            jumpPressed = false;
+                            jumpQueuedUntil = 0;
+                            std::puts(flying ? "Fly mode" : "Walk mode");
+                        }
+                        else {
+                            std::puts("Walk mode needs a clear space above the map.");
+                        }
                     }
                     if (event.key.scancode == SDL_SCANCODE_SPACE && !flying) {
                         jumpPressed = true;
@@ -466,24 +475,19 @@ int main(int argc, char* argv[])
             if (keys[SDL_SCANCODE_D]) strafe += 1.0f;
             if (keys[SDL_SCANCODE_A]) strafe -= 1.0f;
 
-            //yaw turns forward and strafe input into movement on the horizontal XZ plane.
-            /*float step = 25.0f * deltaTime;
-            mapX += (std::sin(mapYaw) * forward + std::cos(mapYaw) * strafe) * step;
-            mapZ += (-std::cos(mapYaw) * forward + std::sin(mapYaw) * strafe) * step;
-
-            if (keys[SDL_SCANCODE_SPACE]) mapY += step;
-            if (keys[SDL_SCANCODE_LCTRL]) mapY -= step;*/
-
+            // Turn forward and strafe input into movement on the horizontal XZ plane.
             float moveX = std::sin(mapYaw) * forward + std::cos(mapYaw) * strafe;
             float moveZ = -std::cos(mapYaw) * forward + std::sin(mapYaw) * strafe;
+            const float movementDt = std::min(deltaTime, 0.1f);
 
             if (flying) {
-                float step = 25.0f * deltaTime;
+                const float moveY = static_cast<float>(keys[SDL_SCANCODE_SPACE])
+                    - static_cast<float>(keys[SDL_SCANCODE_LCTRL]);
+                const float inputLength = std::sqrt(moveX * moveX + moveY * moveY + moveZ * moveZ);
+                const float step = flySpeed * movementDt / std::max(1.0f, inputLength);
                 mapX += moveX * step;
+                mapY += moveY * step;
                 mapZ += moveZ * step;
-
-                if (keys[SDL_SCANCODE_SPACE]) mapY += step;
-                if (keys[SDL_SCANCODE_LCTRL]) mapY -= step;
             }
             else {
                 const float inputLength = std::sqrt(moveX * moveX + moveZ * moveZ);
@@ -492,7 +496,6 @@ int main(int argc, char* argv[])
                     moveZ /= inputLength;
                 }
 
-                const float movementDt = std::min(deltaTime, 0.1f);
                 const bool grounded = player.isGrounded();
                 const bool jumpNow = grounded && movementDt > 0.0f
                     && now < jumpQueuedUntil;
@@ -529,7 +532,7 @@ int main(int argc, char* argv[])
 
                 auto feet = player.feet();
                 mapX = static_cast<float>(feet.x);
-                mapY = static_cast<float>(feet.y) + 1.65f;
+                mapY = static_cast<float>(feet.y) + eyeHeight;
                 mapZ = static_cast<float>(feet.z);
             }
         }
