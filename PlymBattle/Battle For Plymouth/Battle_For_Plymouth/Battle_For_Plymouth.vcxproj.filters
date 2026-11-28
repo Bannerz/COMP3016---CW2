@@ -24,6 +24,18 @@
     <None Include="basic.frag" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="CloudField.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="LoadingScreen.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GroundDetail.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GrassRenderer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="MapDoors.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -32,6 +44,9 @@
     </ClInclude>
     <ClInclude Include="MapPreview.h">
       <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="ShadowMap.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PlayerPhysics.h">
       <Filter>Source Files</Filter>

@@ -10,6 +10,26 @@ uniform bool uUseTexture;
 in vec3 vMapColor;
 in vec3 vSurfaceNormal;
 uniform bool uMapPreview;
+uniform bool uGrassPass;
+uniform bool uShadowPass;
+uniform bool uSkyPass;
+uniform bool uCloudBakePass;
+uniform float uSkyTime;
+uniform sampler2D uCloudField;
+uniform int uGroundBakePass;
+uniform int uGroundMaterial;
+uniform bool uGroundDetailReady;
+uniform sampler2DArray uGroundMaterials;
+uniform sampler2DArray uGroundTiles;
+uniform int uGroundTileMask;
+uniform vec2 uGroundTileSize;
+uniform vec2 uGroundBakeOrigin;
+uniform vec4 uGroundPaintRegion;
+uniform bool uSunShadows;
+uniform sampler2DShadow uShadowDepth;
+uniform mat4 uLightViewProjection;
+uniform float uShadowWorldTexel;
+uniform vec3 uSunDirection;
 uniform vec3 uMapTint;
 uniform int uMapTextureMode;
 uniform vec3 uMapEye;
@@ -24,6 +44,9 @@ const int THATCH = 4;
 const int PAINTED_GROUND = 5;
 const int LIMESTONE = 6;
 const int COASTAL_FOLIAGE = 7;
+const float CLOUD_HEIGHT = 1500.0;
+const float CLOUD_PERIOD = 24.0;
+const float CLOUD_SUNLIGHT = 0.55;
 
 // OpenGL decodes sRGB albedo samples to linear. Convert the lit result for the display.
 vec3 displayColor(vec3 linearColor)
@@ -66,14 +89,191 @@ float groundRandom(vec2 cell)
     return fract((p.x + p.y) * p.z);
 }
 
+float blendNoise(vec2 f, vec2 lower, vec2 upper)
+{
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(groundRandom(lower), groundRandom(vec2(upper.x, lower.y)), f.x),
+        mix(groundRandom(vec2(lower.x, upper.y)), groundRandom(upper), f.x), f.y);
+}
+
 float groundNoise(vec2 position)
 {
     vec2 cell = floor(position);
-    vec2 f = fract(position);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(groundRandom(cell), groundRandom(cell + vec2(1, 0)), f.x),
-        mix(groundRandom(cell + vec2(0, 1)), groundRandom(cell + vec2(1, 1)), f.x), f.y);
+    return blendNoise(fract(position), cell, cell + 1.0);
+}
+
+float materialNoise(vec2 uv, float cells)
+{
+    vec2 p = uv * cells;
+    vec2 cell = floor(p);
+    return blendNoise(fract(p), mod(cell, cells), mod(cell + 1.0, cells));
+}
+
+vec2 gravelPebble(vec2 uv)
+{
+    const float cells = 35.0;
+    vec2 p = uv * cells;
+    vec2 cell = floor(p);
+    float closest = 4.0;
+    float shade = 0.5;
+    for (int z = -1; z <= 1; ++z) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 offset = vec2(x, z);
+            vec2 key = mod(cell + offset, cells);
+            vec2 centre = 0.22 + 0.56 * vec2(groundRandom(key + 19.0), groundRandom(key + 57.0));
+            vec2 delta = fract(p) - offset - centre;
+            float value = groundRandom(key + 3.0);
+            float distance = length(delta * vec2(0.85 + 0.35 * value, 1.09)) / (0.74 + 0.38 * value);
+            if (distance < closest) {
+                closest = distance;
+                shade = value;
+            }
+        }
+    }
+    return vec2(1.0 - smoothstep(0.18, 0.45, closest), shade);
+}
+
+// Each material supplies a colour modulation and a small surface relief.
+vec2 groundMaterialPattern(vec2 uv, int material)
+{
+    float grain = materialNoise(uv + 0.279, 120.0);
+    float coarse = materialNoise(uv, 24.0);
+    if (material == 0) {
+        float moss = smoothstep(0.28, 0.67, 0.54 * coarse + 0.46 * materialNoise(uv, 67.0));
+        return vec2(0.26 + 0.49 * moss + 0.13 * grain, 0.26 * moss + 0.18 * grain);
+    }
+    if (material == 1) {
+        float grit = materialNoise(uv + 0.134, 49.0);
+        return vec2(0.25 + 0.23 * coarse + 0.22 * grit + 0.16 * grain, 0.15 * grit + 0.15 * grain);
+    }
+    if (material == 2) {
+        vec2 pebble = gravelPebble(uv);
+        return vec2(mix(0.25 + 0.12 * grain, 0.48 + 0.33 * pebble.y + 0.13 * grain, pebble.x),
+            pebble.x * (0.40 + 0.17 * pebble.y) + 0.11 * grain);
+    }
+
+    // Staggered weathered setts with uneven corners and dark joints.
+    vec2 cells = vec2(12.0, 16.0);
+    vec2 p = uv * cells;
+    vec2 uneven = vec2(materialNoise(uv, 12.0), materialNoise(uv + 0.37, 16.0)) - 0.5;
+    p += uneven * 0.27;
+    float row = floor(p.y);
+    float stagger = 0.5 * mod(row, 2.0) + 0.27 * (groundRandom(vec2(mod(row, cells.y), 24.0)) - 0.5);
+    p.x += stagger;
+    vec2 key = mod(floor(p), cells);
+    float variation = groundRandom(key + 28.0);
+    vec2 local = fract(p) - 0.5;
+    local.x += 0.08 * (variation - 0.5) + 0.045 * (coarse - 0.5);
+    local.y += 0.07 * (groundRandom(key + 6.0) - 0.5);
+    vec2 outline = vec2(0.29, 0.29) + 0.054 * vec2(variation, groundRandom(key + 66.0));
+    vec2 corner = max(vec2(0.0), abs(local) - outline);
+    float chips = (materialNoise(uv + 0.112, 68.0) - 0.5) * 0.078;
+    float pavement = 1.0 - smoothstep(0.071, 0.151, length(corner) + chips);
+    float stone = 0.50 + 0.27 * variation + 0.14 * grain + 0.08 * coarse;
+    return vec2(mix(0.18 + 0.16 * grain, stone, pavement),
+        pavement * (0.40 + 0.15 * variation) + 0.08 * grain);
+}
+
+vec3 bakeGroundMaterial(vec2 uv)
+{
+    const float step = 1.0 / 512.0;
+    vec2 pattern = groundMaterialPattern(uv, uGroundMaterial);
+    float left = groundMaterialPattern(uv - vec2(step, 0.0), uGroundMaterial).y;
+    float right = groundMaterialPattern(uv + vec2(step, 0.0), uGroundMaterial).y;
+    float back = groundMaterialPattern(uv - vec2(0.0, step), uGroundMaterial).y;
+    float front = groundMaterialPattern(uv + vec2(0.0, step), uGroundMaterial).y;
+    vec2 slope = clamp(vec2(right - left, front - back) * 3.2, vec2(-1.0), vec2(1.0));
+    return vec3(pattern.x, 0.5 + 0.5 * slope);
+}
+
+vec4 groundMaterialWeights(vec3 paint, vec2 ground)
+{
+    float grass = smoothstep(0.010, 0.039, paint.g - paint.r)
+        * smoothstep(0.015, 0.044, paint.g - paint.b);
+    float road = smoothstep(0.009, 0.026, paint.r - paint.g)
+        * smoothstep(0.012, 0.046, paint.r - paint.b);
+    float streets = 1.0 - smoothstep(106.0, 346.0, length(ground - vec2(-77.0, 141.0)));
+    float harbour = 1.0 - smoothstep(53.0, 153.0, length(ground - vec2(244.0, 146.0)));
+    float cobbles = road * max(streets, harbour) * (1.0 - grass);
+    float gravel = 0.59 * road * (1.0 - grass - cobbles);
+    return vec4(grass, max(0.0, 1.0 - grass - gravel - cobbles), gravel, cobbles);
+}
+
+vec3 bakeGroundTile(vec2 uv)
+{
+    float tileSize = uGroundTileSize.x;
+    float apron = uGroundTileSize.y;
+    vec2 ground = uGroundBakeOrigin + uv * (tileSize + 2.0 * apron) - apron;
+    vec2 regionUV = (ground - uGroundPaintRegion.xy) * uGroundPaintRegion.zw;
+    vec2 halfTexel = 0.5 / vec2(textureSize(uBaseColor, 0));
+    vec3 paint = textureLod(uBaseColor, clamp(regionUV, halfTexel, 1.0 - halfTexel), 0.0).rgb;
+
+    // World-space weathering spans the tile edges and adds new colour detail between old paint texels.
+    float broad = groundNoise(ground * 0.21);
+    vec2 warp = vec2(broad, groundNoise(ground * 0.21 + 42.0)) - 0.5;
+    float patches = groundNoise(ground * 0.97 + 0.78 * warp);
+    float grain = groundNoise(ground * 3.15 + 19.0);
+    vec4 materials = groundMaterialWeights(paint, ground);
+    float damp = smoothstep(0.33, 0.7, 0.54 * broad + 0.46 * patches);
+    float variation = 1.0 + 0.21 * (broad - 0.5) + 0.34 * (patches - 0.5)
+        + 0.17 * (grain - 0.5) - 0.095 * damp;
+    vec3 colour = paint * variation;
+    return mix(colour, colour * vec3(0.90, 0.98, 1.16), (materials.z + materials.w) * 0.6);
+}
+
+float cloudNoise(vec2 position, float frequency)
+{
+    position *= frequency;
+    vec2 cell = floor(position);
+    float period = CLOUD_PERIOD * frequency;
+    return blendNoise(fract(position), mod(cell, period), mod(cell + 1.0, period));
+}
+
+vec2 bakeCloudField(vec2 uv)
+{
+    vec2 p = uv * CLOUD_PERIOD;
+    vec2 warp = vec2(cloudNoise(p + vec2(22.0, 14.0), 0.5),
+        cloudNoise(p + vec2(62.0, 56.0), 0.5)) - 0.5;
+    p += warp * 1.15;
+
+    float body = cloudNoise(p, 1.0);
+    float density = 0.57 * body + 0.27 * cloudNoise(p + 4.5, 2.0)
+        + 0.11 * cloudNoise(p + 4.25, 4.0) + 0.05 * cloudNoise(p + 7.625, 8.0);
+    return vec2(smoothstep(0.49, 0.65, density), body);
+}
+
+vec2 cloudUV(vec3 origin, vec3 direction)
+{
+    // Both view rays and sunlight rays intersect the same drifting layer in world space.
+    vec2 layerPosition = origin.xz + direction.xz * ((CLOUD_HEIGHT - origin.y) / direction.y);
+    vec2 wind = uSkyTime * vec2(0.022, 0.009);
+    return (layerPosition * (1.45 / CLOUD_HEIGHT) + vec2(3.5, 14.2) - wind) / CLOUD_PERIOD;
+}
+
+vec3 skyColor(vec3 ray)
+{
+    vec3 horizon = vec3(0.57, 0.70, 0.80);
+    vec3 overhead = vec3(0.048, 0.19, 0.43);
+    vec3 sky = mix(horizon, overhead, pow(max(ray.y, 0.0), 0.60));
+
+    // The same direction lights the map, sets the shadows and locates the sun.
+    float towardSun = max(dot(ray, uSunDirection), 0.0);
+    float disc = smoothstep(cos(radians(0.60)), cos(radians(0.44)), towardSun);
+    float halo = 0.13 * pow(towardSun, 28.0) + 0.27 * pow(towardSun, 210.0);
+    sky += halo * vec3(1.0, 0.75, 0.36) + disc * vec3(1.7, 1.45, 0.88);
+
+    float haze = smoothstep(0.035, 0.19, ray.y);
+    if (haze <= 0.0 || uMapEye.y >= CLOUD_HEIGHT) return sky;
+
+    vec2 uv = cloudUV(uMapEye, ray);
+    vec2 cloud = texture(uCloudField, uv).rg;
+    vec2 sunOffset = (0.22 / CLOUD_PERIOD) * uSunDirection.xz / max(length(uSunDirection.xz), 0.001);
+    float sunward = texture(uCloudField, uv + sunOffset).g;
+    float highlight = clamp(0.53 + 1.75 * (cloud.g - sunward), 0.0, 1.0);
+    vec3 cloudColor = mix(vec3(0.51, 0.60, 0.72), vec3(1.0, 0.98, 0.92), highlight);
+    cloudColor = mix(horizon, cloudColor, smoothstep(0.04, 0.35, ray.y));
+    return mix(sky, cloudColor, cloud.r * haze);
 }
 
 float paintedGroundDetail(vec3 albedo)
@@ -93,8 +293,116 @@ float paintedGroundDetail(vec3 albedo)
         0.38 * tufts + 0.16 * grit, grass);
 }
 
+void shadeGround(inout vec3 albedo, inout vec3 surfaceNormal)
+{
+    if (!uGroundDetailReady) {
+        albedo *= paintedGroundDetail(albedo);
+        return;
+    }
+
+    vec2 ground = vPosition.xz;
+    vec2 footprint = fwidth(ground);
+    float pixelWidth = max(footprint.x, footprint.y);
+    float distanceToEye = distance(vPosition, uMapEye);
+    vec4 weights = groundMaterialWeights(albedo, ground);
+    float tileBlend = (1.0 - smoothstep(54.0, 90.0, distanceToEye))
+        * (1.0 - smoothstep(0.14, 0.36, pixelWidth));
+    if (tileBlend > 0.0) {
+        float tileSize = uGroundTileSize.x;
+        float apron = uGroundTileSize.y;
+        ivec2 tile = ivec2(floor(ground / tileSize));
+        int layer = (tile.x & 1) + 2 * (tile.y & 1);
+        if ((uGroundTileMask & (1 << layer)) != 0) {
+            vec2 uv = (ground - vec2(tile) * tileSize + apron) / (tileSize + 2.0 * apron);
+            albedo = mix(albedo, textureLod(uGroundTiles, vec3(uv, layer), 0.0).rgb, tileBlend);
+        }
+    }
+
+    vec2 uv = ground / 2.65;
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    float closeDetail = 1.0 - smoothstep(15.0, 47.0, distanceToEye);
+    if (closeDetail <= 0.0) return;
+    vec3 detail = vec3(0.0);
+    for (int i = 0; i < 4; ++i) {
+        if (weights[i] > 0.0) {
+            detail += weights[i] * textureGrad(uGroundMaterials, vec3(uv, i), dx, dy).rgb;
+        }
+    }
+    float mineral = weights.z * 0.19 + weights.w * 0.69;
+    float luminance = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
+    albedo = mix(albedo, luminance * vec3(0.91, 0.99, 1.06), mineral * closeDetail);
+    albedo *= mix(1.0, 0.50 + 0.94 * detail.r, closeDetail);
+    vec2 slope = (detail.gb * 2.0 - 1.0) * closeDetail * 0.83;
+    vec3 bump = vec3(slope.x, 0.0, slope.y);
+    surfaceNormal = normalize(surfaceNormal - (bump - surfaceNormal * dot(surfaceNormal, bump)));
+}
+
+float sunVisibility(vec3 normal)
+{
+    if (!uSunShadows) return 1.0;
+    vec3 biased = vPosition + normal * (0.20 * uShadowWorldTexel);
+    vec3 p = (uLightViewProjection * vec4(biased, 1.0)).xyz * 0.5 + 0.5;
+    if (any(lessThanEqual(p, vec3(0.0))) || any(greaterThanEqual(p, vec3(1.0)))) {
+        return 1.0;
+    }
+
+    vec2 size = vec2(textureSize(uShadowDepth, 0));
+    vec2 pixel = p.xy * size;
+    vec2 centre = floor(pixel) + 0.5;
+    mat4 lightAxes = transpose(uLightViewProjection);
+    vec3 lightRight = normalize(lightAxes[0].xyz);
+    vec3 lightUp = normalize(lightAxes[1].xyz);
+    float depthPerMetre = 0.5 * length(lightAxes[2].xyz);
+    vec2 depthSlope = vec2(dot(normal, lightRight), dot(normal, lightUp))
+        * (uShadowWorldTexel * depthPerMetre / max(0.20, dot(normal, uSunDirection)));
+
+    // Compare at texel centres using the depth of the receiver's plane at each tap.
+    // A single depth for every tap makes a sloped sunlit surface shadow itself.
+    float visibility = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 tap = centre + vec2(x, y);
+            float receiver = p.z + dot(depthSlope, tap - pixel) - 0.000045;
+            visibility += texture(uShadowDepth, vec3(tap / size, receiver));
+        }
+    }
+    vec2 edge = abs(p.xy - 0.5);
+    return mix(visibility / 9.0, 1.0, smoothstep(0.434, 0.499, max(edge.x, edge.y)));
+}
+
+vec3 mapLighting(vec3 normal, float diffuse, vec3 shadowNormal)
+{
+    float sky = normal.y * 0.5 + 0.5;
+    vec3 ambient = mix(vec3(0.16, 0.173, 0.20), vec3(0.27, 0.30, 0.35), sky);
+    if (diffuse <= 0.0) return ambient;
+    vec3 directSun = vec3(0.83, 0.76, 0.65);
+    float cloudLight = 1.0;
+    if (vPosition.y < CLOUD_HEIGHT && uSunDirection.y > 0.01) {
+        float cover = textureLod(uCloudField, cloudUV(vPosition, uSunDirection), 0.0).r;
+        cloudLight = mix(1.0, CLOUD_SUNLIGHT, cover);
+    }
+    return ambient + directSun * (diffuse * sunVisibility(shadowNormal) * cloudLight);
+}
+
 void main()
 {
+    if (uShadowPass) return;
+
+    if (uCloudBakePass) {
+        fragColor = vec4(bakeCloudField(vUV), 0.0, 1.0);
+        return;
+    }
+
+    if (uGroundBakePass != 0) {
+        vec3 baked = uGroundBakePass == 1 ? bakeGroundMaterial(vUV) : bakeGroundTile(vUV);
+        fragColor = vec4(baked, 1.0);
+        return;
+    }
+
+    if (uSkyPass) {
+        fragColor = vec4(displayColor(skyColor(normalize(vPosition))), 1.0);
+        return;
+    }
 
     if (uStaminaHud) {
         vec4 frame = texture(uBaseColor, vUV);
@@ -121,23 +429,33 @@ void main()
     if (dot(vSurfaceNormal, vSurfaceNormal) > 0.0001) {
         normal = normalize(vSurfaceNormal);
     }
-    vec3 lightDirection = normalize(vec3(-0.5, 0.7, 1.0));
-    float sunlight = max(dot(normal, lightDirection), 0.0);
-    float brightness = 0.35 + 0.65 * sunlight;
+    if (uGrassPass) {
+        // Both sides catch light. Keep the grass roots darker than the tips.
+        float sun = dot(normal, uSunDirection);
+        vec3 sunNormal = sun < 0.0 ? -normal : normal;
+        vec3 light = mapLighting(sunNormal, 0.36 + 0.64 * abs(sun), sunNormal);
+        fragColor = vec4(displayColor(vMapColor * light * mix(0.50, 1.06, vUV.y)), 1.0);
+        return;
+    }
 
     if (uMapPreview) {
         vec3 tint = vMapColor * uMapTint;
-        if (uMapTextureMode == UV_TEXTURE || uMapTextureMode == PAINTED_GROUND ||
-            uMapTextureMode == LIMESTONE) {
+        if (uMapTextureMode == PAINTED_GROUND) {
+            vec3 albedo = texture(uBaseColor, vUV).rgb;
+            vec3 surfaceNormal = normal;
+            shadeGround(albedo, surfaceNormal);
+            vec3 light = mapLighting(surfaceNormal, max(dot(surfaceNormal, uSunDirection), 0.0), normal);
+            fragColor = vec4(displayColor(albedo * tint * light), 1.0);
+            return;
+        }
+        vec3 light = mapLighting(normal, max(dot(normal, uSunDirection), 0.0), normal);
+        if (uMapTextureMode == UV_TEXTURE || uMapTextureMode == LIMESTONE) {
             vec3 albedo = texture(uBaseColor, vUV).rgb * tint;
-            if (uMapTextureMode == PAINTED_GROUND) {
-                albedo *= paintedGroundDetail(albedo);
-            }
-            fragColor = vec4(displayColor(albedo * brightness), 1.0);
+            fragColor = vec4(displayColor(albedo * light), 1.0);
             return;
         }
         if (uMapTextureMode == COASTAL_FOLIAGE) {
-            fragColor = vec4(displayColor(tint * brightness), 1.0);
+            fragColor = vec4(displayColor(tint * light), 1.0);
             return;
         }
 
@@ -148,11 +466,13 @@ void main()
         else if (uMapTextureMode == CANVAS || uMapTextureMode == THATCH) {
             detail = fibreDetail(normal, uMapTextureMode == THATCH);
         }
-        fragColor = vec4(tint * brightness * detail, 1.0);
+        fragColor = vec4(tint * light * detail, 1.0);
         return;
     }
 
     // The sword preview uses its own BMP and orange fallback.
+    vec3 lightDirection = normalize(vec3(-0.5, 0.7, 1.0));
+    float brightness = 0.35 + 0.65 * max(dot(normal, lightDirection), 0.0);
     vec3 baseColor = uUseTexture ? texture(uBaseColor, vUV).rgb : vec3(1.0, 0.55, 0.15);
     fragColor = vec4(baseColor * brightness, 1.0);
 }

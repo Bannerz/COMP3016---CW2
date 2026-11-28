@@ -255,6 +255,28 @@ class PlayerPhysics {
     }
 
 public:
+    physx::PxBounds3 terrainBounds() const
+    {
+        return ground ? ground->getWorldBounds(1.0f) : physx::PxBounds3::empty();
+    }
+
+    bool sampleTerrain(float x, float z, float& height) const
+    {
+        using namespace physx;
+        PxShape* shape = nullptr;
+        if (!ground || !ground->getShapes(&shape, 1)) return false;
+        const auto& geometry = static_cast<const PxHeightFieldGeometry&>(shape->getGeometry());
+        const PxVec3 origin = ground->getGlobalPose().p;
+        const float row = (x - origin.x) / geometry.rowScale;
+        const float column = (z - origin.z) / geometry.columnScale;
+        if (row < 0.0f || row >= geometry.heightField->getNbRows() - 1 ||
+            column < 0.0f || column >= geometry.heightField->getNbColumns() - 1) {
+            return false;
+        }
+        height = origin.y + geometry.heightField->getHeight(row, column) * geometry.heightScale;
+        return true;
+    }
+
     // The door system owns the returned actor and releases it before this scene.
     physx::PxRigidDynamic* createDoorCollider(
         const physx::PxTransform& closedPose, const physx::PxVec3& half)

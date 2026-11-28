@@ -24,15 +24,59 @@ layout(location = 2) in vec3 aMapColor;
 out vec3 vMapColor;
 layout(location = 3) in vec3 aSurfaceNormal;
 out vec3 vSurfaceNormal;
+layout(location = 4) in vec4 aGrassRootScale;
+layout(location = 5) in vec4 aGrassTurnColor;
+layout(location = 6) in vec2 aGrassGroundSlope;
+uniform bool uGrassPass;
+uniform float uGrassTime;
 
 uniform bool uMapPreview;
 uniform mat4 uModel;
+uniform bool uShadowPass;
+uniform mat4 uLightViewProjection;
+uniform bool uSkyPass;
+uniform bool uCloudBakePass;
+uniform int uGroundBakePass;
 
 uniform bool uStaminaHud;
 uniform vec4 uStaminaRect;
 
+const float focalScale = 1.0 / tan(radians(60.0) * 0.5);
+
+vec3 rotateYaw(vec3 direction, float angle)
+{
+    float c = cos(angle);
+    float s = sin(angle);
+    return vec3(c * direction.x + s * direction.z, direction.y,
+        -s * direction.x + c * direction.z);
+}
+
+vec3 rotatePitch(vec3 direction, float angle)
+{
+    float c = cos(angle);
+    float s = sin(angle);
+    return vec3(direction.x, c * direction.y - s * direction.z,
+        s * direction.y + c * direction.z);
+}
+
 void main()
 {
+    if (uShadowPass) {
+        gl_Position = uLightViewProjection * uModel * vec4(aPosition, 1.0);
+        return;
+    }
+
+    if (uSkyPass || uCloudBakePass || uGroundBakePass != 0) {
+        // One triangle covers the texture during baking and the viewport when drawing the sky.
+        vec2 screen = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+        vUV = screen * 0.5 + 0.5;
+        if (uSkyPass) {
+            vec3 viewRay = vec3(screen.x * uAspect, screen.y, -focalScale);
+            vPosition = rotateYaw(rotatePitch(viewRay, -uMapPitch), -uMapYaw);
+        }
+        gl_Position = vec4(screen, 1.0, 1.0);
+        return;
+    }
 
     if (uStaminaHud) {
         vUV = vec2(float(gl_VertexID / 2), float(gl_VertexID % 2));
@@ -46,43 +90,49 @@ void main()
 
     //map vertices go from mesh-local space to world space, then to camera space.
     if (uMapPreview) {
-        vec3 world = (uModel * vec4(aPosition, 1.0)).xyz;
+        vec3 world;
+        if (uGrassPass) {
+            float c = aGrassTurnColor.x;
+            float s = aGrassTurnColor.y;
+            vec3 local = vec3(c * aPosition.x - s * aPosition.z, aPosition.y,
+                s * aPosition.x + c * aPosition.z);
+            vec3 root = aGrassRootScale.xyz;
+            float gust = sin(1.8 * uGrassTime + dot(root.xz, vec2(0.18, 0.11)));
+            float flutter = sin(3.4 * uGrassTime + dot(root.xz, vec2(-0.63, 0.37)));
+            local.xz += vec2(0.7, 0.4) * (0.035 + 0.032 * gust + 0.012 * flutter)
+                * aUV.y * aUV.y * min(aPosition.y * 2.5, 1.0);
+            local *= aGrassRootScale.w;
+            local.y += dot(aGrassGroundSlope, local.xz) * (1.0 - aUV.y);
+            world = root + local;
+
+            vec3 fresh = mix(vec3(0.059, 0.108, 0.025), vec3(0.149, 0.224, 0.059),
+                aGrassTurnColor.z);
+            float dry = smoothstep(0.78, 1.0, aGrassTurnColor.w);
+            vec3 blades = mix(fresh, vec3(0.25, 0.225, 0.093), dry * 0.55);
+            vMapColor = mix(blades, vec3(0.49, 0.373, 0.151), aUV.x);
+        } else {
+            world = (uModel * vec4(aPosition, 1.0)).xyz;
+            if (dot(aSurfaceNormal, aSurfaceNormal) > 0.0) {
+                vSurfaceNormal = transpose(inverse(mat3(uModel))) * aSurfaceNormal;
+            }
+        }
 
         vPosition = world;
         vUV = aUV;
-        if (dot(aSurfaceNormal, aSurfaceNormal) > 0.0) {
-            vSurfaceNormal = transpose(inverse(mat3(uModel))) * aSurfaceNormal;
-        }
 
-       vec3 offset = world - uMapEye;
+        // Forward is negative Z in view space. Positive pitch looks down.
+        vec3 view = rotatePitch(rotateYaw(world - uMapEye, uMapYaw), uMapPitch);
+        float nearPlane = 0.5;
+        float farPlane = 4500.0;
 
-       //express the offset in the camera basis. Forward is negative Z in view space.
-       float c = cos(uMapYaw);
-       float s = sin(uMapYaw);
-       vec3 view = vec3(
-           c * offset.x + s * offset.z,
-           offset.y,
-          -s * offset.x + c * offset.z
-       );
-
-       //positive pitch looks down. Mouse input updates this angle in radians.
-       float pitch = uMapPitch;
-       view = vec3(view.x,
-                   cos(pitch) * view.y - sin(pitch) * view.z,
-                   sin(pitch) * view.y + cos(pitch) * view.z);
-
-       float nearPlane = 0.5;
-       float farPlane = 4500.0;
-       float focalScale = 1.0 / tan(radians(60.0) * 0.5);
-
-       //the perspective divide uses -view.z, so distant geometry appears smaller.
-       gl_Position = vec4(
-           view.x * focalScale / uAspect,
-           view.y * focalScale,
-           -(farPlane + nearPlane) / (farPlane - nearPlane) * view.z
-               - (2.0 * farPlane * nearPlane) / (farPlane - nearPlane),
-           -view.z
-       );
+        // The perspective divide uses -view.z, so distant geometry appears smaller.
+        gl_Position = vec4(
+            view.x * focalScale / uAspect,
+            view.y * focalScale,
+            -(farPlane + nearPlane) / (farPlane - nearPlane) * view.z
+                - (2.0 * farPlane * nearPlane) / (farPlane - nearPlane),
+            -view.z
+        );
         return;
     }
 
@@ -111,7 +161,6 @@ void main()
 
     float nearPlane = 0.1;
     float farPlane = 100.0;
-    float focalScale = 1.0 / tan(radians(60.0) * 0.5);
 
     gl_Position = vec4(
         viewPosition.x * focalScale / uAspect,

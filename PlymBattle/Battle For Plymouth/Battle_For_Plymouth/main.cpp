@@ -6,6 +6,9 @@
 #include <GL/glew.h>
 
 #include <fstream>
+#include <chrono>
+#include <future>
+#include <memory>
 #include <sstream>
 #include <string>
 
@@ -24,6 +27,11 @@
 #include "MapPreview.h"
 #include "PlayerPhysics.h"
 #include "MapDoors.h"
+#include "GrassRenderer.h"
+#include "ShadowMap.h"
+#include "CloudField.h"
+#include "GroundDetail.h"
+#include "LoadingScreen.h"
 
 #pragma comment(lib, "opengl32.lib")
 
@@ -110,7 +118,7 @@ int main(int argc, char* argv[])
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
 
     SDL_Window* window = SDL_CreateWindow(
-        "SDL3 + OpenGL 4", 960, 540,
+        "Battle for Plymouth", 960, 540,
         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE
     );
     if (!window) {
@@ -136,6 +144,17 @@ int main(int argc, char* argv[])
 
     std::puts("GLEW ready");
 
+    SDL_GL_SetSwapInterval(0);
+    LoadingScreen loading;
+    loading.create(window);
+    if (!loading.update(0.025f, "Starting renderer", true)) {
+        loading.release();
+        SDL_GL_DestroyContext(context);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 0;
+    }
+
     GLuint vertexShader = compileShader(GL_VERTEX_SHADER, "basic.vert");
     GLuint fragmentShader = compileShader(GL_FRAGMENT_SHADER, "basic.frag");
 
@@ -156,7 +175,6 @@ int main(int argc, char* argv[])
         std::fprintf(stderr, "Shader link failed:\n%s\n", log);
     }
 
-    SDL_GL_SetSwapInterval(1);
     std::printf("OpenGL version: %s\n",
         reinterpret_cast<const char*>(glGetString(GL_VERSION)));
 
@@ -314,13 +332,58 @@ int main(int argc, char* argv[])
     const GLint staminaRectLocation = glGetUniformLocation(shaderProgram, "uStaminaRect");
     const GLint staminaFractionLocation = glGetUniformLocation(shaderProgram, "uStaminaFraction");
 
-    //the map owns separate mesh buffers and a list of where to draw each mesh.
+    // Assimp and PhysX prepare data on workers. OpenGL uploads and SDL events stay here.
     MapPreview map;
-    bool showMap = map.load("../../../Plymouth_Editor/export/world.glb");
+    PlayerPhysics player;
+    std::future<bool> collisionJob;
+    bool showMap = false;
+    if (loading.update(0.08f, "Reading map", true)) {
+        auto mapJob = std::async(std::launch::async, [] {
+            auto importer = std::make_unique<Assimp::Importer>();
+            if (!importer->ReadFile("../../../Plymouth_Editor/export/world.glb", aiProcess_Triangulate)) {
+                std::fprintf(stderr, "Map import failed: %s\n", importer->GetErrorString());
+                importer.reset();
+            }
+            return importer;
+        });
+        while (!loading.closed() &&
+            mapJob.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
+            loading.update(0.08f, "Reading map");
+            SDL_Delay(8);
+        }
+        auto imported = mapJob.get();
+        if (imported && loading.update(0.37f, "Uploading meshes and textures", true)) {
+            collisionJob = std::async(std::launch::async, [&player] {
+                return player.start("../../../Plymouth_Editor/export/terrain.bin",
+                    "../../../Plymouth_Editor/export/colliders.bin",
+                    "../../../Plymouth_Editor/export/interiors.bin");
+            });
+            showMap = map.upload(imported->GetScene(), [&](unsigned done, unsigned total) {
+                const float fraction = total ? static_cast<float>(done) / total : 1.0f;
+                return loading.update(0.37f + 0.39f * fraction, "Uploading meshes and textures");
+            });
+        }
+    }
+
+    loading.update(0.78f, "Preparing lighting", true);
+    ShadowMap sunShadows;
+    GroundDetail groundDetail;
+    CloudField cloudField;
+    if (!loading.closed()) {
+        sunShadows.create(shaderProgram);
+        float groundRegion[4]{};
+        const GLuint groundPaint = map.groundPaint(groundRegion);
+        groundDetail.create(shaderProgram, vao, groundPaint, groundRegion);
+        if (showMap) cloudField.create(shaderProgram, vao);
+    }
 
     GLint mapPreviewLocation = glGetUniformLocation(shaderProgram, "uMapPreview");
     GLint modelLocation = glGetUniformLocation(shaderProgram, "uModel");
     GLint mapTintLocation = glGetUniformLocation(shaderProgram, "uMapTint");
+    const GLint grassPassLocation = glGetUniformLocation(shaderProgram, "uGrassPass");
+    const GLint grassTimeLocation = glGetUniformLocation(shaderProgram, "uGrassTime");
+    const GLint skyPassLocation = glGetUniformLocation(shaderProgram, "uSkyPass");
+    const GLint skyTimeLocation = glGetUniformLocation(shaderProgram, "uSkyTime");
 
     GLint mapEyeLocation = glGetUniformLocation(shaderProgram, "uMapEye");
     GLint mapYawLocation = glGetUniformLocation(shaderProgram, "uMapYaw");
@@ -331,15 +394,9 @@ int main(int argc, char* argv[])
     float mapZ = 235.0f;
     float mapYaw = 0.0f;
 
-    previousTicks = SDL_GetTicks();  //exclude the time it took to load the map.
-
     GLint mapPitchLocation = glGetUniformLocation(shaderProgram, "uMapPitch");
     float mapPitch = 0.4363f;  //start at the same 25-degree downward angle.
     const float mouseSensitivity = 0.0025f;
-
-    if (showMap && !SDL_SetWindowRelativeMouseMode(window, true)) {
-        std::fprintf(stderr, "Could not capture mouse: %s\n", SDL_GetError());
-    }
 
     /*physx::PxDefaultAllocator allocator;
     physx::PxDefaultErrorCallback errors;
@@ -352,22 +409,38 @@ int main(int argc, char* argv[])
         foundation->release();
     } */
 
-    PlayerPhysics player;
-    bool canWalk = showMap && player.start(
-        "../../../Plymouth_Editor/export/terrain.bin",
-        "../../../Plymouth_Editor/export/colliders.bin",
-        "../../../Plymouth_Editor/export/interiors.bin"
-    );
+    bool canWalk = false;
+    if (collisionJob.valid()) {
+        loading.update(0.84f, "Preparing collision", true);
+        while (!loading.closed() &&
+            collisionJob.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
+            loading.update(0.84f, "Preparing collision");
+            SDL_Delay(8);
+        }
+        canWalk = collisionJob.get() && showMap && !loading.closed();
+    }
 
     // Declare doors after player so their colliders are released before the PhysX scene.
     MapDoors doors;
-    if (canWalk) {
+    GrassRenderer grass;
+    if (canWalk && loading.update(0.92f, "Loading doors", true)) {
         doors.load("../../../Plymouth_Editor/export/world.json", map, player);
+        if (loading.update(0.96f, "Preparing grass", true)) {
+            grass.load(L"../../../Plymouth_Editor/Grass_Density.png", player);
+        }
     }
 
-    if (showMap && !canWalk) {
+    if (showMap && !canWalk && !loading.closed()) {
         std::fprintf(stderr, "Player physics failed to start. Fly mode is available.\n");
     }
+
+    if (loading.update(1.0f, "Ready", true)) {
+        SDL_GL_SetSwapInterval(1);
+        if (showMap && !SDL_SetWindowRelativeMouseMode(window, true)) {
+            std::fprintf(stderr, "Could not capture mouse: %s\n", SDL_GetError());
+        }
+    }
+    loading.release();
 
     bool flying = true;
 
@@ -391,7 +464,7 @@ int main(int argc, char* argv[])
 
     previousTicks = SDL_GetTicks();
 
-    bool running = true;
+    bool running = !loading.closed();
     //each frame processes input, updates the camera, draws and presents the result.
     while (running) {
         SDL_Event event;
@@ -567,13 +640,14 @@ int main(int argc, char* argv[])
 
         int pixelWidth = 0;
         int pixelHeight = 0;
+        float aspect = 960.0f / 540.0f;
 
         //use the framebuffer size so projection and viewport agree after resizing.
         if (SDL_GetWindowSizeInPixels(window, &pixelWidth, &pixelHeight)
             && pixelWidth > 0 && pixelHeight > 0) {
             glViewport(0, 0, pixelWidth, pixelHeight);
-            glUniform1f(aspectLocation,
-                static_cast<float>(pixelWidth) / pixelHeight);
+            aspect = static_cast<float>(pixelWidth) / pixelHeight;
+            glUniform1f(aspectLocation, aspect);
 
         }
 
@@ -586,10 +660,35 @@ int main(int argc, char* argv[])
 
         if (showMap) {
             glUniform1i(useTextureLocation, 0);
+            glUniform1f(skyTimeLocation, seconds);
             glUniform3f(mapEyeLocation, mapX, mapY, mapZ);
             glUniform1f(mapYawLocation, mapYaw);
             glUniform1f(mapPitchLocation, mapPitch);
+            groundDetail.update(mapX, mapZ);
+
+            float groundHeight = 0.45f;
+            player.sampleTerrain(mapX, mapZ, groundHeight);
+            groundHeight = std::max(groundHeight, 0.45f);
+            const float altitude = std::max(0.0f, mapY - groundHeight);
+            const float lead = std::min(std::max(altitude - 12.0f, 0.0f), 230.0f) * std::cos(mapPitch);
+            aiVector3D shadowFocus(mapX + std::sin(mapYaw) * lead, groundHeight,
+                mapZ - std::cos(mapYaw) * lead);
+            if (lead > 0.0f) player.sampleTerrain(shadowFocus.x, shadowFocus.z, shadowFocus.y);
+            sunShadows.render(map, modelLocation, shadowFocus, altitude);
+
             map.draw(modelLocation, mapTintLocation, mapTextureModeLocation);
+            grass.draw(player, physx::PxVec3(mapX, mapY, mapZ),
+                mapYaw, mapPitch, aspect, grassPassLocation, grassTimeLocation, seconds);
+
+            // Draw at the far plane so the depth test keeps the sky behind the world.
+            glBindVertexArray(vao);
+            glDepthMask(GL_FALSE);
+            glDepthFunc(GL_LEQUAL);
+            glUniform1i(skyPassLocation, 1);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glUniform1i(skyPassLocation, 0);
+            glDepthFunc(GL_LESS);
+            glDepthMask(GL_TRUE);
         }
         else {
             glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
@@ -628,6 +727,10 @@ int main(int argc, char* argv[])
     glDeleteVertexArrays(1, &vao);
     glDeleteBuffers(1, &vbo);
     glDeleteTextures(1, &staminaFrame);
+    groundDetail.release();
+    cloudField.release();
+    sunShadows.release();
+    grass.release();
     map.release();
     SDL_GL_DestroyContext(context);
     SDL_DestroyWindow(window);

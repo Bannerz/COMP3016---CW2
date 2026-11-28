@@ -241,3 +241,127 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 **Refinement and verification** — AI checked the buffer, its consumption and the stamina charge in the current source. The local Debug x64 build log shows a successful link after the changes. An in-game check of consecutive jumps while moving remains pending.
 
 **References** — [main.cpp](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/main.cpp>), [PlayerPhysics.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/PlayerPhysics.h>).
+
+### AI-20 — Procedural grass and distance-based detail (28 November 2026)
+
+**Objective** — Give the ground more depth and variation with procedural grass that uses less geometry as the camera moves away.
+
+**Representative prompt** — Can we add procedural grass with level of detail to make the world feel more realistic? Start by implementing it around Brookfield Farm.
+
+**AI contribution** — I requested procedural grass and approved the Brookfield pilot. AI directly added a grass renderer that generates repeatable tufts in 16 m chunks and samples their root heights from the existing PhysX terrain. AI prepared a grayscale density mask using the painted terrain and building footprints to keep the tested track and farmyard clear. The renderer streams instance position, rotation, scale and colour to two shared meshes. The seven-blade tufts transition to three-blade tufts between roughly 12 and 18 m, then thin out by 40 m. AI added wind motion and blade shading in GLSL and documented how to edit the mask.
+
+**Refinement and verification** — AI reviewed initial renders and increased the sampling density while varying tuft height. Debug x64 built successfully. An automated OpenGL check with the current world and terrain generated 70,890 grass triangles at the walking camera, 5,553 at 20 m above the same ground, and zero at 55 m. Returning to the walking camera reproduced the initial count. AI inspected the ground-level and low-flight renders and verified that the painted track stayed clear in the tested view. OpenGL reported no errors. An interactive playtest is pending.
+
+**References** — [GrassRenderer.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GrassRenderer.h>), [grass density mask](Plymouth_Editor/Grass_Density.png), [vertex shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.vert>), [fragment shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>).
+
+### AI-21 — Map-wide procedural grass (28 November 2026)
+
+**Objective** — Expand the Brookfield grass pilot to suitable ground across the whole map.
+
+**Representative prompt** — The Brookfield grass works in-game. Can we expand it to the entire map?
+
+**AI contribution** — I confirmed the pilot worked in-game and requested the expansion. AI directly added a Blender background script and regenerated the density mask. The script starts from the painted grass, varies coverage with repeatable noise, and thins it around the shoreline and steep ground. It clears 1,200 placed template footprints and rasterizes 340 scenery meshes, including stream surfaces and dry-stone walls. The runtime loads the resulting mask with the existing chunk and level of detail system.
+
+**Refinement and verification** — AI inspected the map-wide density preview and checked the expanded mask with the game renderer. The automated OpenGL check generated grass at Brookfield, North Ridge, Eastmeadow, St Andrew's and the Hoe. It generated zero grass triangles at the tested Sutton Quay, open-water and high-flight cameras. Revisiting the Brookfield camera reproduced its triangle count. AI reviewed renders of the coastal turf, the market approach and the grass-free quay. An interactive playtest of the expanded coverage is pending.
+
+**References** — [Grass mask generator](Plymouth_Editor/scripts/build_grass_mask.py), [grass density mask](Plymouth_Editor/Grass_Density.png), [editor instructions](README.md).
+
+### AI-22 — Denser grass and varied blade curvature (28 November 2026)
+
+**Objective** — Fill gaps between procedural tufts and give each tuft a mix of upright and outward-curving blades.
+
+**Representative prompt** — How can we make the grass denser and more realistic? Apply the density and blade-shape changes.
+
+**AI contribution** — AI explained which settings to change, then directly edited the renderer at my request. The 16 m chunks now sample a 64 × 64 grid, up from 48 × 48, so full-density terrain can place up to 16 tufts per square metre. The density mask still controls local placement. Each tuft now uses three bend values across its blades, and the blade tip and intermediate vertices use the same curvature.
+
+**Refinement and verification** — Debug x64 built successfully. The same walking camera at the Hoe generated 321,088 grass triangles, up from 180,701. AI compared the two renders and checked that the Brookfield track remained clear. The OpenGL check again generated zero grass triangles at the tested Sutton Quay, open-water and high-flight cameras. Gameplay frame rate remains unmeasured.
+
+**References** — [GrassRenderer.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GrassRenderer.h>).
+
+### AI-23 — Sun shadows and interior ambient light (28 November 2026)
+
+**Objective** — Add directional sunlight and shadows throughout the playable map and keep roofed rooms readable.
+
+**Representative prompt** — Apply the proposed shadow mapping to the whole map. What happens to building interiors?
+
+**AI contribution** — AI directly added a 2048 × 2048 directional shadow map with coverage that follows the player and widens during flight. The OpenGL depth pass reuses the game meshes and door transforms. It culls casters against the light volume and draws only the relevant index ranges of the terrain. The renderer reuses the depth texture while the light projection and door poses stay fixed. AI separated warm direct sun from cool ambient light in GLSL. Terrain, buildings and grass receive shadows, while roofs and walls block direct sun from entering covered rooms.
+
+**Refinement and verification** — AI corrected striping in an early render by comparing the sampled depth against the receiver's plane at each filter tap. Debug x64 built successfully. OpenGL checks rendered Brookfield, St Andrew's, the Hoe, and a flight view above town using the current export. In the farmhouse test the room floor darkened with shadows enabled, and opening the door illuminated a patch of floor near the threshold. An unchanged camera reused the depth texture without submitting more shadow geometry. The automated checks reported no OpenGL errors.
+
+**References** — [ShadowMap.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/ShadowMap.h>), [MapPreview.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/MapPreview.h>), [fragment shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>).
+
+### AI-24 — Procedural sky, visible sun and drifting clouds (28 November 2026)
+
+**Objective** — Give Plymouth a daylight sky with a sun that lines up with the directional shadows and clouds that move over time.
+
+**Representative prompt** — Can we add a visible sun and some clouds? Go ahead with the shader-based sky.
+
+**AI contribution** — AI directly added a fullscreen sky pass at the far depth after rendering the world. The vertex shader reverses the map camera's yaw and pitch to produce a world-space ray for the background. The fragment shader uses the existing sunlight direction for the solar disc and halo, and layers procedural noise to paint clouds that drift with the game clock.
+
+**Refinement and verification** — Debug x64 built successfully. AI inspected OpenGL renders over the town and the Hoe. The sun was centred when the test camera aimed along the shared light direction. Translating that camera produced identical sky pixels at the same time. A second frame at the same town camera showed clouds moving across the sky, and the sky pass preserved every pixel already covered by world geometry in the depth check.
+
+**References** — [Render loop](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/main.cpp>), [vertex shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.vert>), [fragment shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>).
+
+### AI-25 — Cloud shadows across Plymouth (28 November 2026)
+
+**Objective** — Let the visible clouds cast moving shadows across the map while keeping existing building shadows and ambient light.
+
+**Representative prompt** — Make these clouds cast shadows across the whole map.
+
+**AI contribution** — AI directly added a GPU-generated periodic cloud texture and placed it on a plane 1,500 m above the map. The sky intersects that plane along the view ray, and surface lighting intersects it along the sunlight direction. Both sample the same cloud texture and wind offset. Dense coverage reduces direct sunlight to 55%, and the cloud texture is generated once at startup.
+
+**Refinement and verification** — Debug x64 built successfully. Automated OpenGL renders at two cloud times showed surface lighting changing in Eastmeadow, around St Andrew's, at North Ridge and on the Hoe. The sampled farmhouse floor under the roof was identical at both times. The renderer reported no OpenGL errors.
+
+**References** — [CloudField.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/CloudField.h>), [fragment shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>).
+
+### AI-26 — Denser grass and four mesh profiles (28 November 2026)
+
+**Objective** — Fill grassy areas more densely and give the grass a varied silhouette at walking height.
+
+**Representative prompt** — The grass still looks too uniform. Create more varied models and increase the density.
+
+**AI contribution** — AI directly replaced the single tuft profile with four procedural mesh profiles for short turf, meadow blades, swept clumps and seed heads. Each profile has a detailed and a simplified model. Taller profiles are selected more often near the edges of grassy areas. A 96 × 96 candidate grid per 16 m chunk raises the maximum from 16 to 36 placements per square metre. AI used sampled terrain slopes to settle spread-out roots and adjusted GLSL wind motion and colour for fine blades and seed heads. The renderer now culls tufts outside the camera frustum and thins the simpler meshes with distance.
+
+**Refinement and verification** — Debug x64 built successfully. AI compared matching OpenGL renders at the Hoe, Eastmeadow and the Brookfield track. The Hoe view showed a denser mix of blade shapes and submitted 222,238 grass triangles, compared with 321,088 before view culling and the revised meshes. The tested Sutton Quay and high-flight cameras generated zero grass triangles. Gameplay frame timing remains unmeasured.
+
+**References** — [GrassRenderer.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GrassRenderer.h>), [vertex shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.vert>).
+
+### AI-27 — Fuller grass in town greens (28 November 2026)
+
+**Objective** — Increase the grass in the planted areas between town buildings and keep streets and hard surfaces clear.
+
+**Representative prompt** — Add more grass to the grassy bits in towns.
+
+**AI contribution** — I clarified that I wanted fuller town grass. AI inspected the painted town ground and found that the original colour threshold gave its muted greens lower density. AI added a settlement weight based on clusters of houses and churches. The mask generator applies a stronger grass response and fills more of the gaps in those regions, while the existing colour cutoff and footprint exclusions clear roads, yards and buildings.
+
+**Refinement and verification** — In the sampled town region, average mask density rose from 31.06 to 73.43 on the 0–255 scale. The tested roads, yard and quay texels were zero before and after, and the sampled rural regions had identical pixels. Matching OpenGL renders showed visibly fuller grass around St Andrew's, in town gardens and in lower town. The tested Sutton Quay view still drew zero grass triangles.
+
+**References** — [Grass mask generator](Plymouth_Editor/scripts/build_grass_mask.py), [density mask](Plymouth_Editor/Grass_Density.png).
+
+### AI-28 — High-resolution ground tiles and close-up materials (28 November 2026)
+
+**Objective** — Make the ground sharper at walking distance across Plymouth.
+
+**Representative prompt** — Can we make the map look better by splitting the ground texture into high-resolution chunks? Apply the tiles and close-up materials across the map.
+
+**My contribution** — I came up with the idea of splitting the ground texture into high-resolution chunks and asked for it to be implemented across the whole map.
+
+**AI contribution** — AI directly implemented a four-slot OpenGL texture array cache that bakes 2048 × 2048 texels over each 256 m tile, with extra border texels for filtering. The shader combines the authored terrain paint with new world-space weathering and colour variation. AI also generated repeating turf, packed earth, gravel, and uneven cobble materials with surface relief. The renderer blends those materials by ground colour and location, and the existing scene lighting shades the surface normals.
+
+**Refinement and verification** — Debug x64 built successfully. AI compared OpenGL renders at a street near St Andrew's, the harbour approach, Brookfield, Eastmeadow, and the Hoe. A readback compared both directions of the shared tile borders across 86,400 RGB channel pairs and measured an average difference below 0.001 on the 0–255 scale. Four tile bakes took about 4.4 ms in an isolated GPU timing check. The renderer reported no OpenGL errors.
+
+**References** — [GroundDetail.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GroundDetail.h>), [ground material shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>), [editor notes](README.md).
+
+### AI-29 — Placeholder logo and startup progress (28 November 2026)
+
+**Objective** — Show a branded loading screen as Plymouth starts and display progress while the map is prepared.
+
+**Representative prompt** — Generate a placeholder Battle for Plymouth logo and make the loading bar.
+
+**AI contribution** — AI generated the transparent placeholder logo with built-in ImageGen and added the loading screen directly in SDL3 and OpenGL. The screen displays the active stage and advances within the asset upload stage as meshes are processed. Assimp imports the map on a worker, and PhysX prepares collision in parallel with the OpenGL uploads. The main thread draws the screen and handles window events.
+
+**ImageGen prompt** — A transparent, wide game-loading logo reading “BATTLE FOR PLYMOUTH” exactly, with cream-gold medieval lettering and a small coastal keep crest above it. Centered silhouette, strong small-size legibility, generous margins, no extra text.
+
+**Refinement and verification** — Debug x64 built successfully. An instrumented SDL3 run using the current export captured the first loading frame at about 0.4 seconds, showed the bar advancing during uploads, and reached the first world frame after loading completed. A second run sent a quit event during upload. The loading screen closed, and the program joined the background work before exiting. OpenGL 4.1 reported no errors during the checked frames.
+
+**References** — [LoadingScreen.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/LoadingScreen.h>), [startup code](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/main.cpp>), [placeholder logo](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/assets/ui/battle_for_plymouth_loading_logo.png>).

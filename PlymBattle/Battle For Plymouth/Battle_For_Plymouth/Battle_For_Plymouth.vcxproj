@@ -134,9 +134,14 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="MapDoors.h" />
+    <ClInclude Include="GrassRenderer.h" />
+    <ClInclude Include="CloudField.h" />
+    <ClInclude Include="GroundDetail.h" />
+    <ClInclude Include="LoadingScreen.h" />
     <ClInclude Include="MapPreview.h" />
     <ClInclude Include="MapTextures.h" />
     <ClInclude Include="PlayerPhysics.h" />
+    <ClInclude Include="ShadowMap.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

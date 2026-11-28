@@ -133,22 +133,57 @@ class MapTextures {
         }
     }
 
+    Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> openPng(const wchar_t* path)
+    {
+        ensureFactory();
+        Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
+        Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> frame;
+        check(factory->CreateDecoderFromFilename(path, nullptr, GENERIC_READ,
+            WICDecodeMetadataCacheOnLoad, decoder.GetAddressOf()), "open PNG");
+        check(decoder->GetFrame(0, frame.GetAddressOf()), "read PNG frame");
+        return frame;
+    }
+
 public:
+    struct DensityImage {
+        UINT width = 0, height = 0;
+        std::vector<BYTE> pixels;
+    };
+
+    DensityImage loadDensityPng(const wchar_t* path)
+    {
+        try {
+            auto frame = openPng(path);
+            Microsoft::WRL::ComPtr<IWICFormatConverter> gray;
+            check(factory->CreateFormatConverter(gray.GetAddressOf()), "create grayscale converter");
+            check(gray->Initialize(frame.Get(), GUID_WICPixelFormat8bppGray,
+                WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom),
+                "convert density mask to grayscale");
+
+            DensityImage image;
+            check(gray->GetSize(&image.width, &image.height), "read density mask dimensions");
+            if (!image.width || !image.height || image.width > 4096 || image.height > 4096) {
+                throw std::runtime_error("density mask exceeds supported dimensions");
+            }
+            image.pixels.resize(std::size_t(image.width) * image.height);
+            check(gray->CopyPixels(nullptr, image.width, static_cast<UINT>(image.pixels.size()),
+                image.pixels.data()), "read density mask pixels");
+            return image;
+        }
+        catch (const std::exception& error) {
+            std::fprintf(stderr, "Grass density mask failed: %s\n", error.what());
+            return {};
+        }
+    }
 
     GLuint loadPng(const wchar_t* path)
     {
         try {
-            ensureFactory();
-
-            Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
-            Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> frame;
-            check(factory->CreateDecoderFromFilename(path, nullptr, GENERIC_READ,
-                WICDecodeMetadataCacheOnLoad, decoder.GetAddressOf()), "open PNG");
-            check(decoder->GetFrame(0, frame.GetAddressOf()), "read PNG frame");
+            auto frame = openPng(path);
             return uploadFrame(frame.Get(), GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
         }
         catch (const std::exception& error) {
-            std::fprintf(stderr, "Stamina texture failed: %s\n", error.what());
+            std::fprintf(stderr, "PNG texture failed: %s\n", error.what());
             return 0;
         }
     }
