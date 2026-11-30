@@ -4,14 +4,16 @@
 
 class ShadowMap {
     static constexpr GLsizei resolution = 2048;
+    static constexpr GLsizei skyResolution = 1024;
+    static constexpr GLint skyUnit = 6;
     struct DepthTarget {
         GLuint framebuffer = 0, texture = 0;
 
-        bool create()
+        bool create(GLsizei size)
         {
             glGenTextures(1, &texture);
             glBindTexture(GL_TEXTURE_2D, texture);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, resolution, resolution,
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size,
                 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -27,7 +29,7 @@ class ShadowMap {
             glReadBuffer(GL_NONE);
             const auto status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
             if (status == GL_FRAMEBUFFER_COMPLETE) return true;
-            std::fprintf(stderr, "Sun shadow framebuffer incomplete: 0x%x\n", status);
+            std::fprintf(stderr, "Lighting depth framebuffer incomplete: 0x%x\n", status);
             release();
             return false;
         }
@@ -38,13 +40,15 @@ class ShadowMap {
             glDeleteTextures(1, &texture);
             framebuffer = texture = 0;
         }
-    } staticDepth, frameDepth;
+    } staticDepth, frameDepth, skyDepth;
     GLint passLocation = -1, enabledLocation = -1;
     GLint lightClipLocation = -1, worldTexelLocation = -1;
+    GLint skyClipLocation = -1, skyStrengthLocation = -1;
     const aiVector3D toSun = aiVector3D(-0.50f, 0.88f, 0.85f).Normalize();
     aiMatrix4x4 previousClip;
-    std::size_t previousRevision = 0;
-    bool hasDepth = false;
+    aiMatrix4x4 previousSkyClip;
+    std::size_t previousRevision = 0, previousSkyRevision = 0;
+    bool hasDepth = false, hasSkyDepth = false;
 
 public:
     void create(GLuint program)
@@ -54,15 +58,25 @@ public:
         lightClipLocation = glGetUniformLocation(program, "uLightViewProjection");
         worldTexelLocation = glGetUniformLocation(program, "uShadowWorldTexel");
         glProgramUniform1i(program, glGetUniformLocation(program, "uShadowDepth"), 1);
+        skyClipLocation = glGetUniformLocation(program, "uSkyOcclusionClip");
+        skyStrengthLocation = glGetUniformLocation(program, "uSkyOcclusionStrength");
+        glProgramUniform1i(program, glGetUniformLocation(program, "uSkyOcclusionDepth"), skyUnit);
         glProgramUniform3f(program, glGetUniformLocation(program, "uSunDirection"), toSun.x, toSun.y, toSun.z);
 
         GLint oldDraw = 0, oldRead = 0;
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDraw);
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &oldRead);
         glActiveTexture(GL_TEXTURE1);
-        if (staticDepth.create()) frameDepth.create();
+        if (staticDepth.create(resolution)) frameDepth.create(resolution);
+        glActiveTexture(GL_TEXTURE0 + skyUnit);
+        if (skyDepth.create(skyResolution)) {
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        }
+        glBindTexture(GL_TEXTURE_2D, 0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDraw);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
+        glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE0);
     }
@@ -88,11 +102,26 @@ public:
             up.x / halfWidth, up.y / halfWidth, up.z / halfWidth, -y / halfWidth,
             -toSun.x / halfDepth, -toSun.y / halfDepth, -toSun.z / halfDepth, z / halfDepth,
             0.0f, 0.0f, 0.0f, 1.0f);
+        constexpr float skyRadius = 64.0f;
+        constexpr float skyHeight = 192.0f;
+        const aiVector3D skyCentre(std::round(focus.x / 8.0f) * 8.0f,
+            std::round(focus.y / 64.0f) * 64.0f, std::round(focus.z / 8.0f) * 8.0f);
+        const aiMatrix4x4 skyClip(
+            1.0f / skyRadius, 0, 0, -skyCentre.x / skyRadius,
+            0, 0, 1.0f / skyRadius, -skyCentre.z / skyRadius,
+            0, -1.0f / skyHeight, 0, skyCentre.y / skyHeight,
+            0, 0, 0, 1);
+        const float skyStrength = skyDepth.framebuffer
+            ? std::min(1.0f, std::max(0.0f, (60.0f - altitude) / 30.0f)) : 0.0f;
+        glUniform1f(skyStrengthLocation, skyStrength);
+        const auto revision = map.shadowRevision();
         glUniform1i(enabledLocation, 1);
-        const bool rebuildStatic = !hasDepth || previousClip != clip || previousRevision != map.shadowRevision();
+        const bool rebuildStatic = !hasDepth || previousClip != clip || previousRevision != revision;
+        const bool rebuildSky = skyStrength > 0.0f &&
+            (!hasSkyDepth || previousSkyClip != skyClip || previousSkyRevision != revision);
         const bool animated = frameDepth.framebuffer && map.hasAnimatedShadows(clip);
         glActiveTexture(GL_TEXTURE1);
-        if (rebuildStatic || animated) {
+        if (rebuildStatic || rebuildSky || animated) {
             GLint oldDraw = 0, oldRead = 0;
             GLint viewport[4]{};
             glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDraw);
@@ -102,6 +131,22 @@ public:
             glViewport(0, 0, resolution, resolution);
             glUniform1i(passLocation, 1);
 
+            if (rebuildSky) {
+                glActiveTexture(GL_TEXTURE0 + skyUnit);
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glActiveTexture(GL_TEXTURE1);
+                glUniformMatrix4fv(skyClipLocation, 1, GL_TRUE, &skyClip.a1);
+                glUniformMatrix4fv(lightClipLocation, 1, GL_TRUE, &skyClip.a1);
+                glViewport(0, 0, skyResolution, skyResolution);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, skyDepth.framebuffer);
+                glClear(GL_DEPTH_BUFFER_BIT);
+                map.drawShadows(modelLocation, skyClip);
+                glUniformMatrix4fv(lightClipLocation, 1, GL_TRUE, &clip.a1);
+                glViewport(0, 0, resolution, resolution);
+                previousSkyClip = skyClip;
+                previousSkyRevision = revision;
+                hasSkyDepth = true;
+            }
             if (rebuildStatic) {
                 glUniformMatrix4fv(lightClipLocation, 1, GL_TRUE, &clip.a1);
                 glUniform1f(worldTexelLocation, texel);
@@ -109,7 +154,7 @@ public:
                 glClear(GL_DEPTH_BUFFER_BIT);
                 map.drawShadows(modelLocation, clip);
                 previousClip = clip;
-                previousRevision = map.shadowRevision();
+                previousRevision = revision;
                 hasDepth = true;
             }
             if (animated) {
@@ -127,6 +172,8 @@ public:
             glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         }
         glBindTexture(GL_TEXTURE_2D, animated ? frameDepth.texture : staticDepth.texture);
+        glActiveTexture(GL_TEXTURE0 + skyUnit);
+        glBindTexture(GL_TEXTURE_2D, skyDepth.texture);
         glActiveTexture(GL_TEXTURE0);
     }
 
@@ -134,6 +181,7 @@ public:
     {
         frameDepth.release();
         staticDepth.release();
-        hasDepth = false;
+        skyDepth.release();
+        hasDepth = hasSkyDepth = false;
     }
 };

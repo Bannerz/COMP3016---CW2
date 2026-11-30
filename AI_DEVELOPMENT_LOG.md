@@ -457,3 +457,9 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 **Automated checks** — AI cleaned duplicate faces from the templates, re-exported the world and rebuilt Debug x64. All 8,067 previous tree positions matched their new meshes and trunk colliders. The tallest exported tree measured 21.4 m. All 44 bark and leaf mesh sections had valid UVs and neither zero-area triangles nor duplicate index triples. Four OpenGL captures showed the final oak, birch and willow materials with no reported OpenGL errors.
 
 **References** — [Editable tree meshes and textures](Plymouth_Editor/Templates/Trees), [placement sizing](Plymouth_Editor/scripts/editor_common.py), [leaf shader](assets/shaders/basic.frag).
+
+### AI-38 — Skylight under roofs and canopies (30 November 2026)
+
+**My contribution** — I asked how to make the lighting more realistic and whether the first pass would fit within the remaining session budget.
+
+**AI contribution and checks** — AI added a cached overhead depth pass that reduces skylight beneath roofs and trees while keeping a small ambient bounce term. AI rebuilt Debug x64 and compared paired OpenGL captures inside the Brookfield farmhouse, beneath a mature oak and at Sutton Quay. All six captures reported zero OpenGL errors.

@@ -30,6 +30,9 @@ uniform vec2 uGroundBakeOrigin;
 uniform vec4 uGroundPaintRegion;
 uniform bool uSunShadows;
 uniform sampler2DShadow uShadowDepth;
+uniform sampler2DShadow uSkyOcclusionDepth;
+uniform mat4 uSkyOcclusionClip;
+uniform float uSkyOcclusionStrength;
 uniform mat4 uLightViewProjection;
 uniform float uShadowWorldTexel;
 uniform vec3 uSunDirection;
@@ -376,10 +379,30 @@ float sunVisibility(vec3 normal)
     return mix(visibility / 9.0, 1.0, smoothstep(0.434, 0.499, max(edge.x, edge.y)));
 }
 
+float skyVisibility()
+{
+    if (uSkyOcclusionStrength <= 0.0) return 1.0;
+    // Compare with surfaces above this point. The offset avoids counting the ground itself.
+    vec3 p = (uSkyOcclusionClip * vec4(vPosition + vec3(0.0, 0.55, 0.0), 1.0)).xyz * 0.5 + 0.5;
+    vec2 edge = abs(p.xy - 0.5);
+    float fade = 1.0 - smoothstep(0.38, 0.47, max(edge.x, edge.y));
+    if (fade <= 0.0 || p.z <= 0.0 || p.z >= 1.0) return 1.0;
+    const vec2 offsets[8] = vec2[8](
+        vec2(-0.83, -0.27), vec2(0.58, -0.68), vec2(0.29, 0.91), vec2(-0.30, 0.51),
+        vec2(0.93, 0.32), vec2(-0.51, -0.83), vec2(0.13, -0.24), vec2(-0.66, 0.72));
+    float visible = 0.0;
+    for (int i = 0; i < 8; ++i) {
+        visible += texture(uSkyOcclusionDepth, vec3(p.xy + offsets[i] * 0.017, p.z));
+    }
+    return mix(1.0, visible * 0.125, fade * uSkyOcclusionStrength);
+}
+
 vec3 mapLighting(vec3 normal, float diffuse, vec3 shadowNormal)
 {
     float sky = normal.y * 0.5 + 0.5;
-    vec3 ambient = mix(vec3(0.16, 0.173, 0.20), vec3(0.27, 0.30, 0.35), sky);
+    vec3 bounce = vec3(0.090, 0.084, 0.074);
+    vec3 skylight = mix(vec3(0.070, 0.089, 0.126), vec3(0.180, 0.216, 0.276), sky);
+    vec3 ambient = bounce + skylight * skyVisibility();
     if (diffuse <= 0.0) return ambient;
     vec3 directSun = vec3(0.83, 0.76, 0.65);
     float cloudLight = 1.0;
