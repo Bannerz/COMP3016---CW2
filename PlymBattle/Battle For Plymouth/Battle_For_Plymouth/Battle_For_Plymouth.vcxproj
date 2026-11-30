@@ -70,6 +70,13 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <GameRepositoryRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..\..\..'))</GameRepositoryRoot>
+    <GameAssetsRoot>$(GameRepositoryRoot)assets\</GameAssetsRoot>
+    <OutDir>$(GameRepositoryRoot)build\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(GameRepositoryRoot)build\obj\$(Platform)\$(Configuration)\</IntDir>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
@@ -129,8 +136,8 @@
     <ClCompile Include="main.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="basic.frag" />
-    <None Include="basic.vert" />
+    <None Include="..\..\..\assets\shaders\basic.frag" />
+    <None Include="..\..\..\assets\shaders\basic.vert" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="MapDoors.h" />
@@ -140,10 +147,24 @@
     <ClInclude Include="LoadingScreen.h" />
     <ClInclude Include="MapPreview.h" />
     <ClInclude Include="MapTextures.h" />
+    <ClInclude Include="Peasants.h" />
     <ClInclude Include="PlayerPhysics.h" />
     <ClInclude Include="ShadowMap.h" />
+    <ClInclude Include="SkeletalAnimation.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <Target Name="BundleGameAssets" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <GameAsset Include="$(GameAssetsRoot)**\*"
+                 Exclude="$(GameAssetsRoot)**\*~;$(GameAssetsRoot).world-export-*\**\*;$(GameAssetsRoot)people\fbx\**\*;$(GameAssetsRoot)people\texture\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(GameAsset)"
+          DestinationFiles="@(GameAsset->'$(OutDir)assets\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(ProjectDir)..\assimp-local\bin\assimp-vc143-mtd.dll"
+          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
+          Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'" />
+  </Target>
 </Project>

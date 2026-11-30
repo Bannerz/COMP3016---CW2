@@ -103,9 +103,9 @@ def poll_export():
  _export["process"] = None
  if result == 0:
   _export["percent"] = 100
-  _export["message"] = "Export complete. See the export folder."
+  _export["message"] = "Export complete. Game files are in assets/world."
  else:
-  _export["message"] = "Export failed. See export/export.log."
+  _export["message"] = "Export failed. See Plymouth_Editor/export/export.log."
  redraw_sidebar()
  return None
 
@@ -132,6 +132,7 @@ class PLY_OT_build(bpy.types.Operator):
   command = [
       bpy.app.binary_path, '--background', bpy.data.filepath, '--python-exit-code', '1',
       '--python', os.path.join(HERE, 'assemble_map.py'), '--', '--output', output,
+      '--publish-world', os.path.join(os.path.dirname(ROOT), 'assets', 'world'),
   ]
   try:
    with open(os.path.join(output, 'export.log'), 'w') as log:

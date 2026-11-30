@@ -96,7 +96,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — I confirmed the window opened, both shaders compiled, and the orange triangle drew. The next iteration reused rectangle corners through an index buffer and used eight vertices and 36 indices to draw a box. A yaw uniform driven by SDL time rotated it. The fragment shader estimated surface normals from position derivatives and shaded the faces.
 
-**References** — `e422c6b` (project setup) and `c8de8ca` (rotating box). The current shader stages are `basic.vert` and `basic.frag` in the Visual Studio project directory.
+**References** — `e422c6b` (project setup) and `c8de8ca` (rotating box). The shader stages are now in the repository's assets/shaders folder.
 
 ### AI-08 — Perspective and keyboard camera controls (22–23 November 2026)
 
@@ -120,7 +120,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — My console screenshot showed one imported mesh with 2,430 vertices and 2,848 faces. I then confirmed the sword appeared and the texture worked. The new game draws the sword's base colour from the BMP. Normal and metallic/roughness maps are still embedded in the GLB for future rendering work.
 
-**References** — `675db2c` (Assimp loading), `e486d4f` (base-colour texture), [sword GLB](sword_test_model.glb) and [BMP texture](Sword_BaseColor.bmp).
+**References** — `675db2c` (Assimp loading), `e486d4f` (base-colour texture), [sword GLB](assets/weapons/sword_test_model.glb) and [BMP texture](assets/weapons/Sword_BaseColor.bmp).
 
 ### AI-10 — Full map rendering and fly camera (24–25 November 2026)
 
@@ -204,7 +204,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — The Debug build succeeded. A hidden OpenGL 4.1 test loaded 38 GPU textures, reported 3,097 UV-textured meshes and 3,345 meshes with fallback surface detail, and rendered the same Brookfield view with texturing enabled and disabled. AI inspected the comparison images and checked that OpenGL reported no errors after rendering and cleanup.
 
-**References** — [MapTextures.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/MapTextures.h>), [MapPreview.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/MapPreview.h>), [vertex shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.vert>), [fragment shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>).
+**References** — [MapTextures.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/MapTextures.h>), [MapPreview.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/MapPreview.h>), [vertex shader](assets/shaders/basic.vert), [fragment shader](assets/shaders/basic.frag).
 
 ### AI-17 — Sprinting and stamina (26 November 2026)
 
@@ -228,7 +228,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — AI checked the pasted code and identified a stray `#` in the fragment shader. When I reported a PDB write error, AI checked available disk space and exclusive write access, then reran Debug x64 successfully. The build produced a fresh executable and PDB and reported linker warnings LNK4099 and LNK4098. A visual HUD playtest remains unverified in this record.
 
-**References** — [Stamina frame](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/assets/ui/stamina.png>), [MapTextures.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/MapTextures.h>), [vertex shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.vert>), [fragment shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>).
+**References** — [Stamina frame](assets/ui/stamina.png), [MapTextures.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/MapTextures.h>), [vertex shader](assets/shaders/basic.vert), [fragment shader](assets/shaders/basic.frag).
 
 ### AI-19 — Jump stamina cost and input buffering (26 November 2026)
 
@@ -252,7 +252,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — AI reviewed initial renders and increased the sampling density while varying tuft height. Debug x64 built successfully. An automated OpenGL check with the current world and terrain generated 70,890 grass triangles at the walking camera, 5,553 at 20 m above the same ground, and zero at 55 m. Returning to the walking camera reproduced the initial count. AI inspected the ground-level and low-flight renders and verified that the painted track stayed clear in the tested view. OpenGL reported no errors. An interactive playtest is pending.
 
-**References** — [GrassRenderer.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GrassRenderer.h>), [grass density mask](Plymouth_Editor/Grass_Density.png), [vertex shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.vert>), [fragment shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>).
+**References** — [GrassRenderer.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GrassRenderer.h>), [grass density mask](assets/terrain/Grass_Density.png), [vertex shader](assets/shaders/basic.vert), [fragment shader](assets/shaders/basic.frag).
 
 ### AI-21 — Map-wide procedural grass (28 November 2026)
 
@@ -264,7 +264,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — AI inspected the map-wide density preview and checked the expanded mask with the game renderer. The automated OpenGL check generated grass at Brookfield, North Ridge, Eastmeadow, St Andrew's and the Hoe. It generated zero grass triangles at the tested Sutton Quay, open-water and high-flight cameras. Revisiting the Brookfield camera reproduced its triangle count. AI reviewed renders of the coastal turf, the market approach and the grass-free quay. An interactive playtest of the expanded coverage is pending.
 
-**References** — [Grass mask generator](Plymouth_Editor/scripts/build_grass_mask.py), [grass density mask](Plymouth_Editor/Grass_Density.png), [editor instructions](README.md).
+**References** — [Grass mask generator](Plymouth_Editor/scripts/build_grass_mask.py), [grass density mask](assets/terrain/Grass_Density.png), [editor instructions](README.md).
 
 ### AI-22 — Denser grass and varied blade curvature (28 November 2026)
 
@@ -288,7 +288,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — AI corrected striping in an early render by comparing the sampled depth against the receiver's plane at each filter tap. Debug x64 built successfully. OpenGL checks rendered Brookfield, St Andrew's, the Hoe, and a flight view above town using the current export. In the farmhouse test the room floor darkened with shadows enabled, and opening the door illuminated a patch of floor near the threshold. An unchanged camera reused the depth texture without submitting more shadow geometry. The automated checks reported no OpenGL errors.
 
-**References** — [ShadowMap.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/ShadowMap.h>), [MapPreview.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/MapPreview.h>), [fragment shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>).
+**References** — [ShadowMap.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/ShadowMap.h>), [MapPreview.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/MapPreview.h>), [fragment shader](assets/shaders/basic.frag).
 
 ### AI-24 — Procedural sky, visible sun and drifting clouds (28 November 2026)
 
@@ -300,7 +300,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — Debug x64 built successfully. AI inspected OpenGL renders over the town and the Hoe. The sun was centred when the test camera aimed along the shared light direction. Translating that camera produced identical sky pixels at the same time. A second frame at the same town camera showed clouds moving across the sky, and the sky pass preserved every pixel already covered by world geometry in the depth check.
 
-**References** — [Render loop](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/main.cpp>), [vertex shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.vert>), [fragment shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>).
+**References** — [Render loop](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/main.cpp>), [vertex shader](assets/shaders/basic.vert), [fragment shader](assets/shaders/basic.frag).
 
 ### AI-25 — Cloud shadows across Plymouth (28 November 2026)
 
@@ -312,7 +312,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — Debug x64 built successfully. Automated OpenGL renders at two cloud times showed surface lighting changing in Eastmeadow, around St Andrew's, at North Ridge and on the Hoe. The sampled farmhouse floor under the roof was identical at both times. The renderer reported no OpenGL errors.
 
-**References** — [CloudField.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/CloudField.h>), [fragment shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>).
+**References** — [CloudField.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/CloudField.h>), [fragment shader](assets/shaders/basic.frag).
 
 ### AI-26 — Denser grass and four mesh profiles (28 November 2026)
 
@@ -324,7 +324,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — Debug x64 built successfully. AI compared matching OpenGL renders at the Hoe, Eastmeadow and the Brookfield track. The Hoe view showed a denser mix of blade shapes and submitted 222,238 grass triangles, compared with 321,088 before view culling and the revised meshes. The tested Sutton Quay and high-flight cameras generated zero grass triangles. Gameplay frame timing remains unmeasured.
 
-**References** — [GrassRenderer.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GrassRenderer.h>), [vertex shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.vert>).
+**References** — [GrassRenderer.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GrassRenderer.h>), [vertex shader](assets/shaders/basic.vert).
 
 ### AI-27 — Fuller grass in town greens (28 November 2026)
 
@@ -336,7 +336,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — In the sampled town region, average mask density rose from 31.06 to 73.43 on the 0–255 scale. The tested roads, yard and quay texels were zero before and after, and the sampled rural regions had identical pixels. Matching OpenGL renders showed visibly fuller grass around St Andrew's, in town gardens and in lower town. The tested Sutton Quay view still drew zero grass triangles.
 
-**References** — [Grass mask generator](Plymouth_Editor/scripts/build_grass_mask.py), [density mask](Plymouth_Editor/Grass_Density.png).
+**References** — [Grass mask generator](Plymouth_Editor/scripts/build_grass_mask.py), [density mask](assets/terrain/Grass_Density.png).
 
 ### AI-28 — High-resolution ground tiles and close-up materials (28 November 2026)
 
@@ -350,7 +350,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — Debug x64 built successfully. AI compared OpenGL renders at a street near St Andrew's, the harbour approach, Brookfield, Eastmeadow, and the Hoe. A readback compared both directions of the shared tile borders across 86,400 RGB channel pairs and measured an average difference below 0.001 on the 0–255 scale. Four tile bakes took about 4.4 ms in an isolated GPU timing check. The renderer reported no OpenGL errors.
 
-**References** — [GroundDetail.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GroundDetail.h>), [ground material shader](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/basic.frag>), [editor notes](README.md).
+**References** — [GroundDetail.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GroundDetail.h>), [ground material shader](assets/shaders/basic.frag), [editor notes](README.md).
 
 ### AI-29 — Placeholder logo and startup progress (28 November 2026)
 
@@ -364,4 +364,96 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **Refinement and verification** — Debug x64 built successfully. An instrumented SDL3 run using the current export captured the first loading frame at about 0.4 seconds, showed the bar advancing during uploads, and reached the first world frame after loading completed. A second run sent a quit event during upload. The loading screen closed, and the program joined the background work before exiting. OpenGL 4.1 reported no errors during the checked frames.
 
-**References** — [LoadingScreen.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/LoadingScreen.h>), [startup code](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/main.cpp>), [placeholder logo](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/assets/ui/battle_for_plymouth_loading_logo.png>).
+**References** — [LoadingScreen.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/LoadingScreen.h>), [startup code](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/main.cpp>), [placeholder logo](assets/ui/battle_for_plymouth_loading_logo.png).
+
+### AI-30 — Shared assets and build bundling (28 November 2026)
+
+**Objective** — Make runtime assets easy to find and automatically bundle them with the executable.
+
+**Representative prompt** — Reorganise the repo around a dedicated assets folder and copy it with each game build.
+
+**AI contribution** — I requested the shared assets folder and automatic bundling. AI moved the runtime UI, sword preview, shaders, grass mask and map export to the repository's `assets` folder. AI changed the game to resolve assets relative to its executable and added an MSBuild target to copy changed assets into the build folder. AI updated Blender's export workflow to publish a completed world snapshot into `assets/world` and write its diagnostics to the editor export folder.
+
+**Refinement and verification** — Debug x64 built into `build/x64/Debug`. AI compared all 34 bundled assets with their source files and verified that an asset-only change refreshed the bundle. The Blender editor registered against the saved layout, and the grass mask reproduced its previous hash using the new terrain path. A full Blender export to a test destination published the map and ambience, preserved an existing extra file, and routed diagnostics to the editor output folder. A relocated build reached its first playable frame from a different working directory using both the migrated map and the fresh export. A size-check ZIP with one copy of the assets plus the game and project source came to 124.6 MB.
+
+**References** — [Build instructions](README.md), [Visual Studio project](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/Battle_For_Plymouth.vcxproj>), [map exporter](Plymouth_Editor/scripts/assemble_map.py).
+
+### AI-31 — Standing peasants in the world (28 November 2026)
+
+**Objective** — Populate Plymouth's settlements with the peasant models I supplied.
+
+**Representative prompt** — Check whether my FBX characters are usable, then add the peasants to the game.
+
+**AI contribution** — I added the CraftPix character pack and chose the peasants for the first pass. AI inspected the two FBX sets, baked relaxed standing poses from the six peasant rigs in Blender, and exported GLBs with the supplied texture atlas embedded. AI reused the map renderer for the peasant meshes and their shadows, authored placements around six locations, and used PhysX to find clear ground. The build bundles the baked models. The townsfolk are stationary scenery in this pass.
+
+**Refinement and verification** — AI checked that all six GLBs had UVs, an embedded PNG and feet aligned to their origin. Debug x64 built successfully and placed all 15 peasants. AI captured an in-game frame at St Andrew's to inspect the textures and grounding. The OpenGL error check returned zero.
+
+**References** — [Peasant placements](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/Peasants.h>), [Blender export script](Plymouth_Editor/scripts/export_peasants.py), [CraftPix medieval people pack](https://craftpix.net/freebies/free-medieval-3d-people-low-poly-models/).
+
+### AI-32 — Layered planting at Brookfield (30 November 2026)
+
+**Objective** — Test whether shrubs and clumped planting make the landscape feel fuller at walking height.
+
+**Representative prompt** — I noticed that bushes fill the gaps between grass and trees in Kingdom Come: Deliverance II. Can we make bush assets, thicker grass and denser groups of trees for Plymouth?
+
+**My contribution** — I identified the gaps between the existing layers of planting, suggested filling them with bushes and asked for fuller grass and tree cover.
+
+**AI contribution** — AI created original, editable hawthorn, bramble and gorse templates and a thicker verge tussock with vertex colours. AI registered the models in the map catalogue and made an optional Brookfield Blender collection with 13 bushes, 25 tussocks and five placements of existing hazel and hawthorn trees. The placements use the terrain height and preserve the approach to the gate.
+
+**Refinement and verification** — AI reviewed the first bush render and revised the branch and leaf distribution to fill out the lower silhouettes. A glTF test kept vertex colours on all four new meshes. An OpenGL test rendered the pilot over the current world and showed a clear track with no OpenGL errors. The map exporter's assembly check picked up all 43 pilot placements on a copy of the layout. It is ready to append in the editor.
+
+**References** — [Pilot collection](Plymouth_Editor/Brookfield_Foliage_Pilot.blend), [shrubs](Plymouth_Editor/Templates/Shrubs/), [grass template](Plymouth_Editor/Templates/Grass/Detail_Verge_Tussock.blend), [editor instructions](README.md).
+
+### AI-33 — Peasant idle animation (30 November 2026)
+
+**Objective** — Give the standing townsfolk visible movement through a looping skeletal animation.
+
+**Representative prompt** — Can you animate the NPCs?
+
+**AI contribution** — I requested animated NPCs after choosing and supplying the character pack. AI authored an eight-second standing idle for the original peasant rigs with breathing, upper-body sway and head turns. AI changed the Blender export to preserve bones, weights and keyframes, added Assimp clip playback and GLSL skinning, and used different offsets for the 15 placements. The moving shadows composite with a cached scenery depth map. The NPCs remain at their existing locations.
+
+**Refinement and verification** — The first export started its keys one frame late, which delayed the loop. AI set the start to frame zero and verified planted feet and matching loop endpoints on all six rigs. Debug x64 built and loaded all 15 animated NPCs. A fixed-camera OpenGL capture near St Andrew's verified that both the colour image and shadow depth changed during the clip and matched their starting samples at the end. No OpenGL errors were reported.
+
+**References** — [Idle export](Plymouth_Editor/scripts/export_peasants.py), [skeletal animation](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/SkeletalAnimation.h>), [vertex shader](assets/shaders/basic.vert), [shadow pass](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/ShadowMap.h>).
+
+### AI-34 — Closing gaps in woodland planting (30 November 2026)
+
+**Objective** — Cover exposed sky and bare ground within planted areas, while retaining open routes and the harbour.
+
+**Representative prompt** — The trees and shrubs still feel too sparse. Make the planting look continuous from walking height, with very little sky or bare ground showing through.
+
+**My contribution** — I tested the foliage pilot and identified that the visible gaps still broke the impression of dense vegetation.
+
+**AI contribution** — AI used the tree placement clouds and grass exclusions to build a separate map-wide cover layer with fuller crowns, young hazels, dense shrubs and broad ground leaves. AI thickened the two sides of the Brookfield approach, added a woodland profile to the procedural grass, and added GLSL leaf shading and cullable instanced draw batches. AI corrected the map exporter so future exports retain the original vertex colours of the shrub templates.
+
+**Refinement and verification** — AI inspected the first in-game pass and revised the models and lighting to break up the dark, flat surfaces. The generator exported 61,396 placements sharing nine meshes. AI generated the cover from the current saved layout and the terrain already packaged with Debug x64. The game loaded the new cover alongside the existing map and all 15 animated peasants. Matched OpenGL captures at Brookfield showed about 40% fewer pixels classified as blue sky in the hedge-side view. The centre of the track and the tested Sutton Quay frame matched the baseline pixel for pixel. An isolated Blender test verified that the exporter copied all seven authored hawthorn colours to the exported face corners.
+
+**References** — [Woodland cover generator](Plymouth_Editor/scripts/build_woodland_cover.py), [vertex shader](assets/shaders/basic.vert), [fragment shader](assets/shaders/basic.frag), [regeneration instructions](README.md).
+
+### AI-35 — Reworking the woodland silhouettes (30 November 2026)
+
+**Representative prompt** — The foliage still looks bad in the game.
+
+**My contribution** — I reviewed the denser planting in-game and asked for another visual pass. I wanted hedges and woodland to feel thick when seen from walking height.
+
+**AI contribution** — AI reviewed the Brookfield capture and identified rounded, solid shrub outlines and a repeating surface pattern. AI generated a transparent hazel branch image and rebuilt the woodland meshes from curved, overlapping branch surfaces. The GLSL colour and shadow passes use the same alpha threshold to retain the gaps between individual leaves. AI also varied the arch, lean and colour of the branches after reviewing the first textured pass.
+
+**Automated checks** — AI rebuilt Debug x64, verified the bundled shaders and woodland assets matched the source files, and captured four views in OpenGL. The renderer loaded 61,391 plant placements. Both Brookfield views, Northwood and Sutton Quay rendered without OpenGL errors.
+
+**References** — [Branch image](Plymouth_Editor/Templates/Shrubs/Hazel_Branch.png), [plant geometry](Plymouth_Editor/scripts/build_woodland_cover.py), [leaf and shadow shading](assets/shaders/basic.frag).
+
+### AI-36 — Map-wide foliage coverage (30 November 2026)
+
+**My contribution** — I approved the textured branch appearance and asked for it across the entire map.
+
+**AI contribution and checks** — AI extended the generator to the 35 trees missed by the grove rules and all 395 placed shrubs, including low berry scrub. Debug x64 built successfully. AI verified the bundled GLB matched the export and contained 61,821 plant placements.
+
+### AI-37 — Textured tree species and size variation (30 November 2026)
+
+**My contribution** — I asked for better tree meshes and textures, with visibly thicker trunks, taller trees and more variety across the map.
+
+**AI contribution** — AI edited all 22 Blender tree templates. It kept the original branch structures and bark UVs, widened the trunk bases, and built textured leaf clusters from the original crown shapes. ImageGen supplied fissured bark, pale birch bark and oak, willow and yew sprays. Other broadleaves reuse the earlier hazel image. AI added repeatable placement sizes, resized the inner crowns and trunk colliders, and updated the renderer so leaf cutouts also shape the shadows.
+
+**Automated checks** — AI cleaned duplicate faces from the templates, re-exported the world and rebuilt Debug x64. All 8,067 previous tree positions matched their new meshes and trunk colliders. The tallest exported tree measured 21.4 m. All 44 bark and leaf mesh sections had valid UVs and neither zero-area triangles nor duplicate index triples. Four OpenGL captures showed the final oak, birch and willow materials with no reported OpenGL errors.
+
+**References** — [Editable tree meshes and textures](Plymouth_Editor/Templates/Trees), [placement sizing](Plymouth_Editor/scripts/editor_common.py), [leaf shader](assets/shaders/basic.frag).

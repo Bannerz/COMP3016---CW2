@@ -16,6 +16,16 @@ def setprops(ob,values):
    except (TypeError,ValueError):ob[k]=json.dumps(v)
 def safe(name):return re.sub(r'[^A-Za-z0-9_]+','_',name).strip('_')
 def identity(name):return hashlib.sha1(name.encode()).hexdigest()[:16]
+def tree_growth(key, x, y):
+ """Stable width and height multipliers shared by the visual tree, collider and inner crown."""
+ seed=hashlib.sha256(f'{key}|{x:.2f}|{y:.2f}'.encode()).digest()
+ form=seed[0]/256
+ width_jitter=(seed[1]/255-.5)*.18
+ height_jitter=(seed[2]/255-.5)*.14
+ if form<.17: return 1.45+width_jitter,1.14+height_jitter  # spreading mature tree
+ if form<.36: return 1.09+width_jitter,1.40+height_jitter  # tall leader
+ if form<.49: return .82+width_jitter,.84+height_jitter    # young tree
+ return 1+width_jitter,1.03+height_jitter
 def matrows(matrix):return [list(row) for row in matrix]
 def relative_matrix(ob):
  # Works on appended, unlinked template data too (matrix_world may be stale).

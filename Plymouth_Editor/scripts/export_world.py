@@ -6,6 +6,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from export_progress import report_progress
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS=os.path.abspath(os.environ.get('PLYMOUTH_EXPORT_DIR',os.path.join(ROOT,'assets')));os.makedirs(ASSETS,exist_ok=True)
+REPORTS=os.environ.get('PLYMOUTH_EXPORT_REPORTS',ASSETS)
+AUDIO=os.environ.get('PLYMOUTH_EXPORT_AUDIO',ASSETS)
+os.makedirs(REPORTS,exist_ok=True);os.makedirs(AUDIO,exist_ok=True)
 scene=bpy.context.scene
 object_collections={}
 for collection in bpy.data.collections:
@@ -109,7 +112,7 @@ def export_graphics():
  import hashlib
  # Prepare shared game copies of the supplied models. Keep the editable Blender
  # scene's full-detail geometry and textures intact: this export session is never saved.
- # Keep image materials for architecture. Dense vegetation keeps its cheaper vertex colours.
+ # Keep authored UV materials, including the separate bark and leaf cutouts on trees.
  replacement_groups={}
  for o in objects:
   if o.get('replacement_source') and o.type=='MESH':replacement_groups.setdefault(o.data.name,[]).append(o)
@@ -139,8 +142,12 @@ def export_graphics():
    modifier=temp.modifiers.new('Runtime triangle budget','DECIMATE');modifier.ratio=target/before
    depsgraph=bpy.context.evaluated_depsgraph_get();evaluated=temp.evaluated_get(depsgraph)
    simplified=bpy.data.meshes.new_from_object(evaluated,preserve_all_data_layers=True,depsgraph=depsgraph)
+   if role=='tree':
+    # Collapsed branch junctions can produce duplicate faces. Validate before collecting mesh stats.
+    simplified.validate()
+    simplified.update()
    temp.modifiers.clear();temp.data=simplified;bpy.data.meshes.remove(mesh);mesh=simplified
-  if role not in {'tree','detail'} and mesh.uv_layers.active and any(m and m.use_nodes and any(n.type=='TEX_IMAGE' and n.image for n in m.node_tree.nodes) for m in mesh.materials):
+  if role!='detail' and mesh.uv_layers.active and any(m and m.use_nodes and any(n.type=='TEX_IMAGE' and n.image for n in m.node_tree.nodes) for m in mesh.materials):
    # Templates carry duplicate copies of the same packed images. Share them by content.
    for material in mesh.materials:
     if not material or not material.use_nodes or material in image_materials:continue
@@ -170,6 +177,19 @@ def export_graphics():
    if not np.any(mask):continue
    bs=next((n for n in material.node_tree.nodes if n.type=='BSDF_PRINCIPLED'),None) if material.use_nodes else None
    base=bs.inputs['Base Color'] if bs else None
+   color_node=base.links[0].from_node if base and base.is_linked else None
+   if color_node and color_node.type=='VERTEX_COLOR':
+    authored=mesh.color_attributes.get(color_node.layer_name)
+    if authored and authored.domain in {'POINT','CORNER'}:
+     values=np.empty(len(authored.data)*4,np.float32)
+     authored.data.foreach_get('color',values)
+     values=values.reshape(-1,4)
+     if authored.domain=='POINT':
+      corners=np.empty(len(mesh.loops),np.int32)
+      mesh.loops.foreach_get('vertex_index',corners)
+      values=values[corners]
+     colors[mask]=values[mask]
+     continue
    tex=next((n.image for n in material.node_tree.nodes if n.type=='TEX_IMAGE' and n.image),None) if base and base.is_linked else None
    if tex and mesh.uv_layers.active:
     pixels=image_pixels(tex);height,width=pixels.shape[:2];sample=uv[mask]%1
@@ -189,7 +209,7 @@ def export_graphics():
   bpy.data.objects.remove(temp,do_unlink=True)
   print('RUNTIME_MODEL',name,len(group),before,len(mesh.loop_triangles),flush=True)
  if runtime_stats:
-  with open(os.path.join(ASSETS,'replacement_runtime_stats.json'),'w') as f:json.dump(runtime_stats,f,indent=2)
+  with open(os.path.join(REPORTS,'replacement_runtime_stats.json'),'w') as f:json.dump(runtime_stats,f,indent=2)
  
  # Simplify node materials to a portable glTF vertex-colour + base-colour contract.
  # Work on this in-memory export session, never save over the original .blend.
@@ -244,5 +264,5 @@ for name,seconds in [('water',4),('wind',5),('forge',2),('step',.22),('chime',.6
  elif name=='forge':signal=(np.sin(2*np.pi*880*t)+.4*np.sin(2*np.pi*2310*t))*np.exp(-(t%1)*15)*.22
  elif name=='step':signal=noise*np.exp(-t*27)*.3
  else:signal=(np.sin(t*2*np.pi*660)+np.sin(t*2*np.pi*990)*.4)*np.exp(-t*7)*.22
- with wave.open(os.path.join(ASSETS,name+'.wav'),'wb') as f:f.setparams((1,2,rate,count,'NONE','not compressed'));f.writeframes((np.clip(signal,-1,1)*32767).astype('<i2').tobytes())
+ with wave.open(os.path.join(AUDIO,name+'.wav'),'wb') as f:f.setparams((1,2,rate,count,'NONE','not compressed'));f.writeframes((np.clip(signal,-1,1)*32767).astype('<i2').tobytes())
 print('EXPORT_COMPLETE',json.dumps(manifest['asset_stats']))

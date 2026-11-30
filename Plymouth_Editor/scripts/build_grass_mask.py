@@ -56,14 +56,16 @@ def write_mask(path, pixels):
 
 def main():
     root = Path(__file__).resolve().parents[1]
+    assets = root.parent / "assets"
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=root / "Grass_Density.png")
+    parser.add_argument("--output", type=Path, default=assets / "terrain" / "Grass_Density.png")
+    parser.add_argument("--terrain", type=Path, default=assets / "world" / "terrain.bin")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
     scene = bpy.context.scene
     if scene.get("editor_schema") != 1:
         raise RuntimeError("Open Plymouth_Editor/Map_Layout.blend in background mode.")
 
-    with (root / "export" / "terrain.bin").open("rb") as terrain:
+    with args.terrain.open("rb") as terrain:
         nx, nz, min_x, min_z, step_x, step_z = struct.unpack("<IIffff", terrain.read(24))
         heights = np.fromfile(terrain, dtype="<f4").reshape(nz, nx)
 
@@ -187,6 +189,7 @@ def main():
 
     density *= inset(hardscape, 1)
     pixels = np.rint(density * 255.0).astype(np.uint8)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     write_mask(args.output, pixels)
     print(f"Grass mask saved to {args.output}")
     print(f"{np.count_nonzero(pixels):,} planted texels, {footprints} template footprints, "

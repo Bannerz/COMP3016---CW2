@@ -27,6 +27,7 @@
 #include "MapPreview.h"
 #include "PlayerPhysics.h"
 #include "MapDoors.h"
+#include "Peasants.h"
 #include "GrassRenderer.h"
 #include "ShadowMap.h"
 #include "CloudField.h"
@@ -35,6 +36,17 @@
 
 #pragma comment(lib, "opengl32.lib")
 
+// Resolve relative asset paths from the executable, including when launched by another app.
+bool useExecutableDirectory()
+{
+    const char* path = SDL_GetBasePath();
+    if (!path) return false;
+    const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, nullptr, 0);
+    if (length <= 0) return false;
+    std::wstring directory(static_cast<std::size_t>(length), L'\0');
+    return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path, -1, &directory[0], length) != 0 &&
+        SetCurrentDirectoryW(directory.c_str());
+}
 
 
 //read a GLSL file and let the driver compile it. A zero handle signals failure.
@@ -109,6 +121,11 @@ int main(int argc, char* argv[])
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
     }
+    if (!useExecutableDirectory()) {
+        std::fprintf(stderr, "Could not open the executable folder to find game assets.\n");
+        SDL_Quit();
+        return 1;
+    }
 
     //SDL uses these attributes when it creates the context and its depth buffer.
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
@@ -155,8 +172,8 @@ int main(int argc, char* argv[])
         return 0;
     }
 
-    GLuint vertexShader = compileShader(GL_VERTEX_SHADER, "basic.vert");
-    GLuint fragmentShader = compileShader(GL_FRAGMENT_SHADER, "basic.frag");
+    GLuint vertexShader = compileShader(GL_VERTEX_SHADER, "assets/shaders/basic.vert");
+    GLuint fragmentShader = compileShader(GL_FRAGMENT_SHADER, "assets/shaders/basic.frag");
 
     //link the compiled stages into a single program that can be bound for drawing.
     GLuint shaderProgram = glCreateProgram();
@@ -238,7 +255,7 @@ int main(int argc, char* argv[])
     //load the sword once. Assimp owns the scene data during this import.
     Assimp::Importer importer;
     const aiScene* scene = importer.ReadFile(
-        "../../../sword_test_model.glb",
+        "assets/weapons/sword_test_model.glb",
         aiProcess_Triangulate
     );
 
@@ -313,7 +330,7 @@ int main(int argc, char* argv[])
                 std::printf("Uploaded %d sword indices\n", indexCount);
 
                 if (mesh->HasTextureCoords(0)) {
-                    swordTexture = loadTexture("../../../Sword_BaseColor.bmp");
+                    swordTexture = loadTexture("assets/weapons/Sword_BaseColor.bmp");
                 }
             }
         }
@@ -334,13 +351,14 @@ int main(int argc, char* argv[])
 
     // Assimp and PhysX prepare data on workers. OpenGL uploads and SDL events stay here.
     MapPreview map;
+    map.configureShader(shaderProgram);
     PlayerPhysics player;
     std::future<bool> collisionJob;
     bool showMap = false;
     if (loading.update(0.08f, "Reading map", true)) {
         auto mapJob = std::async(std::launch::async, [] {
             auto importer = std::make_unique<Assimp::Importer>();
-            if (!importer->ReadFile("../../../Plymouth_Editor/export/world.glb", aiProcess_Triangulate)) {
+            if (!importer->ReadFile("assets/world/world.glb", aiProcess_Triangulate)) {
                 std::fprintf(stderr, "Map import failed: %s\n", importer->GetErrorString());
                 importer.reset();
             }
@@ -354,9 +372,9 @@ int main(int argc, char* argv[])
         auto imported = mapJob.get();
         if (imported && loading.update(0.37f, "Uploading meshes and textures", true)) {
             collisionJob = std::async(std::launch::async, [&player] {
-                return player.start("../../../Plymouth_Editor/export/terrain.bin",
-                    "../../../Plymouth_Editor/export/colliders.bin",
-                    "../../../Plymouth_Editor/export/interiors.bin");
+                return player.start("assets/world/terrain.bin",
+                    "assets/world/colliders.bin",
+                    "assets/world/interiors.bin");
             });
             showMap = map.upload(imported->GetScene(), [&](unsigned done, unsigned total) {
                 const float fraction = total ? static_cast<float>(done) / total : 1.0f;
@@ -370,6 +388,7 @@ int main(int argc, char* argv[])
     GroundDetail groundDetail;
     CloudField cloudField;
     if (!loading.closed()) {
+        if (showMap) map.loadWoodland("assets/terrain/Woodland_Cover.glb");
         sunShadows.create(shaderProgram);
         float groundRegion[4]{};
         const GLuint groundPaint = map.groundPaint(groundRegion);
@@ -424,9 +443,13 @@ int main(int argc, char* argv[])
     MapDoors doors;
     GrassRenderer grass;
     if (canWalk && loading.update(0.92f, "Loading doors", true)) {
-        doors.load("../../../Plymouth_Editor/export/world.json", map, player);
+        doors.load("assets/world/world.json", map, player);
         if (loading.update(0.96f, "Preparing grass", true)) {
-            grass.load(L"../../../Plymouth_Editor/Grass_Density.png", player);
+            grass.load(L"assets/terrain/Grass_Density.png", player, L"assets/terrain/Woodland_Cover.png");
+        }
+        if (loading.update(0.98f, "Placing townsfolk", true)) {
+            loadPeasants(map, player);
+            std::printf("Animated townsfolk: %zu\n", map.animatedCount());
         }
     }
 
@@ -674,9 +697,11 @@ int main(int argc, char* argv[])
             aiVector3D shadowFocus(mapX + std::sin(mapYaw) * lead, groundHeight,
                 mapZ - std::cos(mapYaw) * lead);
             if (lead > 0.0f) player.sampleTerrain(shadowFocus.x, shadowFocus.z, shadowFocus.y);
+            map.animate(static_cast<double>(SDL_GetTicks()) / 1000.0);
             sunShadows.render(map, modelLocation, shadowFocus, altitude);
 
-            map.draw(modelLocation, mapTintLocation, mapTextureModeLocation);
+            map.draw(modelLocation, mapTintLocation, mapTextureModeLocation,
+                aiVector3D(mapX, mapY, mapZ), mapYaw, mapPitch, aspect);
             grass.draw(player, physx::PxVec3(mapX, mapY, mapZ),
                 mapYaw, mapPitch, aspect, grassPassLocation, grassTimeLocation, seconds);
 

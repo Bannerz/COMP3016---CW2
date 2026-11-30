@@ -1,4 +1,9 @@
 Plymouth_Editor/export/
+/assets/world/
+/assets/.world-export-*/
+/assets/people/fbx/
+/assets/people/texture/
+/build/
 *.blend[0-9]*
 __pycache__/
 .vs/

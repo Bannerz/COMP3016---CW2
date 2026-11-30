@@ -27,6 +27,14 @@ out vec3 vSurfaceNormal;
 layout(location = 4) in vec4 aGrassRootScale;
 layout(location = 5) in vec4 aGrassTurnColor;
 layout(location = 6) in vec2 aGrassGroundSlope;
+layout(location = 7) in uvec4 aJoints;
+layout(location = 8) in vec4 aJointWeights;
+uniform bool uSkinned;
+uniform mat4 uJointPalette[48];
+layout(location = 9) in vec4 aWoodlandRowX;
+layout(location = 10) in vec4 aWoodlandRowY;
+layout(location = 11) in vec4 aWoodlandRowZ;
+uniform bool uWoodlandInstances;
 uniform bool uGrassPass;
 uniform float uGrassTime;
 
@@ -61,8 +69,21 @@ vec3 rotatePitch(vec3 direction, float angle)
 
 void main()
 {
+    vec4 localPosition = vec4(aPosition, 1.0);
+    vec3 localNormal = aSurfaceNormal;
+    if (uSkinned && dot(aJointWeights, vec4(1.0)) > 0.0) {
+        mat4 skin = uJointPalette[aJoints.x] * aJointWeights.x
+                  + uJointPalette[aJoints.y] * aJointWeights.y
+                  + uJointPalette[aJoints.z] * aJointWeights.z
+                  + uJointPalette[aJoints.w] * aJointWeights.w;
+        localPosition = skin * localPosition;
+        localNormal = mat3(skin) * localNormal;
+    }
     if (uShadowPass) {
-        gl_Position = uLightViewProjection * uModel * vec4(aPosition, 1.0);
+        vUV = aUV;
+        vec4 world = uWoodlandInstances ? vec4(dot(aWoodlandRowX, localPosition),
+            dot(aWoodlandRowY, localPosition), dot(aWoodlandRowZ, localPosition), 1.0) : uModel * localPosition;
+        gl_Position = uLightViewProjection * world;
         return;
     }
 
@@ -110,10 +131,18 @@ void main()
             float dry = smoothstep(0.78, 1.0, aGrassTurnColor.w);
             vec3 blades = mix(fresh, vec3(0.25, 0.225, 0.093), dry * 0.55);
             vMapColor = mix(blades, vec3(0.49, 0.373, 0.151), aUV.x);
+        } else if (uWoodlandInstances) {
+            world = vec3(dot(aWoodlandRowX, localPosition), dot(aWoodlandRowY, localPosition),
+                dot(aWoodlandRowZ, localPosition));
+            vec2 root = vec2(aWoodlandRowX.w, aWoodlandRowZ.w);
+            float leafTone = fract(dot(fract(root * vec2(0.037, 0.061)), vec2(7.13, 3.71)));
+            vMapColor *= mix(vec3(0.79, 0.88, 1.12), vec3(1.05, 0.96, 0.87), leafTone);
+            mat3 inverseTranspose = inverse(mat3(aWoodlandRowX.xyz, aWoodlandRowY.xyz, aWoodlandRowZ.xyz));
+            vSurfaceNormal = inverseTranspose * localNormal;
         } else {
-            world = (uModel * vec4(aPosition, 1.0)).xyz;
-            if (dot(aSurfaceNormal, aSurfaceNormal) > 0.0) {
-                vSurfaceNormal = transpose(inverse(mat3(uModel))) * aSurfaceNormal;
+            world = (uModel * localPosition).xyz;
+            if (dot(localNormal, localNormal) > 0.0) {
+                vSurfaceNormal = transpose(inverse(mat3(uModel))) * localNormal;
             }
         }
 

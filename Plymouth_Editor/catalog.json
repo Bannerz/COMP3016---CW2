@@ -932,6 +932,90 @@
         "Body"
       ]
     },
+    "Shrub_Hawthorn": {
+      "file": "Templates/Shrubs/Shrub_Hawthorn.blend",
+      "collection": "ASSET | Shrub_Hawthorn",
+      "kind": "detail",
+      "entry_asset": "Hawthorn hedge",
+      "bounds": [
+        [
+          -1.20709,
+          -1.17785,
+          -0.12075
+        ],
+        [
+          1.37082,
+          1.14317,
+          2.03197
+        ]
+      ],
+      "part_ids": [
+        "Body"
+      ]
+    },
+    "Shrub_Bramble": {
+      "file": "Templates/Shrubs/Shrub_Bramble.blend",
+      "collection": "ASSET | Shrub_Bramble",
+      "kind": "detail",
+      "entry_asset": "Bramble bank",
+      "bounds": [
+        [
+          -1.0959,
+          -1.24133,
+          -0.14452
+        ],
+        [
+          1.11413,
+          1.22607,
+          0.98948
+        ]
+      ],
+      "part_ids": [
+        "Body"
+      ]
+    },
+    "Shrub_Gorse": {
+      "file": "Templates/Shrubs/Shrub_Gorse.blend",
+      "collection": "ASSET | Shrub_Gorse",
+      "kind": "detail",
+      "entry_asset": "Gorse scrub",
+      "bounds": [
+        [
+          -1.15181,
+          -1.10083,
+          -0.11482
+        ],
+        [
+          1.11056,
+          0.88862,
+          1.46828
+        ]
+      ],
+      "part_ids": [
+        "Body"
+      ]
+    },
+    "Detail_Verge_Tussock": {
+      "file": "Templates/Grass/Detail_Verge_Tussock.blend",
+      "collection": "ASSET | Detail_Verge_Tussock",
+      "kind": "detail",
+      "entry_asset": "Full verge tussock",
+      "bounds": [
+        [
+          -0.55037,
+          -0.55106,
+          -0.02
+        ],
+        [
+          0.49974,
+          0.54423,
+          0.37341
+        ]
+      ],
+      "part_ids": [
+        "Body"
+      ]
+    },
     "Detail_Low_berry_scrub_shared": {
       "file": "Templates/Grass/Detail_Low_berry_scrub_shared.blend",
       "collection": "ASSET | Detail_Low_berry_scrub_shared",

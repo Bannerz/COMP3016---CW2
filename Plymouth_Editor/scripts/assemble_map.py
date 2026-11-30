@@ -2,12 +2,18 @@
 Never saves over authoring files. Run with Blender --background Map_Layout.blend.
 """
 import bpy,os,sys,json,argparse,hashlib,runpy,collections
+from pathlib import Path
+from shutil import copy2
+from tempfile import TemporaryDirectory
 from mathutils import Matrix,Vector,Euler
 HERE=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,HERE)
 from editor_common import *
 from export_progress import report_progress
 parser=argparse.ArgumentParser();parser.add_argument('--output',required=True);parser.add_argument('--inspect-only',action='store_true');parser.add_argument('--physics-only',action='store_true');parser.add_argument('--catalog')
+parser.add_argument('--publish-world',type=Path,help='Publish the finished runtime world to this folder')
 args=parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
+if args.publish_world and (args.inspect_only or args.physics_only):
+ parser.error('--publish-world requires a complete export')
 ROOT=os.path.dirname(HERE);output=os.path.abspath(args.output);os.makedirs(output,exist_ok=True)
 catalog_path=os.path.abspath(args.catalog or os.path.join(ROOT,'catalog.json'));catalog=json.load(open(catalog_path));base=os.path.dirname(catalog_path)
 report_progress(3, 'Reading layout and placements')
@@ -35,6 +41,9 @@ def record(key,token,name,matrix,values):
  if name in seen_names:name=name+' | copy '+token
  seen_names.add(name)
  matrix=matrix.copy();p=matrix.translation;matrix.translation.z+=delta(p.x,p.y)
+ if catalog['assets'][key]['kind']=='tree':
+  width,height=tree_growth(key,p.x,p.y)
+  matrix=matrix@Matrix.Diagonal(Vector((width,width,height,1.)))
  records.append({'template':key,'id':token,'name':name,'matrix':matrix,'props':values})
 for ob in layout.objects:
  if not ob.get('editor_enabled',True) or ob.get('editor_preview'):continue
@@ -188,6 +197,39 @@ json.dump(report,open(os.path.join(output,'editor_build.json'),'w'),indent=2)
 print('ASSEMBLY_COMPLETE',len(records),'placements',len(owners),'doors',groups,'entries',flush=True)
 if args.inspect_only:
  report_progress(99, 'Assembly inspection complete')
+elif args.publish_world:
+ destination=args.publish_world.resolve()
+ destination.parent.mkdir(parents=True,exist_ok=True)
+ with TemporaryDirectory(prefix='.world-export-',dir=destination.parent) as job:
+  temporary=Path(job)
+  staged=temporary/'world'
+  staged.mkdir()
+  os.environ['PLYMOUTH_EXPORT_DIR']=str(staged)
+  os.environ['PLYMOUTH_EXPORT_REPORTS']=output
+  os.environ['PLYMOUTH_EXPORT_AUDIO']=str(staged/'audio')
+  runpy.run_path(os.path.join(HERE,'export_world.py'),run_name='__main__')
+
+  required=('world.glb','world.json','terrain.bin','colliders.bin','interiors.bin')
+  if not all((staged/name).is_file() and (staged/name).stat().st_size for name in required):
+   raise RuntimeError('The runtime world export is incomplete')
+  report_progress(99, 'Publishing game assets')
+
+  # Carry over files placed here by the developer alongside the generated world.
+  for original in destination.rglob('*'):
+   if original.is_file():
+    carried=staged/original.relative_to(destination)
+    if not carried.exists():
+     carried.parent.mkdir(parents=True,exist_ok=True)
+     copy2(original,carried)
+  previous=temporary.with_name(temporary.name+'-previous')
+  if destination.exists():destination.rename(previous)
+  try:
+   staged.rename(destination)
+  except OSError:
+   if previous.exists():previous.rename(destination)
+   raise
+  if previous.exists():previous.rename(temporary/'previous')
+  print('PUBLISHED_GAME_WORLD',destination,flush=True)
 else:
  os.environ['PLYMOUTH_EXPORT_DIR']=output
  if args.physics_only:os.environ['PLYMOUTH_PHYSICS_ONLY']='1'

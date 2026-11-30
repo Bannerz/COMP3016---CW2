@@ -20,8 +20,8 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="basic.vert" />
-    <None Include="basic.frag" />
+    <None Include="..\..\..\assets\shaders\basic.vert" />
+    <None Include="..\..\..\assets\shaders\basic.frag" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="CloudField.h">
@@ -42,10 +42,16 @@
     <ClInclude Include="MapTextures.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Peasants.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="MapPreview.h">
       <Filter>Source Files</Filter>
     </ClInclude>
     <ClInclude Include="ShadowMap.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SkeletalAnimation.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="PlayerPhysics.h">

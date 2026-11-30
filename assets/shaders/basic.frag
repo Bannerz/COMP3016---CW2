@@ -11,6 +11,9 @@ in vec3 vMapColor;
 in vec3 vSurfaceNormal;
 uniform bool uMapPreview;
 uniform bool uGrassPass;
+uniform bool uWoodlandInstances;
+uniform bool uBranchCutout;
+uniform sampler2D uBranchTexture;
 uniform bool uShadowPass;
 uniform bool uSkyPass;
 uniform bool uCloudBakePass;
@@ -44,6 +47,9 @@ const int THATCH = 4;
 const int PAINTED_GROUND = 5;
 const int LIMESTONE = 6;
 const int COASTAL_FOLIAGE = 7;
+const int TREE_LEAVES = 8;
+const int TREE_BARK = 9;
+const float TREE_ALPHA_CUTOFF = 0.32;
 const float CLOUD_HEIGHT = 1500.0;
 const float CLOUD_PERIOD = 24.0;
 const float CLOUD_SUNLIGHT = 0.55;
@@ -386,7 +392,15 @@ vec3 mapLighting(vec3 normal, float diffuse, vec3 shadowNormal)
 
 void main()
 {
-    if (uShadowPass) return;
+    vec4 branch = vec4(1.0);
+    if (uWoodlandInstances && uBranchCutout) {
+        branch = texture(uBranchTexture, vUV);
+        if (branch.a < 0.35) discard;
+    }
+    if (uShadowPass) {
+        if (uMapTextureMode == TREE_LEAVES && texture(uBaseColor, vUV).a < TREE_ALPHA_CUTOFF) discard;
+        return;
+    }
 
     if (uCloudBakePass) {
         fragColor = vec4(bakeCloudField(vUV), 0.0, 1.0);
@@ -440,6 +454,24 @@ void main()
 
     if (uMapPreview) {
         vec3 tint = vMapColor * uMapTint;
+        if (uMapTextureMode == TREE_LEAVES) {
+            vec4 spray = texture(uBaseColor, vUV);
+            if (spray.a < TREE_ALPHA_CUTOFF) discard;
+            float facing = dot(normal, uSunDirection);
+            vec3 sunNormal = facing < 0.0 ? -normal : normal;
+            vec3 light = mapLighting(sunNormal, 0.38 + 0.62 * abs(facing), sunNormal);
+            fragColor = vec4(displayColor(spray.rgb * tint * (light + vec3(0.06, 0.075, 0.038))), 1.0);
+            return;
+        }
+        if (uWoodlandInstances) {
+            float facing = dot(normal, uSunDirection);
+            vec3 lightNormal = facing < 0.0 ? -normal : normal;
+            vec3 light = mapLighting(lightNormal, 0.31 + 0.69 * abs(facing), lightNormal);
+            // Leaves pick up light through gaps in the rest of the canopy.
+            light += vec3(0.090, 0.100, 0.057);
+            fragColor = vec4(displayColor(tint * branch.rgb * light), 1.0);
+            return;
+        }
         if (uMapTextureMode == PAINTED_GROUND) {
             vec3 albedo = texture(uBaseColor, vUV).rgb;
             vec3 surfaceNormal = normal;
@@ -449,7 +481,7 @@ void main()
             return;
         }
         vec3 light = mapLighting(normal, max(dot(normal, uSunDirection), 0.0), normal);
-        if (uMapTextureMode == UV_TEXTURE || uMapTextureMode == LIMESTONE) {
+        if (uMapTextureMode == UV_TEXTURE || uMapTextureMode == LIMESTONE || uMapTextureMode == TREE_BARK) {
             vec3 albedo = texture(uBaseColor, vUV).rgb * tint;
             fragColor = vec4(displayColor(albedo * light), 1.0);
             return;

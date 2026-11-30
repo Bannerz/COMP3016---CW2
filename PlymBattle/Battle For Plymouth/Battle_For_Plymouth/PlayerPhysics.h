@@ -277,6 +277,27 @@ public:
         return true;
     }
 
+    bool sampleStandingGround(float x, float z, float& height) const
+    {
+        using namespace physx;
+        float terrainHeight = 0.0f;
+        if (!scene || !sampleTerrain(x, z, terrainHeight) || terrainHeight < 0.45f) return false;
+
+        // Include shallow paving and avoid putting a peasant inside walls or furniture.
+        const PxQueryFilterData scenery(PxQueryFlag::eSTATIC);
+        PxRaycastBuffer floor;
+        if (!scene->raycast(PxVec3(x, terrainHeight + 0.65f, z), PxVec3(0, -1, 0),
+            0.9f, floor, PxHitFlag::eDEFAULT, scenery) || floor.block.normal.y < 0.85f) return false;
+
+        PxOverlapBuffer obstacle;
+        const PxTransform body(PxVec3(x, floor.block.position.y + 0.99f, z));
+        const PxQueryFilterData anyObstacle(PxQueryFlag::eSTATIC | PxQueryFlag::eANY_HIT);
+        if (scene->overlap(PxBoxGeometry(0.52f, 0.86f, 0.42f), body, obstacle, anyObstacle)) return false;
+
+        height = floor.block.position.y;
+        return true;
+    }
+
     // The door system owns the returned actor and releases it before this scene.
     physx::PxRigidDynamic* createDoorCollider(
         const physx::PxTransform& closedPose, const physx::PxVec3& half)

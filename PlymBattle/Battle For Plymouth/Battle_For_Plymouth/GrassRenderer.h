@@ -18,7 +18,7 @@ class GrassRenderer {
     static constexpr int cellsPerSide = 128;
     static constexpr float tau = 6.2831853f;
 
-    enum Growth { Turf, Meadow, BentGrasses, SeedHeads, GrowthCount };
+    enum Growth { Turf, Meadow, BentGrasses, SeedHeads, WoodlandLeaves, GrowthCount };
 
     struct Vertex {
         float x, y, z;
@@ -187,7 +187,7 @@ class GrassRenderer {
         }
     };
 
-    MapTextures::DensityImage mask;
+    MapTextures::DensityImage mask, woodlandMask;
     physx::PxBounds3 terrain = physx::PxBounds3::empty();
     physx::PxBounds3 planted = physx::PxBounds3::empty();
     std::map<std::pair<int, int>, std::vector<Tuft>> chunks;
@@ -206,14 +206,15 @@ class GrassRenderer {
         return float((bits ^ (bits >> 15)) >> 8) / 16777216.0f;
     }
 
-    float density(float x, float z) const
+    float density(float x, float z, const MapTextures::DensityImage& image) const
     {
+        if (image.pixels.empty()) return 0.0f;
         const float u = (x - terrain.minimum.x) / (terrain.maximum.x - terrain.minimum.x);
         const float v = (z - terrain.minimum.z) / (terrain.maximum.z - terrain.minimum.z);
         if (u < 0.0f || u >= 1.0f || v < 0.0f || v >= 1.0f) return 0.0f;
-        const auto column = static_cast<unsigned>(u * mask.width);
-        const auto row = static_cast<unsigned>(v * mask.height);
-        return mask.pixels[std::size_t(row) * mask.width + column] / 255.0f;
+        const auto column = static_cast<unsigned>(u * image.width);
+        const auto row = static_cast<unsigned>(v * image.height);
+        return image.pixels[std::size_t(row) * image.width + column] / 255.0f;
     }
 
     void populate(const PlayerPhysics& player, int chunkX, int chunkZ, std::vector<Tuft>& tufts) const
@@ -231,7 +232,10 @@ class GrassRenderer {
                     std::uint32_t(chunkZ) * 0xc2b2ae35u ^ std::uint32_t(row * cellsPerSide + column);
                 const float x = originX + (column + randomUnit(seed)) * spacing;
                 const float z = originZ + (row + randomUnit(seed)) * spacing;
-                const float coverage = density(x, z);
+                const float painted = density(x, z, mask);
+                if (painted <= 0.0f) continue;
+                const float shaded = density(x, z, woodlandMask) * std::min(painted * 5.0f, 1.0f);
+                const float coverage = std::max(painted, shaded * 0.96f);
                 if (randomUnit(seed) >= coverage) continue;
 
                 float y, heightX, heightZ;
@@ -245,14 +249,17 @@ class GrassRenderer {
                 const float yaw = tau * randomUnit(seed);
                 const float scale = (0.64f + 0.64f * randomUnit(seed)) * (0.84f + 0.22f * coverage);
                 constexpr float edgeDistance = 1.6f;
-                const float nearby = std::min({density(x - edgeDistance, z), density(x + edgeDistance, z),
-                    density(x, z - edgeDistance), density(x, z + edgeDistance)});
-                const float verge = std::min(1.0f, std::max(0.0f, coverage - nearby) * 2.2f);
+                const float nearby = std::min({density(x - edgeDistance, z, mask), density(x + edgeDistance, z, mask),
+                    density(x, z - edgeDistance, mask), density(x, z + edgeDistance, mask)});
+                const float verge = std::min(1.0f, std::max(0.0f, painted - nearby) * 2.2f);
                 const float choice = randomUnit(seed);
                 Growth growth = Turf;
-                if (choice < 0.035f + verge * 0.10f) growth = SeedHeads;
-                else if (choice < 0.15f + verge * 0.23f) growth = BentGrasses;
-                else if (choice < 0.44f + verge * 0.20f) growth = Meadow;
+                const float broadLeaves = shaded * 0.82f;
+                const float remaining = (choice - broadLeaves) / (1.0f - broadLeaves);
+                if (choice < broadLeaves) growth = WoodlandLeaves;
+                else if (remaining < 0.035f + verge * 0.10f) growth = SeedHeads;
+                else if (remaining < 0.15f + verge * 0.23f) growth = BentGrasses;
+                else if (remaining < 0.44f + verge * 0.20f) growth = Meadow;
                 tufts.push_back({{x, y - 0.025f, z, scale, std::cos(yaw), std::sin(yaw),
                     randomUnit(seed), randomUnit(seed), riseX, riseZ},
                     randomUnit(seed), 12.0f + 6.0f * randomUnit(seed), growth});
@@ -266,12 +273,13 @@ class GrassRenderer {
     }
 
 public:
-    void load(const wchar_t* path, const PlayerPhysics& player)
+    void load(const wchar_t* path, const PlayerPhysics& player, const wchar_t* woodlandPath = nullptr)
     {
         terrain = player.terrainBounds();
         if (terrain.isEmpty()) return;
         mask = MapTextures{}.loadDensityPng(path);
         if (mask.pixels.empty()) return;
+        if (woodlandPath) woodlandMask = MapTextures{}.loadDensityPng(woodlandPath);
         const float pixelWidth = (terrain.maximum.x - terrain.minimum.x) / mask.width;
         const float pixelDepth = (terrain.maximum.z - terrain.minimum.z) / mask.height;
         for (unsigned row = 0; row < mask.height; ++row) {
@@ -289,7 +297,8 @@ public:
             {12, 2, 0.075f, 0.175f, 0.0055f, 0.105f, 0.80f, false, 0}, // short turf
             { 8, 3, 0.130f, 0.285f, 0.0085f, 0.087f, 0.57f, false, 0}, // meadow blades
             { 7, 3, 0.145f, 0.340f, 0.0070f, 0.090f, 1.03f, true, 0},  // swept grass
-            { 7, 3, 0.105f, 0.260f, 0.0070f, 0.079f, 0.61f, false, 2}  // seed stems
+            { 7, 3, 0.105f, 0.260f, 0.0070f, 0.079f, 0.61f, false, 2}, // seed stems
+            {10, 2, 0.145f, 0.305f, 0.0280f, 0.135f, 1.22f, false, 0} // broad woodland leaves
         }};
         for (std::size_t i = 0; i < models.size(); ++i) {
             const std::uint32_t seed = 0x351f724bu * static_cast<std::uint32_t>(i + 1);

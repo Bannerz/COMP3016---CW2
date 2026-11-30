@@ -4,7 +4,41 @@
 
 class ShadowMap {
     static constexpr GLsizei resolution = 2048;
-    GLuint framebuffer = 0, depth = 0;
+    struct DepthTarget {
+        GLuint framebuffer = 0, texture = 0;
+
+        bool create()
+        {
+            glGenTextures(1, &texture);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, resolution, resolution,
+                0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+
+            glGenFramebuffers(1, &framebuffer);
+            glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, texture, 0);
+            glDrawBuffer(GL_NONE);
+            glReadBuffer(GL_NONE);
+            const auto status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+            if (status == GL_FRAMEBUFFER_COMPLETE) return true;
+            std::fprintf(stderr, "Sun shadow framebuffer incomplete: 0x%x\n", status);
+            release();
+            return false;
+        }
+
+        void release()
+        {
+            glDeleteFramebuffers(1, &framebuffer);
+            glDeleteTextures(1, &texture);
+            framebuffer = texture = 0;
+        }
+    } staticDepth, frameDepth;
     GLint passLocation = -1, enabledLocation = -1;
     GLint lightClipLocation = -1, worldTexelLocation = -1;
     const aiVector3D toSun = aiVector3D(-0.50f, 0.88f, 0.85f).Normalize();
@@ -26,36 +60,16 @@ public:
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDraw);
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &oldRead);
         glActiveTexture(GL_TEXTURE1);
-        glGenTextures(1, &depth);
-        glBindTexture(GL_TEXTURE_2D, depth);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, resolution, resolution,
-            0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-
-        glGenFramebuffers(1, &framebuffer);
-        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, depth, 0);
-        glDrawBuffer(GL_NONE);
-        glReadBuffer(GL_NONE);
-        const auto status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (staticDepth.create()) frameDepth.create();
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDraw);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
         glBindTexture(GL_TEXTURE_2D, 0);
         glActiveTexture(GL_TEXTURE0);
-        if (status != GL_FRAMEBUFFER_COMPLETE) {
-            std::fprintf(stderr, "Sun shadow framebuffer incomplete: 0x%x\n", status);
-            release();
-        }
     }
 
     void render(const MapPreview& map, GLint modelLocation, const aiVector3D& focus, float altitude)
     {
-        if (!framebuffer) return;
+        if (!staticDepth.framebuffer) return;
 
         // Open up coverage at flight height while preserving ground-level shadow detail.
         const float halfWidth = altitude < 35.0f ? 72.0f : (altitude < 95.0f ? 128.0f : 230.0f);
@@ -75,42 +89,51 @@ public:
             -toSun.x / halfDepth, -toSun.y / halfDepth, -toSun.z / halfDepth, z / halfDepth,
             0.0f, 0.0f, 0.0f, 1.0f);
         glUniform1i(enabledLocation, 1);
-        if (hasDepth && previousClip == clip && previousRevision == map.shadowRevision()) return;
-        const float rows[] = {
-            clip.a1, clip.a2, clip.a3, clip.a4,
-            clip.b1, clip.b2, clip.b3, clip.b4,
-            clip.c1, clip.c2, clip.c3, clip.c4,
-            clip.d1, clip.d2, clip.d3, clip.d4
-        };
-        glUniformMatrix4fv(lightClipLocation, 1, GL_TRUE, rows);
-        glUniform1f(worldTexelLocation, texel);
-
-        GLint oldDraw = 0;
-        GLint viewport[4]{};
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDraw);
-        glGetIntegerv(GL_VIEWPORT, viewport);
+        const bool rebuildStatic = !hasDepth || previousClip != clip || previousRevision != map.shadowRevision();
+        const bool animated = frameDepth.framebuffer && map.hasAnimatedShadows(clip);
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, 0);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
-        glViewport(0, 0, resolution, resolution);
-        glClear(GL_DEPTH_BUFFER_BIT);
-        glUniform1i(passLocation, 1);
-        map.drawShadows(modelLocation, clip);
-        glUniform1i(passLocation, 0);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDraw);
-        glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-        glBindTexture(GL_TEXTURE_2D, depth);
+        if (rebuildStatic || animated) {
+            GLint oldDraw = 0, oldRead = 0;
+            GLint viewport[4]{};
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &oldDraw);
+            glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &oldRead);
+            glGetIntegerv(GL_VIEWPORT, viewport);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glViewport(0, 0, resolution, resolution);
+            glUniform1i(passLocation, 1);
+
+            if (rebuildStatic) {
+                glUniformMatrix4fv(lightClipLocation, 1, GL_TRUE, &clip.a1);
+                glUniform1f(worldTexelLocation, texel);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, staticDepth.framebuffer);
+                glClear(GL_DEPTH_BUFFER_BIT);
+                map.drawShadows(modelLocation, clip);
+                previousClip = clip;
+                previousRevision = map.shadowRevision();
+                hasDepth = true;
+            }
+            if (animated) {
+                // Keep the cached world depth and add this frame's characters to a copy.
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, staticDepth.framebuffer);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameDepth.framebuffer);
+                glBlitFramebuffer(0, 0, resolution, resolution, 0, 0, resolution, resolution,
+                    GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+                map.drawAnimatedShadows(modelLocation, clip);
+            }
+
+            glUniform1i(passLocation, 0);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, oldRead);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, oldDraw);
+            glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        }
+        glBindTexture(GL_TEXTURE_2D, animated ? frameDepth.texture : staticDepth.texture);
         glActiveTexture(GL_TEXTURE0);
-        previousClip = clip;
-        previousRevision = map.shadowRevision();
-        hasDepth = true;
     }
 
     void release()
     {
-        glDeleteFramebuffers(1, &framebuffer);
-        glDeleteTextures(1, &depth);
-        framebuffer = depth = 0;
+        frameDepth.release();
+        staticDepth.release();
         hasDepth = false;
     }
 };
