@@ -11,6 +11,7 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <exception>
 
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
@@ -113,6 +114,30 @@ GLuint loadTexture(const char* path)
 
     SDL_DestroySurface(rgba);
     return texture;
+}
+
+const aiScene* readModel(Assimp::Importer& importer, const char* path, const char* stage)
+{
+    std::fprintf(stderr, "Assimp: loading %s (%s)\n", path, stage);
+    try {
+        const aiScene* scene = importer.ReadFile(path, aiProcess_Triangulate);
+        if (!scene) {
+            std::fprintf(stderr, "Assimp: failed %s (%s): %s\n",
+                path, stage, importer.GetErrorString());
+        }
+        else {
+            std::fprintf(stderr, "Assimp: loaded %s (%s), %u meshes\n",
+                path, stage, scene->mNumMeshes);
+        }
+        std::fflush(stderr);
+        return scene;
+    }
+    catch (const std::exception& error) {
+        std::fprintf(stderr, "Assimp: exception while loading %s (%s): %s\n",
+            path, stage, error.what());
+        std::fflush(stderr);
+        return nullptr;
+    }
 }
 
 int main(int argc, char* argv[])
@@ -254,10 +279,8 @@ int main(int argc, char* argv[])
 
     //load the sword once. Assimp owns the scene data during this import.
     Assimp::Importer importer;
-    const aiScene* scene = importer.ReadFile(
-        "assets/weapons/sword_test_model.glb",
-        aiProcess_Triangulate
-    );
+    const aiScene* scene = readModel(importer,
+        "assets/weapons/sword_test_model.glb", "sword");
 
     //describe the sword vertex layout: three position floats followed by two UV floats.
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), nullptr);
@@ -358,8 +381,7 @@ int main(int argc, char* argv[])
     if (loading.update(0.08f, "Reading map", true)) {
         auto mapJob = std::async(std::launch::async, [] {
             auto importer = std::make_unique<Assimp::Importer>();
-            if (!importer->ReadFile("assets/world/world.glb", aiProcess_Triangulate)) {
-                std::fprintf(stderr, "Map import failed: %s\n", importer->GetErrorString());
+            if (!readModel(*importer, "assets/world/world.glb", "world map")) {
                 importer.reset();
             }
             return importer;
@@ -478,6 +500,9 @@ int main(int argc, char* argv[])
     constexpr float staminaToResume = 25.0f;
     constexpr float jumpStaminaCost = 5.0f;
 
+    float bobTime = 0.0f;
+    float bobStrength = 0.0f;
+
     constexpr Uint64 jumpBufferMs = 150;
     Uint64 jumpQueuedUntil = 0;
 
@@ -522,6 +547,8 @@ int main(int argc, char* argv[])
                     if (mapPitch > 1.55f) mapPitch = 1.55f;
                 }
 
+
+
                 if (canWalk && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
                     if (event.key.scancode == SDL_SCANCODE_F2) {
                         if (!flying || player.trySetFeet({mapX, mapY - eyeHeight, mapZ})) {
@@ -542,12 +569,16 @@ int main(int argc, char* argv[])
                         doors.toggleNearest(map, player);
                     }
                 }
+
+              
             }
         }
 
         Uint64 now = SDL_GetTicks();
         float deltaTime = static_cast<float>(now - previousTicks) / 1000.0f;
         previousTicks = now;
+
+        doors.update(deltaTime, map, player);
 
         if (flying) {
             jumpQueuedUntil = 0;
@@ -633,6 +664,39 @@ int main(int argc, char* argv[])
             }
         }
 
+        const bool hasMovementInput =
+            keys[SDL_SCANCODE_W] ||
+            keys[SDL_SCANCODE_S] ||
+            keys[SDL_SCANCODE_A] ||
+            keys[SDL_SCANCODE_D];
+
+        const bool walking = !flying &&
+            player.isGrounded() &&
+            hasMovementInput;
+
+        const bool sprintingForBob = walking &&
+            keys[SDL_SCANCODE_LSHIFT] &&
+            keys[SDL_SCANCODE_W] &&
+            !exhausted;
+
+        const float targetBobStrength = walking ? 1.0f : 0.0f;
+        const float bobBlendSpeed = 8.0f;
+
+        if (bobStrength < targetBobStrength) {
+            bobStrength = std::min(
+                targetBobStrength,
+                bobStrength + bobBlendSpeed * deltaTime);
+        }
+        else {
+            bobStrength = std::max(
+                targetBobStrength,
+                bobStrength - bobBlendSpeed * deltaTime);
+        }
+
+        if (bobStrength > 0.0f) {
+            bobTime += deltaTime * (sprintingForBob ? 11.0f : 7.0f);
+        }
+
         //W and S also update the sword preview distance for the fallback draw.
         const float cameraSpeed = 1.5f;
 
@@ -684,9 +748,31 @@ int main(int argc, char* argv[])
         if (showMap) {
             glUniform1i(useTextureLocation, 0);
             glUniform1f(skyTimeLocation, seconds);
-            glUniform3f(mapEyeLocation, mapX, mapY, mapZ);
+            
+
+            const float bobAmplitude = sprintingForBob ? 0.095f : 0.045f;
+            const float verticalBob = std::sin(bobTime * 2.0f)
+                * bobAmplitude
+                * bobStrength;
+
+            const float horizontalBob = std::sin(bobTime)
+                * bobAmplitude
+                * 0.35f
+                * bobStrength;
+
+            // Camera right vector for the current yaw.
+            const float rightX = std::cos(mapYaw);
+            const float rightZ = -std::sin(mapYaw);
+
+            const float bobbedEyeX = mapX + rightX * horizontalBob;
+            const float bobbedEyeY = mapY + verticalBob;
+            const float bobbedEyeZ = mapZ + rightZ * horizontalBob;
+
+            glUniform3f(mapEyeLocation, bobbedEyeX, bobbedEyeY, bobbedEyeZ);
             glUniform1f(mapYawLocation, mapYaw);
             glUniform1f(mapPitchLocation, mapPitch);
+
+
             groundDetail.update(mapX, mapZ);
 
             float groundHeight = 0.45f;

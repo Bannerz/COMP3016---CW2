@@ -171,7 +171,7 @@ void main()
 
         // Forward is negative Z in view space. Positive pitch looks down.
         vec3 view = rotatePitch(rotateYaw(world - uMapEye, uMapYaw), uMapPitch);
-        float nearPlane = 0.5;
+        float nearPlane = 0.1;
         float farPlane = 4500.0;
 
         // The perspective divide uses -view.z, so distant geometry appears smaller.

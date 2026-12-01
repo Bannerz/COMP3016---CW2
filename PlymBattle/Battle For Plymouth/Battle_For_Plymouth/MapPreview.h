@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <exception>
 #include <functional>
 #include <map>
 #include <memory>
@@ -314,12 +315,22 @@ public:
     {
         if (transforms.empty()) return false;
         auto importer = std::make_unique<Assimp::Importer>();
-        const aiScene* scene = importer->ReadFile(path, aiProcess_Triangulate);
+        std::fprintf(stderr, "Assimp: loading %s (woodland)\n", path);
+        const aiScene* scene = nullptr;
+        try {
+            scene = importer->ReadFile(path, aiProcess_Triangulate);
+        }
+        catch (const std::exception& error) {
+            std::fprintf(stderr, "Assimp: exception while loading %s (woodland): %s\n",
+                path, error.what());
+        }
         if (!scene || !scene->HasMeshes() || !scene->mRootNode) {
             std::fprintf(stderr, "Model import failed for %s: %s\n",
                 path, importer->GetErrorString());
             return false;
         }
+        std::fprintf(stderr, "Assimp: loaded %s (woodland), %u meshes\n",
+            path, scene->mNumMeshes);
         const auto firstAnimated = animatedPlacements.size();
         const bool loaded = upload(scene, {}, transforms);
         if (animatedPlacements.size() > firstAnimated) modelImporters.push_back(std::move(importer));

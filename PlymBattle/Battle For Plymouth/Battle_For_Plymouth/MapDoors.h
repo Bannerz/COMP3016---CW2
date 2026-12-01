@@ -23,10 +23,12 @@ class MapDoors {
 
     struct Leaf {
         std::string node;
-        physx::PxVec3 hinge{0.0f};
-        physx::PxVec3 half{0.0f};
-        physx::PxTransform closed{physx::PxIdentity};
+        physx::PxVec3 hinge{ 0.0f };
+        physx::PxVec3 half{ 0.0f };
+        physx::PxTransform closed{ physx::PxIdentity };
         float openAngle = 0.0f;
+        float currentAngle = 0.0f;
+        float targetAngle = 0.0f;
         std::unique_ptr<physx::PxRigidDynamic, ReleaseActor> actor;
 
         physx::PxTransform pose(float angle) const
@@ -38,8 +40,6 @@ class MapDoors {
 
         float reachDistanceSquared(const physx::PxVec3& point) const
         {
-            // Measure to the closed box so an open leaf cannot pull the target away
-            // from its doorway. The box also gives tall and wide doors a fair reach.
             const auto local = closed.transformInv(point);
             const float dx = physx::PxMax(0.0f, std::abs(local.x) - half.x);
             const float dy = physx::PxMax(0.0f, std::abs(local.y) - half.y);
@@ -228,6 +228,33 @@ public:
             doorways.size(), leafCount);
     }
 
+    void update(float deltaTime, MapPreview& map, PlayerPhysics& player)
+    {
+        const float doorSpeed = 1.8f;
+
+        for (auto& doorway : doorways) {
+            for (auto& leaf : doorway.leaves) {
+                const float difference = leaf.targetAngle - leaf.currentAngle;
+                const float maximumStep = doorSpeed * deltaTime;
+
+                if (std::abs(difference) <= maximumStep) {
+                    leaf.currentAngle = leaf.targetAngle;
+                }
+                else {
+                    leaf.currentAngle += difference > 0.0f
+                        ? maximumStep
+                        : -maximumStep;
+                }
+
+                player.moveDoorCollider(*leaf.actor, leaf.pose(leaf.currentAngle));
+                map.setDoorAngle(
+                    leaf.node,
+                    aiVector3D(leaf.hinge.x, leaf.hinge.y, leaf.hinge.z),
+                    leaf.currentAngle);
+            }
+        }
+    }
+
     bool toggleNearest(MapPreview& map, PlayerPhysics& player)
     {
         const auto feet = player.feet();
@@ -251,12 +278,12 @@ public:
             const float angle = nearest->open ? 0.0f : leaf.openAngle;
             if (!player.doorPoseClear(leaf.pose(angle), leaf.half)) return false;
         }
-        for (const auto& leaf : nearest->leaves) {
-            const float angle = nearest->open ? 0.0f : leaf.openAngle;
-            player.moveDoorCollider(*leaf.actor, leaf.pose(angle));
-            map.setDoorAngle(leaf.node, aiVector3D(leaf.hinge.x, leaf.hinge.y, leaf.hinge.z), angle);
+
+        for (auto& leaf : nearest->leaves) {
+            leaf.targetAngle = nearest->open ? 0.0f : leaf.openAngle;
         }
+
         nearest->open = !nearest->open;
         return true;
-    }
+    }   
 };
