@@ -463,3 +463,19 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 **My contribution** — I asked how to make the lighting more realistic and whether the first pass would fit within the remaining session budget.
 
 **AI contribution and checks** — AI added a cached overhead depth pass that reduces skylight beneath roofs and trees while keeping a small ambient bounce term. AI rebuilt Debug x64 and compared paired OpenGL captures inside the Brookfield farmhouse, beneath a mature oak and at Sutton Quay. All six captures reported zero OpenGL errors.
+
+### AI-39 — Improving frame rate in the populated world (1 December 2026)
+
+**My contribution** — I reported low frame rate while playing and requested optimisation.
+
+**AI contribution** — AI profiled the render passes, grouped fixed map objects into spatial cells, and used frustum and OpenGL occlusion tests to skip hidden scenery. Visible distant placements that share a mesh now draw together with instancing. Doors use their live bounds. The grass renderer checks the terrain height range of each patch before generating its tufts, and terrain sampling reuses the static PhysX heightfield geometry.
+
+**Automated checks** — AI rebuilt Debug x64 and compared four moving camera paths at 960 × 540 with VSync off. Each path used 20 frames with the first four excluded from the median. Median render times fell from 62.8 to 8.3 ms at Brookfield, 67.2 to 12.4 ms at Northwood, 56.4 to 12.2 ms at the quay and 60.2 to 22.1 ms in flight. Three walking captures matched the originals pixel for pixel. In flight, about 0.004% of pixels differed by more than four colour levels. All four captures reported zero OpenGL errors. The first frame after jumping the test camera into Northwood still took 114 ms, mostly to generate grass.
+
+### AI-40 — Removing the old blocky shrubs (1 December 2026)
+
+**My contribution** — I asked to remove the old low-poly shrubs across the map.
+
+**AI contribution** — AI traced the solid green clumps to the low berry scrub template. AI marked it in the catalogue so the map exporter skips its geometry and the woodland generator still uses its Blender placement points for textured shrubs.
+
+**Automated checks** — AI matched all 382 berry scrub locations to textured shrubs in the woodland asset. The map assembly report recorded zero base mesh parts at those locations.

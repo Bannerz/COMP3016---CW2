@@ -131,8 +131,10 @@ def main():
     for marker in bpy.context.scene.objects:
         key = marker.get("template_id", "")
         entry = catalog.get(key)
-        is_shrub = key.startswith("Shrub_") or key == "Detail_Low_berry_scrub_shared"
-        if not entry or not (entry["kind"] == "tree" or is_shrub) or not marker.get("editor_enabled", True):
+        if not entry or not marker.get("editor_enabled", True):
+            continue
+        is_shrub = key.startswith("Shrub_") or entry.get("woodland_cover_only", False)
+        if entry["kind"] != "tree" and not is_shrub:
             continue
         if marker.get("placement_cloud"):
             scales = marker.data.attributes["PlacementScale"]

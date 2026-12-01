@@ -15,6 +15,7 @@ uniform bool uWoodlandInstances;
 uniform bool uBranchCutout;
 uniform sampler2D uBranchTexture;
 uniform bool uShadowPass;
+uniform bool uOcclusionPass;
 uniform bool uSkyPass;
 uniform bool uCloudBakePass;
 uniform float uSkyTime;
@@ -415,6 +416,7 @@ vec3 mapLighting(vec3 normal, float diffuse, vec3 shadowNormal)
 
 void main()
 {
+    if (uOcclusionPass) return;
     vec4 branch = vec4(1.0);
     if (uWoodlandInstances && uBranchCutout) {
         branch = texture(uBranchTexture, vUV);

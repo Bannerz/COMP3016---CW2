@@ -1020,6 +1020,7 @@
       "file": "Templates/Grass/Detail_Low_berry_scrub_shared.blend",
       "collection": "ASSET | Detail_Low_berry_scrub_shared",
       "kind": "detail",
+      "woodland_cover_only": true,
       "entry_asset": "Low berry scrub shared",
       "bounds": [
         [

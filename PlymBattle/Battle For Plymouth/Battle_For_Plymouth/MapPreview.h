@@ -65,6 +65,16 @@ class MapPreview {
         double phase;
         SkeletalAnimation::Palette palette;
     };
+    struct MapCell {
+        Bounds bounds;
+        std::vector<std::size_t> indices;
+    };
+    std::vector<MapCell> mapCells;
+    std::vector<GLuint> cellQueries;
+    GLuint queryVao = 0;
+    GLint queryPassLocation = -1, cellCentreLocation = -1, cellHalfLocation = -1;
+    std::vector<std::size_t> loosePlacements;
+    std::size_t indexedPlacements = 0;
     struct WoodlandBatch {
         unsigned meshIndex;
         std::size_t firstMatrix;
@@ -72,6 +82,16 @@ class MapPreview {
         Bounds bounds;
     };
     using WoodlandMatrix = std::array<float, 12>;
+    std::vector<std::vector<WoodlandMatrix>> visibleByMesh;
+    std::vector<unsigned> activeMeshes;
+    std::vector<WoodlandMatrix> frameMatrices;
+    GLuint mapInstanceBuffer = 0;
+    GLint mapInstanceLocation = -1;
+
+    static WoodlandMatrix instanceRows(const aiMatrix4x4& m)
+    {
+        return {m.a1, m.a2, m.a3, m.a4, m.b1, m.b2, m.b3, m.b4, m.c1, m.c2, m.c3, m.c4};
+    }
 
     std::vector<Mesh> meshes;
     std::vector<GLuint> textures;
@@ -228,6 +248,10 @@ public:
     void configureShader(GLuint program)
     {
         woodlandShader = program;
+        mapInstanceLocation = glGetUniformLocation(program, "uMapInstances");
+        queryPassLocation = glGetUniformLocation(program, "uOcclusionPass");
+        cellCentreLocation = glGetUniformLocation(program, "uCellCentre");
+        cellHalfLocation = glGetUniformLocation(program, "uCellHalf");
         mapModeLocation = glGetUniformLocation(program, "uMapTextureMode");
         glProgramUniform1i(program, glGetUniformLocation(program, "uBranchTexture"), 5);
         skinnedLocation = glGetUniformLocation(program, "uSkinned");
@@ -261,9 +285,7 @@ public:
             const auto firstMatrix = matrices.size();
             for (const auto index : indices) {
                 const auto& plant = placements[index];
-                const auto& m = plant.transform;
-                matrices.push_back({m.a1, m.a2, m.a3, m.a4, m.b1, m.b2, m.b3, m.b4,
-                    m.c1, m.c2, m.c3, m.c4});
+                matrices.push_back(instanceRows(plant.transform));
                 includePoint(low, high, plant.bounds.centre - plant.bounds.half);
                 includePoint(low, high, plant.bounds.centre + plant.bounds.half);
             }
@@ -439,6 +461,7 @@ public:
             return placements.size() > firstPlacement || animatedPlacements.size() > firstAnimated;
         }
         collectNodes(scene->mRootNode, aiMatrix4x4{}, meshOffset);
+        indexMap();
         if (progress && !progress(scene->mNumMeshes, scene->mNumMeshes)) return false;
         std::printf("Map loaded: %zu meshes, %zu placements\n",
             meshes.size(), placements.size());
@@ -506,9 +529,9 @@ public:
         glActiveTexture(GL_TEXTURE0);
         GLuint leafTexture = 0;
         glUniform1i(mapModeLocation, ColourOnly);
-        for (const Placement& placement : placements) {
+        const auto drawCaster = [&](const Placement& placement) {
             const Mesh& mesh = meshes[placement.meshIndex];
-            if (!mesh.indexCount || !mesh.castsShadow || !intersectsLightBox(placement.bounds, lightClip)) continue;
+            if (!mesh.indexCount || !mesh.castsShadow || !intersectsLightBox(placement.bounds, lightClip)) return;
 
             const GLuint cutout = mesh.surface.mode == TreeLeaves ? mesh.surface.texture : 0;
             if (cutout != leafTexture) {
@@ -528,7 +551,8 @@ public:
                         reinterpret_cast<const void*>(tile.firstIndex * sizeof(unsigned)));
                 }
             }
-        }
+        };
+        visitPlacements([&](const Bounds& b) { return intersectsLightBox(b, lightClip); }, drawCaster);
         glUniform1i(mapModeLocation, ColourOnly);
         glActiveTexture(GL_TEXTURE1); // ShadowMap binds the finished depth image here.
         if (!woodlandBatches.empty()) {
@@ -564,7 +588,7 @@ public:
     }
 
     void draw(GLint modelLocation, GLint tintLocation, GLint textureModeLocation,
-        const aiVector3D& eye, float yaw, float pitch, float aspect) const
+        const aiVector3D& eye, float yaw, float pitch, float aspect)
     {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, 0);
@@ -586,7 +610,7 @@ public:
                 std::abs(delta * right) <= depth * horizontal + radius * (1.0f + horizontal) &&
                 std::abs(delta * up) <= depth * vertical + radius * (1.0f + vertical);
         };
-        const auto drawPlacement = [&](const Placement& placement, const Mesh& mesh) {
+        const auto bindMaterial = [&](const Mesh& mesh) {
             if (boundSurface.texture != mesh.surface.texture) {
                 glBindTexture(GL_TEXTURE_2D, mesh.surface.texture);
             }
@@ -594,18 +618,85 @@ public:
                 glUniform1i(textureModeLocation, mesh.surface.mode);
             }
             boundSurface = mesh.surface;
-
-            uploadModel(modelLocation, placement.transform);
             glUniform3f(tintLocation, mesh.tint.r, mesh.tint.g, mesh.tint.b);
+        };
+        const auto drawPlacement = [&](const Placement& placement, const Mesh& mesh) {
+            bindMaterial(mesh);
+            uploadModel(modelLocation, placement.transform);
             glBindVertexArray(mesh.vao);
             glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
         };
-        for (const Placement& placement : placements) {
+        const auto drawVisible = [&](const Placement& placement) {
             const Mesh& mesh = meshes[placement.meshIndex];
-            if ((mesh.surface.mode == TreeBark || mesh.surface.mode == TreeLeaves) &&
-                !visible(placement.bounds)) continue;
-            if (mesh.indexCount) drawPlacement(placement, mesh);
+            if (mesh.indexCount && visible(placement.bounds)) drawPlacement(placement, mesh);
+        };
+        for (const auto i : loosePlacements) drawVisible(placements[i]);
+        std::vector<std::size_t> distantCells;
+        for (std::size_t i = 0; i < mapCells.size(); ++i) {
+            const auto& cell = mapCells[i];
+            if (!visible(cell.bounds)) continue;
+            const auto delta = cell.bounds.centre - eye;
+            // Nearby cells supply occluders and may intersect the near clip plane.
+            if (delta * forward < 100.0f + cell.bounds.half.Length() || queryPassLocation < 0) {
+                for (const auto index : cell.indices) drawVisible(placements[index]);
+            } else {
+                distantCells.push_back(i);
+            }
         }
+        if (!distantCells.empty()) {
+            glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+            glDepthMask(GL_FALSE);
+            glUniform1i(queryPassLocation, 1);
+            glBindVertexArray(queryVao);
+            for (const auto i : distantCells) {
+                const auto& b = mapCells[i].bounds;
+                glUniform3fv(cellCentreLocation, 1, &b.centre.x);
+                // Pad to absorb rounding differences between bounds and vertex transforms.
+                glUniform3f(cellHalfLocation, b.half.x + 0.1f, b.half.y + 0.1f, b.half.z + 0.1f);
+                glBeginQuery(GL_ANY_SAMPLES_PASSED, cellQueries[i]);
+                glDrawArrays(GL_TRIANGLE_STRIP, 0, 14);
+                glEndQuery(GL_ANY_SAMPLES_PASSED);
+            }
+            glUniform1i(queryPassLocation, 0);
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            glDepthMask(GL_TRUE);
+            // All queries precede the first read. Results belong to this camera and frame.
+            for (const auto i : distantCells) {
+                GLuint samples = 0;
+                glGetQueryObjectuiv(cellQueries[i], GL_QUERY_RESULT, &samples);
+                if (!samples) continue;
+                for (const auto index : mapCells[i].indices) {
+                    const auto& p = placements[index];
+                    if (!meshes[p.meshIndex].indexCount || !visible(p.bounds)) continue;
+                    auto& batch = visibleByMesh[p.meshIndex];
+                    if (batch.empty()) activeMeshes.push_back(p.meshIndex);
+                    batch.push_back(instanceRows(p.transform));
+                }
+            }
+            // Stream visible transforms once, then draw each shared mesh once.
+            frameMatrices.clear();
+            for (const auto m : activeMeshes) {
+                const auto& batch = visibleByMesh[m];
+                frameMatrices.insert(frameMatrices.end(), batch.begin(), batch.end());
+            }
+            glBindBuffer(GL_ARRAY_BUFFER, mapInstanceBuffer);
+            glBufferData(GL_ARRAY_BUFFER, frameMatrices.size() * sizeof(WoodlandMatrix),
+                frameMatrices.data(), GL_STREAM_DRAW);
+            glUniform1i(mapInstanceLocation, 1);
+            std::size_t first = 0;
+            for (const auto m : activeMeshes) {
+                auto& batch = visibleByMesh[m];
+                bindMaterial(meshes[m]);
+                drawInstances(meshes[m], mapInstanceBuffer, first, static_cast<GLsizei>(batch.size()));
+                // This VAO is also used by ordinary and shadow draws after the stream is resized.
+                for (GLuint attribute = 9; attribute < 12; ++attribute) glDisableVertexAttribArray(attribute);
+                first += batch.size();
+                batch.clear();
+            }
+            glUniform1i(mapInstanceLocation, 0);
+            activeMeshes.clear();
+        }
+        for (auto i = indexedPlacements; i < placements.size(); ++i) drawVisible(placements[i]);
         if (!animatedPlacements.empty()) {
             glUniform1i(skinnedLocation, 1);
             for (const auto& instance : animatedPlacements) {
@@ -637,24 +728,80 @@ public:
         }
         glDeleteTextures(static_cast<GLsizei>(textures.size()), textures.data());
         if (woodlandBuffer) glDeleteBuffers(1, &woodlandBuffer);
+        glDeleteBuffers(1, &mapInstanceBuffer);
+        glDeleteQueries(static_cast<GLsizei>(cellQueries.size()), cellQueries.data());
+        glDeleteVertexArrays(1, &queryVao);
         textures.clear();
     }
 
 private:
+    void indexMap()
+    {
+        // Large surfaces and moving door leaves use their actual bounds each frame.
+        std::vector<bool> moving(placements.size(), false);
+        for (const auto& door : doorPlacements)
+            for (const auto index : door.second) moving[index] = true;
+        constexpr float cellSize = 64.0f;
+        std::map<std::pair<int, int>, std::vector<std::size_t>> cells;
+        loosePlacements.clear();
+        mapCells.clear();
+        for (std::size_t i = 0; i < placements.size(); ++i) {
+            const auto& b = placements[i].bounds;
+            if (moving[i] || std::max(b.half.x, b.half.z) > cellSize) {
+                loosePlacements.push_back(i);
+                continue;
+            }
+            cells[{int(std::floor(b.centre.x / cellSize)), int(std::floor(b.centre.z / cellSize))}].push_back(i);
+        }
+        for (auto& item : cells) {
+            auto& indices = item.second;
+            auto low = placements[indices.front()].bounds.centre;
+            auto high = low;
+            for (const auto i : indices) {
+                const auto& b = placements[i].bounds;
+                includePoint(low, high, b.centre - b.half);
+                includePoint(low, high, b.centre + b.half);
+            }
+            mapCells.push_back({{(low + high) * 0.5f, (high - low) * 0.5f}, std::move(indices)});
+        }
+        indexedPlacements = placements.size();
+        visibleByMesh.resize(meshes.size());
+        if (!mapInstanceBuffer) glGenBuffers(1, &mapInstanceBuffer);
+        glDeleteQueries(static_cast<GLsizei>(cellQueries.size()), cellQueries.data());
+        cellQueries.resize(mapCells.size());
+        glGenQueries(static_cast<GLsizei>(cellQueries.size()), cellQueries.data());
+        if (!queryVao) glGenVertexArrays(1, &queryVao);
+    }
+
+    template<class Visible, class Draw>
+    void visitPlacements(Visible visible, Draw draw) const
+    {
+        for (const auto i : loosePlacements) draw(placements[i]);
+        for (const auto& cell : mapCells) {
+            if (visible(cell.bounds))
+                for (const auto i : cell.indices) draw(placements[i]);
+        }
+        for (auto i = indexedPlacements; i < placements.size(); ++i) draw(placements[i]);
+    }
+
     void drawWoodlandBatch(const WoodlandBatch& batch) const
     {
-        const auto& mesh = meshes[batch.meshIndex];
+        drawInstances(meshes[batch.meshIndex], woodlandBuffer, batch.firstMatrix, batch.count);
+    }
+
+    static void drawInstances(const Mesh& mesh, GLuint buffer, std::size_t first, GLsizei count)
+    {
         glBindVertexArray(mesh.vao);
-        glBindBuffer(GL_ARRAY_BUFFER, woodlandBuffer);
+        glBindBuffer(GL_ARRAY_BUFFER, buffer);
         for (unsigned row = 0; row < 3; ++row) {
             const auto location = 9 + row;
-            const auto offset = batch.firstMatrix * sizeof(WoodlandMatrix) + row * 4 * sizeof(float);
+            const auto offset = first * sizeof(WoodlandMatrix) + row * 4 * sizeof(float);
             glVertexAttribPointer(location, 4, GL_FLOAT, GL_FALSE, sizeof(WoodlandMatrix),
                 reinterpret_cast<const void*>(offset));
             glEnableVertexAttribArray(location);
             glVertexAttribDivisor(location, 1);
         }
-        glDrawElementsInstanced(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr, batch.count);
+        glDrawElementsInstanced(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr, count);
     }
 
     void uploadPose(const AnimatedPlacement& instance, const Mesh& mesh) const

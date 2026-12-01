@@ -122,7 +122,10 @@ for template_number, key in enumerate(template_keys, 1):
  assert root,'ASSET_ROOT is missing in '+path
  for source in template_objects(col):
   if source.hide_render or source.get('editor_exclude'):continue
-  mesh=mesh_from(source,graph);evaluated=source.evaluated_get(graph);m=evaluated.matrix_world.copy();values=props(source);bounds_points.extend(m@Vector(p) for p in evaluated.bound_box)
+  evaluated=source.evaluated_get(graph);m=evaluated.matrix_world.copy();bounds_points.extend(m@Vector(p) for p in evaluated.bound_box)
+  # Keep editable shrub placements and their bounds. Woodland_Cover.glb supplies their leaves.
+  if entry.get('woodland_cover_only'):continue
+  mesh=mesh_from(source,graph);values=props(source)
   if source.get('editor_use_terrain_paint'):
    mesh=mesh.copy()
    mesh.materials.clear()
@@ -130,7 +133,7 @@ for template_number, key in enumerate(template_keys, 1):
   # Newly added objects work without custom properties; unique names identify parts.
   part=values.get('source_part',values.get('editor_part_id',source.name));values['source_part']=part
   parts.append({'mesh':mesh,'matrix':m,'props':values,'part':part,'door':bool(source.get('interactive_door') or source.get('editor_role')=='door')})
- assert parts,'No visible geometry in '+path
+ assert bounds_points,'No visible geometry in '+path
  # Use exact edited geometry for shared static interior collision, including modifiers.
  collision=None
  if entry['kind'] in ['house','church']:

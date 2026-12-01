@@ -20,6 +20,10 @@ class PlayerPhysics {
     physx::PxScene* scene = nullptr;
     physx::PxMaterial* material = nullptr;
     physx::PxRigidStatic* ground = nullptr;
+    // The static ground actor owns the heightfield for the lifetime of this view.
+    physx::PxHeightFieldGeometry groundGeometry;
+    physx::PxVec3 groundOrigin{0.0f};
+    int lastRow = 0, lastColumn = 0;
     physx::PxRigidStatic* triangleActor = nullptr;
     std::vector<physx::PxRigidStatic*> boxActors;
     std::vector<physx::PxRigidStatic*> interiorActors;
@@ -262,19 +266,40 @@ public:
 
     bool sampleTerrain(float x, float z, float& height) const
     {
-        using namespace physx;
-        PxShape* shape = nullptr;
-        if (!ground || !ground->getShapes(&shape, 1)) return false;
-        const auto& geometry = static_cast<const PxHeightFieldGeometry&>(shape->getGeometry());
-        const PxVec3 origin = ground->getGlobalPose().p;
-        const float row = (x - origin.x) / geometry.rowScale;
-        const float column = (z - origin.z) / geometry.columnScale;
-        if (row < 0.0f || row >= geometry.heightField->getNbRows() - 1 ||
-            column < 0.0f || column >= geometry.heightField->getNbColumns() - 1) {
+        if (!ground) return false;
+        const float row = (x - groundOrigin.x) / groundGeometry.rowScale;
+        const float column = (z - groundOrigin.z) / groundGeometry.columnScale;
+        if (row < 0.0f || row >= lastRow || column < 0.0f || column >= lastColumn) {
             return false;
         }
-        height = origin.y + geometry.heightField->getHeight(row, column) * geometry.heightScale;
+        height = groundOrigin.y + groundGeometry.heightField->getHeight(row, column) * groundGeometry.heightScale;
         return true;
+    }
+
+    // A heightfield triangle stays between the heights of its three vertices.
+    void terrainHeightRange(float x, float z, float span, float& low, float& high) const
+    {
+        if (!ground) {
+            low = high = 0.0f;
+            return;
+        }
+        const auto gridIndex = [](float value, int limit) {
+            return std::max(0, std::min(static_cast<int>(value), limit));
+        };
+        const int left = gridIndex(std::floor((x - groundOrigin.x) / groundGeometry.rowScale), lastRow);
+        const int right = gridIndex(std::ceil((x + span - groundOrigin.x) / groundGeometry.rowScale), lastRow);
+        const int back = gridIndex(std::floor((z - groundOrigin.z) / groundGeometry.columnScale), lastColumn);
+        const int front = gridIndex(std::ceil((z + span - groundOrigin.z) / groundGeometry.columnScale), lastColumn);
+        low = PX_MAX_F32;
+        high = -PX_MAX_F32;
+        for (int row = left; row <= right; ++row) {
+            for (int column = back; column <= front; ++column) {
+                const auto& sample = groundGeometry.heightField->getSample(row, column);
+                const float y = groundOrigin.y + sample.height * groundGeometry.heightScale;
+                low = std::min(low, y);
+                high = std::max(high, y);
+            }
+        }
     }
 
     bool sampleStandingGround(float x, float z, float& height) const
@@ -415,9 +440,11 @@ public:
             fieldDesc, physics->getPhysicsInsertionCallback());
         if (!field) return false;
 
-        ground = PxCreateStatic(*physics, PxTransform(PxVec3(minX, 0, minZ)),
-            PxHeightFieldGeometry(field, PxMeshGeometryFlags(), 0.01f, stepX, stepZ),
-            *material);
+        groundGeometry = PxHeightFieldGeometry(field, PxMeshGeometryFlags(), 0.01f, stepX, stepZ);
+        groundOrigin = PxVec3(minX, 0, minZ);
+        lastRow = width - 1;
+        lastColumn = depth - 1;
+        ground = PxCreateStatic(*physics, PxTransform(groundOrigin), groundGeometry, *material);
         field->release();
         if (!ground) return false;
         scene->addActor(*ground);

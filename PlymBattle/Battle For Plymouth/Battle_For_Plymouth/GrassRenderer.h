@@ -190,7 +190,12 @@ class GrassRenderer {
     MapTextures::DensityImage mask, woodlandMask;
     physx::PxBounds3 terrain = physx::PxBounds3::empty();
     physx::PxBounds3 planted = physx::PxBounds3::empty();
-    std::map<std::pair<int, int>, std::vector<Tuft>> chunks;
+    struct Chunk {
+        float low = 1.0f, high = -1.0f;
+        bool populated = false;
+        std::vector<Tuft> tufts;
+    };
+    std::map<std::pair<int, int>, Chunk> chunks;
     struct GrowthMeshes {
         Mesh nearMesh, farMesh;
         std::vector<Instance> nearInstances, farInstances;
@@ -352,10 +357,24 @@ public:
                 const float dx = std::max(0.0f, std::max(minX - eye.x, eye.x - (minX + chunkSize)));
                 const float dz = std::max(0.0f, std::max(minZ - eye.z, eye.z - (minZ + chunkSize)));
                 if (dx * dx + dz * dz > drawDistance * drawDistance) continue;
-                const auto entry = chunks.emplace(std::make_pair(x, z), std::vector<Tuft>{});
-                auto& tufts = entry.first->second;
-                if (entry.second) populate(player, x, z, tufts);
-                for (const auto& tuft : tufts) {
+                auto& chunk = chunks[{x, z}];
+                if (chunk.low > chunk.high) player.terrainHeightRange(minX, minZ, chunkSize, chunk.low, chunk.high);
+                const float dy = std::max(0.0f, std::max(chunk.low - 0.03f - eye.y, eye.y - chunk.high));
+                if (dx * dx + dy * dy + dz * dz > drawDistance * drawDistance) continue;
+                const physx::PxVec3 centre(minX + chunkSize * 0.5f, (chunk.low + chunk.high) * 0.5f,
+                    minZ + chunkSize * 0.5f);
+                const auto offset = centre - eye;
+                const float radius = std::sqrt(0.5f * chunkSize * chunkSize +
+                    0.25f * (chunk.high - chunk.low) * (chunk.high - chunk.low)) + tuftRadius + 0.03f;
+                const float centreDepth = offset.dot(forward);
+                if (centreDepth < -radius ||
+                    std::abs(offset.dot(rightAxis)) > centreDepth * horizontalSlope + radius * (1.0f + horizontalSlope) ||
+                    std::abs(offset.dot(upAxis)) > centreDepth * verticalSlope + radius * (1.0f + verticalSlope)) continue;
+                if (!chunk.populated) {
+                    populate(player, x, z, chunk.tufts);
+                    chunk.populated = true;
+                }
+                for (const auto& tuft : chunk.tufts) {
                     const auto& root = tuft.instance;
                     const auto offset = physx::PxVec3(root.x, root.y, root.z) - eye;
                     const float distanceSquared = offset.magnitudeSquared();

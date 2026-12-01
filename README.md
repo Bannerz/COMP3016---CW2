@@ -52,7 +52,9 @@ The 22 editable [tree templates](Plymouth_Editor/Templates/Trees) have separate 
 
 The game loads `assets/terrain/Woodland_Cover.glb` and `Woodland_Cover.png` alongside the world export. Curved sprays of leaves form the crowns, shrubs and ground cover around existing tree groups. Their shared texture comes from [Hazel_Branch.png](Plymouth_Editor/Templates/Shrubs/Hazel_Branch.png) and is embedded in the GLB. The colour and shadow passes both use its alpha channel to leave gaps between the twigs. The grass renderer uses the woodland mask to favour broad leaves on shaded ground. The original grass mask excludes paths, yards, buildings and water. The renderer draws groups of plants with instancing and culls groups outside the view.
 
-After changing tree placements or the terrain, export the map and regenerate the grass mask first. Rebuild the woodland assets from the same layout, then build the game to copy them into the bundle.
+The low berry scrub points in the layout place textured shrubs in `Woodland_Cover.glb`. Their catalogue entry uses `woodland_cover_only` so the base world export skips the old solid mesh.
+
+After changing tree or shrub placements or the terrain, export the map and regenerate the grass mask first. Rebuild the woodland assets from the same layout, then build the game to copy them into the bundle.
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.1\blender.exe" --background "Plymouth_Editor/Map_Layout.blend" --python-exit-code 1 --python "Plymouth_Editor/scripts/build_woodland_cover.py"
