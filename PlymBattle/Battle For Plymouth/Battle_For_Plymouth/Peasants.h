@@ -12,9 +12,9 @@ inline void loadPeasants(MapPreview& map, const PlayerPhysics& player)
     // World X and Z in metres, with yaw in degrees. Height comes from PhysX.
     constexpr PeasantPlacement placements[] = {
         // St Andrew's
-        {1, -85.0f, 151.0f, 150.0f},
-        {4, -83.5f, 150.0f, -55.0f},
-        {6, -70.0f, 137.0f, 45.0f},
+        {1, -84.5f, 151.5f, 150.0f},
+        {4, -84.5f, 153.0f, -55.0f},
+        {6, -70.5f, 137.0f, 45.0f},
         // Brookfield Farm
         {2, -554.0f, -229.0f, 20.0f},
         {5, -549.0f, -233.0f, 80.0f},

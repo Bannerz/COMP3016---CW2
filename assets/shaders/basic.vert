@@ -38,6 +38,10 @@ uniform bool uWoodlandInstances;
 uniform bool uMapInstances;
 uniform bool uGrassPass;
 uniform float uGrassTime;
+uniform float uSkyTime;
+uniform int uMapTextureMode;
+const int FIRE_AMBER = 10;
+const int FIRE_GOLD = 11;
 
 uniform bool uMapPreview;
 uniform mat4 uModel;
@@ -127,6 +131,14 @@ void main()
 
     //map vertices go from mesh-local space to world space, then to camera space.
     if (uMapPreview) {
+        if (uMapTextureMode == FIRE_AMBER || uMapTextureMode == FIRE_GOLD) {
+            vec2 origin = uMapInstances ? vec2(aWoodlandRowX.w, aWoodlandRowZ.w) : uModel[3].xz;
+            float phase = dot(origin, vec2(0.78, 1.13));
+            float tip = clamp(aPosition.y * 2.56, 0.0, 1.0);
+            localPosition.xz += tip * tip * vec2(sin(8.7 * uSkyTime + phase),
+                sin(11.3 * uSkyTime + phase)) * 0.085;
+            localPosition.y *= 0.95 + 0.18 * sin(9.2 * uSkyTime + phase);
+        }
         vec3 world;
         if (uGrassPass) {
             float c = aGrassTurnColor.x;

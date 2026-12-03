@@ -29,26 +29,26 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>v145</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>v145</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>v145</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>v145</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
@@ -134,6 +134,15 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="GameUi.cpp" />
+    <ClCompile Include="GameAudio.cpp" />
+    <ClCompile Include="UiCanvas.cpp" />
+    <ClCompile Include="LoadingScreen.cpp" />
+    <ClCompile Include="GrassRenderer.cpp" />
+    <ClCompile Include="FireLighting.cpp" />
+    <ClCompile Include="MapPreview.cpp" />
+    <ClCompile Include="PlayerPhysics.cpp" />
+    <ClCompile Include="PlayerLocomotion.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\..\assets\shaders\basic.frag" />
@@ -142,13 +151,19 @@
   <ItemGroup>
     <ClInclude Include="MapDoors.h" />
     <ClInclude Include="GrassRenderer.h" />
+    <ClInclude Include="FireLighting.h" />
     <ClInclude Include="CloudField.h" />
     <ClInclude Include="GroundDetail.h" />
     <ClInclude Include="LoadingScreen.h" />
+    <ClInclude Include="GameUi.h" />
+    <ClInclude Include="GameAudio.h" />
+    <ClInclude Include="UiCanvas.h" />
     <ClInclude Include="MapPreview.h" />
+    <ClInclude Include="TerrainData.h" />
     <ClInclude Include="MapTextures.h" />
     <ClInclude Include="Peasants.h" />
     <ClInclude Include="PlayerPhysics.h" />
+    <ClInclude Include="PlayerLocomotion.h" />
     <ClInclude Include="ShadowMap.h" />
     <ClInclude Include="SkeletalAnimation.h" />
   </ItemGroup>
@@ -157,14 +172,9 @@
   </ImportGroup>
   <Target Name="BundleGameAssets" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
-      <GameAsset Include="$(GameAssetsRoot)**\*"
-                 Exclude="$(GameAssetsRoot)**\*~;$(GameAssetsRoot).world-export-*\**\*;$(GameAssetsRoot)people\fbx\**\*;$(GameAssetsRoot)people\texture\**\*" />
+      <GameAsset Include="$(GameAssetsRoot)**\*" Exclude="$(GameAssetsRoot)**\*~;$(GameAssetsRoot).world-export-*\**\*;$(GameAssetsRoot)people\fbx\**\*;$(GameAssetsRoot)people\texture\**\*" />
     </ItemGroup>
-    <Copy SourceFiles="@(GameAsset)"
-          DestinationFiles="@(GameAsset->'$(OutDir)assets\%(RecursiveDir)%(Filename)%(Extension)')"
-          SkipUnchangedFiles="true" />
-    <Copy SourceFiles="$(ProjectDir)..\assimp-local\bin\assimp-vc143-mtd.dll"
-          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true"
-          Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'" />
+    <Copy SourceFiles="@(GameAsset)" DestinationFiles="@(GameAsset->'$(OutDir)assets\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(ProjectDir)..\assimp-local\bin\assimp-vc143-mtd.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'" />
   </Target>
 </Project>

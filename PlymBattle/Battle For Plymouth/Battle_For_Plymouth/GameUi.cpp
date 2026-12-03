@@ -1,0 +1,625 @@
+#define GLEW_STATIC
+
+#include "GameUi.h"
+#include "MapTextures.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <sstream>
+
+namespace {
+constexpr float designWidth = 960.0f;
+constexpr float designHeight = 540.0f;
+constexpr UiColour gold{0.89f, 0.75f, 0.52f, 1};
+constexpr UiColour muted{0.76f, 0.73f, 0.67f, 1};
+constexpr UiColour panel{0.045f, 0.048f, 0.053f, 0.96f};
+constexpr UiColour border{0.52f, 0.42f, 0.28f, 0.92f};
+constexpr UiRect mapView{36, 38, 464, 464};
+constexpr UiRect closeMap{826, 47, 94, 32};
+constexpr UiRect travelButton{537, 379, 383, 44};
+
+// X/Z are game metres; U/V are hand-placed on the supplied, illustrated map.
+constexpr std::array<GameUi::TravelPoint, 6> travelPoints{{
+    {"St Andrew's Minster", "The town centre outside the Minster", -80, 0, 73, 3.14f, 0.513f, 0.522f, true},
+    {"Sutton Western Quay", "The stone quay at the harbour", 268.9f, 2.9f, 134, 1.57f, 0.587f, 0.544f},
+    {"Hoe Coastal Overlook", "The grassy headland above the cliffs", -195, 23.45f, 736, 3.14f, 0.385f, 0.716f},
+    {"Brookfield Farm", "The lane beside the farm", -560, 0, -212, 0, 0.309f, 0.416f, true},
+    {"Northwood Farm", "The fields by the northern farm", -420, 0, -992, 0, 0.360f, 0.154f, true},
+    {"Eastmeadow Market", "The eastern market road", 1150, 0, -150, 0, 0.852f, 0.433f, true},
+}};
+constexpr int travelCount = static_cast<int>(travelPoints.size());
+
+UiRect travelRow(int index)
+{
+    return {537, 121.0f + index * 38, 383, 34};
+}
+
+std::array<float, 2> mapPosition(float x, float z)
+{
+    // Start with a north-up scale, then interpolate offsets from the nearest
+    // landmarks. The artwork varies in scale, especially around the harbour.
+    constexpr float xScale = 1.0f / 2400;
+    constexpr float zScale = 1.0f / 2900;
+    float sum = 0.0f, u = 0.0f, v = 0.0f;
+    for (const auto& point : travelPoints) {
+        const float dx = x - point.x, dz = z - point.z;
+        const float distanceSquared = dx * dx + dz * dz;
+        if (distanceSquared < 1.0f) return {point.u, point.v};
+        const float weight = 1.0f / distanceSquared;
+        u += (point.u + dx * xScale) * weight;
+        v += (point.v + dz * zScale) * weight;
+        sum += weight;
+    }
+    return {u / sum, v / sum};
+}
+
+struct Layout {
+    float scale, x, y;
+    Layout(float width, float height) : scale(std::min(width / designWidth, height / designHeight)),
+        x((width - scale * designWidth) * 0.5f), y((height - scale * designHeight) * 0.5f) {}
+    UiRect rect(UiRect r) const { return {x + r.x * scale, y + r.y * scale, r.w * scale, r.h * scale}; }
+};
+}
+
+void GameUi::startupSplash()
+{
+    const wchar_t* files[] = {
+        L"assets/ui/technology/opengl.png", L"assets/ui/technology/physx.png",
+        L"assets/ui/technology/sdl.png", L"assets/ui/technology/cpp.png"
+    };
+    const char* names[] = {"OpenGL", "PhysX", "SDL", "C++"};
+    std::array<Picture, 4> logos{};
+    MapTextures loader;
+    glActiveTexture(GL_TEXTURE0);
+    for (std::size_t i = 0; i < logos.size(); ++i) {
+        logos[i].texture = loader.loadPng(files[i]);
+        if (!logos[i].texture) continue;
+        GLint w = 0, h = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &h);
+        if (h > 0) logos[i].aspect = float(w) / h;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    constexpr Uint64 duration = 2400;
+    const Uint64 start = SDL_GetTicks();
+    bool skipped = false;
+    while (!quit && !skipped) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+                quit = true;
+            if ((event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) ||
+                event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) skipped = true;
+        }
+        const Uint64 elapsed = SDL_GetTicks() - start;
+        if (quit || skipped || elapsed >= duration) break;
+        int w = 0, h = 0;
+        if (SDL_GetWindowSizeInPixels(window, &w, &h) && w > 0 && h > 0) {
+            const Layout layout{float(w), float(h)};
+            const float opacity = std::min({1.0f, float(elapsed) / 220, float(duration - elapsed) / 220});
+            glViewport(0, 0, w, h);
+            canvas.begin(float(w), float(h));
+            canvas.backdrop();
+            const auto line = [&](const char* value, float y, float size, UiColour colour) {
+                canvas.text(value, w * 0.5f, layout.y + y * layout.scale, size * layout.scale, colour);
+            };
+            line("Built with", 171, 26, {gold[0], gold[1], gold[2], opacity});
+            canvas.fill(layout.rect({83, 208, 794, 116}), {0.91f, 0.90f, 0.87f, opacity});
+            for (std::size_t i = 0; i < logos.size(); ++i) {
+                const float x = 182.0f + 198.5f * i;
+                const auto& logo = logos[i];
+                const float w = std::min(142.0f, 66.0f * logo.aspect);
+                const float h = w / logo.aspect;
+                if (logo.texture)
+                    canvas.image(layout.rect({x - w * 0.5f, 266 - h * 0.5f, w, h}), logo.texture, opacity);
+                else
+                    canvas.text(names[i], layout.x + x * layout.scale, layout.y + 266 * layout.scale,
+                        26 * layout.scale, {0.11f, 0.12f, 0.13f, opacity});
+            }
+            line("Press any key to skip", 365, 17, {muted[0], muted[1], muted[2], opacity * 0.78f});
+            canvas.end();
+            SDL_GL_SwapWindow(window);
+        }
+        SDL_Delay(15);
+    }
+    for (auto& logo : logos) glDeleteTextures(1, &logo.texture);
+}
+
+void GameUi::create()
+{
+    const wchar_t* files[ArtCount] = {
+        L"assets/ui/battle_for_plymouth_loading_logo.png", L"assets/ui/play.png",
+        L"assets/ui/resume.png", L"assets/ui/options.png", L"assets/ui/quit.png",
+        L"assets/ui/quit_to_menu.png", L"assets/ui/back.png"
+    };
+    MapTextures loader;
+    glActiveTexture(GL_TEXTURE0);
+    for (int i = 0; i < ArtCount; ++i) {
+        pictures[i].texture = loader.loadPng(files[i]);
+        if (!pictures[i].texture) continue;
+        GLint width = 0, height = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
+        if (height > 0) pictures[i].aspect = float(width) / height;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    if (char* directory = SDL_GetPrefPath("Battle for Plymouth", "Battle for Plymouth")) {
+        settingsPath = std::string(directory) + "options.cfg";
+        SDL_free(directory);
+        if (void* data = SDL_LoadFile(settingsPath.c_str(), nullptr)) {
+            std::istringstream options(static_cast<const char*>(data));
+            int sync = 1, showFps = 0, look = 100;
+            if (options >> sync >> showFps >> look) {
+                verticalSync = sync != 0;
+                fpsEnabled = showFps != 0;
+                sensitivity = std::max(50, std::min(200, look));
+            }
+            SDL_free(data);
+        }
+    }
+}
+
+void GameUi::save() const
+{
+    if (settingsPath.empty()) return;
+    char data[40];
+    const int size = std::snprintf(data, sizeof(data), "%d %d %d\n", verticalSync, fpsEnabled, sensitivity);
+    if (size > 0 && !SDL_SaveFile(settingsPath.c_str(), data, size))
+        std::fprintf(stderr, "Could not save game options: %s\n", SDL_GetError());
+}
+
+void GameUi::applySync()
+{
+    if (!SDL_GL_SetSwapInterval(verticalSync ? 1 : 0)) {
+        int current = 0;
+        if (SDL_GL_GetSwapInterval(&current)) verticalSync = current != 0;
+        std::fprintf(stderr, "Could not change vertical sync: %s\n", SDL_GetError());
+    }
+}
+
+void GameUi::worldReady(bool canShowMap, bool canTravel)
+{
+    ready = true;
+    mapAvailable = canShowMap;
+    travelAvailable = canTravel;
+    applySync();
+    if (playing()) SDL_SetWindowRelativeMouseMode(window, true);
+}
+
+void GameUi::change(Screen next)
+{
+    screen = next;
+    selected = 0;
+    mapDragging = false;
+    if (ready) SDL_SetWindowRelativeMouseMode(window, playing());
+}
+
+int GameUi::rowCount() const
+{
+    if (screen == Screen::Pause && mapAvailable) return 5;
+    return screen == Screen::Options || screen == Screen::Pause ? 4 : 3;
+}
+
+UiRect GameUi::itemRect(int index) const
+{
+    if (screen == Screen::Options)
+        return index == 3 ? UiRect{370, 399, 220, 58} : UiRect{267, 161.0f + 62 * index, 426, 52};
+    if (screen == Screen::Title) return {337, 240.0f + 66 * index, 286, 59};
+    if (screen == Screen::Pause && mapAvailable) return {337, 158.0f + 57 * index, 286, 50};
+    return {337, 177.0f + 63 * index, 286, 56};
+}
+
+void GameUi::activate(int direction)
+{
+    if (screen == Screen::Options) {
+        if (selected == 3) {
+            change(optionsParent);
+            return;
+        }
+        if (selected == 0) sensitivity = std::max(50, std::min(200, sensitivity + 25 * direction));
+        if (selected == 1) {
+            verticalSync = !verticalSync;
+            applySync();
+        }
+        if (selected == 2) fpsEnabled = !fpsEnabled;
+        save();
+        return;
+    }
+    int action = selected;
+    if (screen == Screen::Pause && mapAvailable && action > 0) {
+        if (action == 1) {
+            openMap();
+            return;
+        }
+        --action;
+    }
+    if (action == 0) change(Screen::Play);
+    else if (action == 1) {
+        optionsParent = screen;
+        change(Screen::Options);
+    }
+    else if (action == 2 && screen == Screen::Pause) change(Screen::Title);
+    else quit = true;
+}
+
+bool GameUi::handle(const SDL_Event& event)
+{
+    if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
+        quit = true;
+        return true;
+    }
+    const bool key = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat;
+    if (mapVisible()) {
+        handleMap(event);
+        return true;
+    }
+    if (key && event.key.scancode == SDL_SCANCODE_M && mapAvailable && (playing() || screen == Screen::Pause)) {
+        openMap();
+        return true;
+    }
+    if (playing()) {
+        if ((key && event.key.scancode == SDL_SCANCODE_ESCAPE) || event.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+            change(Screen::Pause);
+            return true;
+        }
+        return false;
+    }
+    if (key) {
+        switch (event.key.scancode) {
+        case SDL_SCANCODE_UP: selected = (selected + rowCount() - 1) % rowCount(); break;
+        case SDL_SCANCODE_DOWN: selected = (selected + 1) % rowCount(); break;
+        case SDL_SCANCODE_LEFT:
+        case SDL_SCANCODE_RIGHT:
+            if (screen == Screen::Options && selected < 3)
+                activate(event.key.scancode == SDL_SCANCODE_LEFT ? -1 : 1);
+            break;
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER:
+        case SDL_SCANCODE_SPACE: activate(); break;
+        case SDL_SCANCODE_ESCAPE:
+            if (screen == Screen::Options) change(optionsParent);
+            else if (screen == Screen::Pause) change(Screen::Play);
+            break;
+        default: break;
+        }
+    }
+    const bool click = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_LEFT;
+    if (click || event.type == SDL_EVENT_MOUSE_MOTION) {
+        int dw = 0, dh = 0;
+        if (SDL_GetWindowSize(window, &dw, &dh) && dw > 0 && dh > 0) {
+            const Layout layout{float(dw), float(dh)};
+            const float x = ((click ? event.button.x : event.motion.x) - layout.x) / layout.scale;
+            const float y = ((click ? event.button.y : event.motion.y) - layout.y) / layout.scale;
+            for (int i = 0; i < rowCount(); ++i) {
+                if (!itemRect(i).contains(x, y)) continue;
+                selected = i;
+                if (click) activate(x < 602 ? -1 : 1);
+                break;
+            }
+        }
+    }
+    return true;
+}
+
+void GameUi::openMap()
+{
+    if (!mapLoadAttempted) {
+        mapLoadAttempted = true;
+        GLint oldUnit = 0, oldTexture = 0;
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &oldUnit);
+        glActiveTexture(GL_TEXTURE0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTexture);
+        MapTextures loader;
+        mapTexture = loader.loadPng(L"assets/ui/Medieval_Plymouth_Map_4K.png", true);
+        glBindTexture(GL_TEXTURE_2D, oldTexture);
+        glActiveTexture(oldUnit);
+    }
+    mapSelection = -1;
+    travelFailed = false;
+    mapParent = screen;
+    change(Screen::Map);
+}
+
+UiRect GameUi::mapImageRect() const
+{
+    const float size = mapView.w * mapZoom;
+    return {mapView.x + mapView.w * 0.5f - mapCentreU * size,
+        mapView.y + mapView.h * 0.5f - mapCentreV * size, size, size};
+}
+
+void GameUi::requestTravel()
+{
+    if (travelAvailable && mapSelection >= 0)
+        travelRequest = &travelPoints[mapSelection];
+}
+
+const GameUi::TravelPoint* GameUi::takeTravelRequest()
+{
+    const auto* point = travelRequest;
+    travelRequest = nullptr;
+    return mapVisible() ? point : nullptr;
+}
+
+void GameUi::finishTravel(bool arrived)
+{
+    if (arrived) change(Screen::Play);
+    else travelFailed = true;
+}
+
+void GameUi::handleMap(const SDL_Event& event)
+{
+    if (travelRequest) return;
+    if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+        switch (event.key.scancode) {
+        case SDL_SCANCODE_ESCAPE:
+        case SDL_SCANCODE_M: change(mapParent); return;
+        case SDL_SCANCODE_UP: mapSelection = mapSelection <= 0 ? travelCount - 1 : mapSelection - 1; break;
+        case SDL_SCANCODE_DOWN: mapSelection = (mapSelection + 1) % travelCount; break;
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER: requestTravel(); return;
+        default: return;
+        }
+        travelFailed = false;
+        return;
+    }
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
+        (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_RIGHT)) {
+        mapDragging = false;
+        return;
+    }
+    int width = 0, height = 0;
+    if (!SDL_GetWindowSize(window, &width, &height) || width < 1 || height < 1) return;
+    const Layout layout{float(width), float(height)};
+    if (event.type == SDL_EVENT_MOUSE_WHEEL && mapTexture) {
+        const float x = (event.wheel.mouse_x - layout.x) / layout.scale;
+        const float y = (event.wheel.mouse_y - layout.y) / layout.scale;
+        if (!mapView.contains(x, y)) return;
+        const auto image = mapImageRect();
+        const float amount = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -event.wheel.y : event.wheel.y;
+        mapZoom = std::max(1.0f, std::min(3.0f, mapZoom * std::pow(1.2f, amount)));
+        mapCentreU = (x - image.x) / image.w - (x - mapView.x - mapView.w * 0.5f) / (mapView.w * mapZoom);
+        mapCentreV = (y - image.y) / image.h - (y - mapView.y - mapView.h * 0.5f) / (mapView.h * mapZoom);
+    } else if (event.type == SDL_EVENT_MOUSE_MOTION && mapDragging) {
+        mapCentreU -= event.motion.xrel / (layout.scale * mapView.w * mapZoom);
+        mapCentreV -= event.motion.yrel / (layout.scale * mapView.h * mapZoom);
+    } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        const float x = (event.button.x - layout.x) / layout.scale;
+        const float y = (event.button.y - layout.y) / layout.scale;
+        const bool onMap = mapTexture && mapView.contains(x, y);
+        if (event.button.button == SDL_BUTTON_RIGHT) {
+            mapDragging = onMap;
+        } else if (event.button.button == SDL_BUTTON_LEFT) {
+            if (closeMap.contains(x, y)) change(mapParent);
+            else if (travelButton.contains(x, y)) requestTravel();
+            else {
+                const UiRect image = mapImageRect();
+                for (int i = 0; i < travelCount; ++i) {
+                    const auto& point = travelPoints[i];
+                    const UiRect pin{image.x + point.u * image.w - 12, image.y + point.v * image.h - 26, 24, 26};
+                    if (travelRow(i).contains(x, y) || (onMap && pin.contains(x, y))) {
+                        mapSelection = i;
+                        travelFailed = false;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    const float margin = 0.5f / mapZoom;
+    mapCentreU = std::max(margin, std::min(1.0f - margin, mapCentreU));
+    mapCentreV = std::max(margin, std::min(1.0f - margin, mapCentreV));
+}
+
+void GameUi::updateFps(float elapsed)
+{
+    if (!playing() || !fpsEnabled) {
+        seconds = 0;
+        frames = 0;
+        return;
+    }
+    seconds += elapsed;
+    ++frames;
+    if (seconds >= 0.35f) {
+        fps = frames / seconds;
+        frames = 0;
+        seconds = 0;
+    }
+}
+
+void GameUi::compass(float width, float scale, float yaw)
+{
+    constexpr float toDegrees = 57.2957795f;
+    const float centre = width * 0.5f;
+    const float heading = std::fmod(yaw * toDegrees, 360.0f);
+    canvas.fill({centre - 167 * scale, 17 * scale, 334 * scale, 42 * scale}, {0.026f, 0.029f, 0.033f, 0.78f});
+    canvas.fill({centre - 167 * scale, 58 * scale, 334 * scale, scale}, border);
+    const char* directions[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+    const int nearest = static_cast<int>(std::floor(heading / 15.0f));
+    for (int tick = nearest - 4; tick <= nearest + 5; ++tick) {
+        const float offset = (tick * 15.0f - heading) * 2.6f;
+        if (std::abs(offset) > 146) continue;
+        const float x = centre + offset * scale;
+        const int wrapped = (tick % 24 + 24) % 24;
+        const bool labelled = wrapped % 3 == 0;
+        if (labelled)
+            canvas.text(directions[wrapped / 3], x, 33 * scale, 19 * scale, gold);
+        canvas.fill({x - 0.5f * scale, (labelled ? 44 : 47) * scale, scale,
+            (labelled ? 9 : 5) * scale}, muted);
+    }
+    canvas.fill({centre - 7 * scale, 17 * scale, 14 * scale, 2 * scale}, gold);
+    canvas.fill({centre - scale, 17 * scale, 2 * scale, 9 * scale}, gold);
+}
+
+void GameUi::drawMap(float width, float height, float worldX, float worldZ)
+{
+    const Layout layout(width, height);
+    const auto fill = [&](UiRect r, UiColour colour) { canvas.fill(layout.rect(r), colour); };
+    const auto text = [&](const std::string& label, float x, float y, float size, UiColour colour) {
+        canvas.text(label, layout.x + x * layout.scale, layout.y + y * layout.scale,
+            size * layout.scale, colour);
+    };
+    constexpr UiColour ink{0.11f, 0.085f, 0.06f, 1.0f};
+    constexpr UiColour playerColour{0.56f, 0.94f, 0.97f, 1.0f};
+    canvas.backdrop();
+    fill({34, 36, 468, 468}, border);
+    fill(mapView, panel);
+    if (mapTexture) {
+        const auto viewport = layout.rect(mapView);
+        GLint oldScissor[4]{};
+        glGetIntegerv(GL_SCISSOR_BOX, oldScissor);
+        const bool clipped = glIsEnabled(GL_SCISSOR_TEST);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(GLint(viewport.x), GLint(height - viewport.y - viewport.h),
+            GLsizei(viewport.w), GLsizei(viewport.h));
+
+        const UiRect image = mapImageRect();
+        canvas.image(layout.rect(image), mapTexture);
+        const auto position = mapPosition(worldX, worldZ);
+        if (position[0] >= 0 && position[0] <= 1 && position[1] >= 0 && position[1] <= 1) {
+            const float x = image.x + position[0] * image.w;
+            const float y = image.y + position[1] * image.h;
+            fill({x - 6, y - 6, 12, 12}, ink);
+            fill({x - 4, y - 4, 8, 8}, playerColour);
+        }
+        for (int i = 0; i < travelCount; ++i) {
+            const auto& point = travelPoints[i];
+            const float x = image.x + point.u * image.w;
+            const float y = image.y + point.v * image.h;
+            // Lift the pin above its anchor so the player marker remains visible on arrival.
+            fill({x - 1, y - 8, 2, 7}, ink);
+            fill({x - 10, y - 24, 20, 18}, ink);
+            fill({x - 9, y - 23, 18, 16}, i == mapSelection ? gold : border);
+            text(std::to_string(i + 1), x, y - 15, 15, i == mapSelection ? ink : UiColour{1, 1, 1, 1});
+        }
+        glScissor(oldScissor[0], oldScissor[1], oldScissor[2], oldScissor[3]);
+        if (!clipped) glDisable(GL_SCISSOR_TEST);
+    } else {
+        text("Map artwork unavailable", 268, 270, 25, muted);
+    }
+
+    text("Map of Plymouth", 658, 64, 34, gold);
+    fill(closeMap, panel);
+    text("Close  M", 873, 63, 19, gold);
+    fill({537, 92, 383, 1}, border);
+    text("Fast travel destinations", 728, 106, 18, muted);
+    for (int i = 0; i < travelCount; ++i) {
+        const auto row = travelRow(i);
+        const bool selected = i == mapSelection;
+        fill(row, selected ? UiColour{0.22f, 0.18f, 0.11f, 1} : panel);
+        if (selected) fill({row.x, row.y, 2, row.h}, gold);
+        text(std::to_string(i + 1), 558, row.y + row.h * 0.5f, 19, gold);
+        text(travelPoints[i].name, 728, row.y + row.h * 0.5f, 22, selected ? gold : muted);
+    }
+    const bool enabled = travelAvailable && mapSelection >= 0;
+    text(mapSelection >= 0 ? travelPoints[mapSelection].description : "Select a destination",
+        728, 361, 18, muted);
+    fill(travelButton, enabled ? gold : panel);
+    text("Fast travel   Enter", 728, 401, 22, enabled ? ink : muted);
+    if (!travelAvailable || travelFailed)
+        text(travelFailed ? "Arrival blocked. Try another destination." : "Fast travel unavailable",
+            728, 439, 18, gold);
+    if (mapTexture) {
+        text("Scroll to zoom   Right-drag to pan", 728, 469, 18, muted);
+        fill({619, 488, 8, 8}, playerColour);
+        text("Your position (approx.)", 720, 492, 18, muted);
+    }
+}
+
+void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
+{
+    int iw = 0, ih = 0;
+    if (!SDL_GetWindowSizeInPixels(window, &iw, &ih) || iw <= 0 || ih <= 0) return;
+    const float w = float(iw), h = float(ih);
+    const Layout layout(w, h);
+    glViewport(0, 0, iw, ih);
+    canvas.begin(w, h);
+    if (mapVisible()) {
+        drawMap(w, h, worldX, worldZ);
+        canvas.end();
+        return;
+    }
+    if (playing()) {
+        if (showCompass) compass(w, layout.scale, yaw);
+        if (fpsEnabled && fps > 0) {
+            const float scale = layout.scale;
+            canvas.fill({w - 103 * scale, 17 * scale, 86 * scale, 27 * scale}, {0.03f, 0.03f, 0.04f, 0.83f});
+            canvas.text(std::to_string(static_cast<int>(fps + 0.5f)) + " FPS",
+                w - 60 * scale, 30 * scale, 19 * scale, muted, true);
+        }
+        canvas.end();
+        return;
+    }
+
+    if (titleVisible()) canvas.backdrop();
+    else canvas.fill({0, 0, w, h}, {0.015f, 0.017f, 0.023f, 0.66f});
+    const auto fill = [&](UiRect r, UiColour colour) { canvas.fill(layout.rect(r), colour); };
+    const auto text = [&](const std::string& label, float x, float y, float size, UiColour colour) {
+        canvas.text(label, layout.x + x * layout.scale, layout.y + y * layout.scale,
+            size * layout.scale, colour);
+    };
+    const auto image = [&](Art art, UiRect box, float opacity) {
+        const Picture& picture = pictures[art];
+        const float width = std::min(box.w, box.h * picture.aspect);
+        const float height = width / picture.aspect;
+        canvas.image(layout.rect({box.x + (box.w - width) * 0.5f, box.y + (box.h - height) * 0.5f,
+            width, height}), picture.texture, opacity);
+    };
+
+    if (screen == Screen::Title) {
+        image(Logo, {181, 49, 598, 168}, 1);
+        if (!pictures[Logo].texture) text("Battle for Plymouth", 480, 135, 50, gold);
+        fill({300, 219, 360, 1}, border);
+    } else {
+        fill({244, 83, 472, 382}, border);
+        fill({245, 84, 470, 380}, panel);
+        text(screen == Screen::Pause ? "Paused" : "Options", 480, 119, 39, gold);
+        fill({267, 146, 426, 1}, border);
+    }
+
+    const float hover = 0.87f + 0.08f * std::sin(SDL_GetTicks() * 0.005f);
+    for (int i = 0; i < rowCount(); ++i) {
+        const UiRect r = itemRect(i);
+        const bool highlighted = i == selected;
+        if (screen == Screen::Options && i < 3) {
+            fill(r, highlighted ? UiColour{0.18f, 0.145f, 0.095f, 1} : UiColour{0.09f, 0.095f, 0.10f, 1});
+            const char* labels[] = {"Mouse sensitivity", "Vertical sync", "FPS counter"};
+            text(labels[i], 392, r.y + r.h * 0.5f, 24, highlighted ? gold : muted);
+            const std::string value = i == 0 ? "< " + std::to_string(sensitivity) + "% >"
+                : (i == 1 ? verticalSync : fpsEnabled) ? "On" : "Off";
+            text(value, 602, r.y + r.h * 0.5f, 24, gold);
+            if (i == 0) {
+                fill({551, r.y + 40, 102, 2}, border);
+                fill({551, r.y + 40, 102.0f * (sensitivity - 50) / 150, 2}, gold);
+            }
+            continue;
+        }
+        const Art titleButtons[] = {ready ? Resume : Play, Options, Quit};
+        const Art pauseButtons[] = {Resume, MapButton, Options, QuitToMenu, Quit};
+        const int pauseIndex = mapAvailable || i == 0 ? i : i + 1;
+        const Art art = screen == Screen::Title ? titleButtons[i] : screen == Screen::Pause ? pauseButtons[pauseIndex] : Back;
+        const char* names[] = {"", "Play", "Resume", "Options", "Quit", "Quit to menu", "Back"};
+        if (highlighted) {
+            fill({r.x - 15, r.y + r.h * 0.5f - 1, 22, 2}, {gold[0], gold[1], gold[2], hover});
+            fill({r.x + r.w - 7, r.y + r.h * 0.5f - 1, 22, 2}, {gold[0], gold[1], gold[2], hover});
+        }
+        if (art != MapButton && pictures[art].texture) image(art, r, highlighted ? 1.0f : 0.84f);
+        else {
+            fill(r, panel);
+            text(art == MapButton ? "Map" : names[art], r.x + r.w * 0.5f, r.y + r.h * 0.5f, 28,
+                highlighted ? gold : muted);
+        }
+    }
+    if (screen == Screen::Options) {
+        text("WASD  Move    Space  Jump    Shift  Sprint    E  Interact    F2  Walk / Fly    M  Map", 480, 491, 20, muted);
+    }
+    canvas.end();
+}
+
+void GameUi::release()
+{
+    for (auto& picture : pictures) glDeleteTextures(1, &picture.texture);
+    glDeleteTextures(1, &mapTexture);
+}

@@ -1,0 +1,262 @@
+#define GLEW_STATIC
+
+#include "UiCanvas.h"
+#include "MapTextures.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+#pragma comment(lib, "gdi32.lib")
+
+namespace {
+constexpr int labelHeight = 32;
+
+GLuint compile(GLenum kind, const char* source)
+{
+    const GLuint shader = glCreateShader(kind);
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    GLint compiled = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+    if (compiled) return shader;
+    char log[1024]{};
+    glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+    std::fprintf(stderr, "UI shader failed: %s\n", log);
+    glDeleteShader(shader);
+    return 0;
+}
+}
+
+bool UiRect::contains(float px, float py) const
+{
+    return px >= x && px < x + w && py >= y && py < y + h;
+}
+
+bool UiCanvas::create()
+{
+    const GLuint vertex = compile(GL_VERTEX_SHADER, R"GLSL(
+        #version 410 core
+        uniform vec4 uRect;
+        out vec2 uv;
+        void main() {
+            uv = vec2(float(gl_VertexID / 2), float(gl_VertexID % 2));
+            gl_Position = vec4(uRect.xy + vec2(uv.x, -uv.y) * uRect.zw, 0, 1);
+        }
+    )GLSL");
+    const GLuint fragment = compile(GL_FRAGMENT_SHADER, R"GLSL(
+        #version 410 core
+        uniform int uStyle;
+        uniform vec4 uColour;
+        uniform vec2 uRing;
+        uniform sampler2D uImage;
+        in vec2 uv;
+        out vec4 pixel;
+        void main() {
+            if (uStyle == 1) {
+                vec4 colour = texture(uImage, uv);
+                vec3 srgb = mix(1.055 * pow(colour.rgb, vec3(1.0 / 2.4)) - 0.055,
+                    12.92 * colour.rgb, lessThanEqual(colour.rgb, vec3(0.0031308)));
+                pixel = vec4(srgb, colour.a * uColour.a);
+            } else if (uStyle == 2) {
+                pixel = vec4(uColour.rgb, texture(uImage, uv).r * uColour.a);
+            } else if (uStyle == 3) {
+                float glow = 1.0 - smoothstep(0.0, 0.69, length((uv - vec2(0.5, 0.38))
+                    * vec2(1.0, 1.1)));
+                pixel = vec4(mix(vec3(0.030, 0.037, 0.047), vec3(0.13, 0.145, 0.16), glow), 1);
+            } else if (uStyle == 4) {
+                vec2 offset = uv - vec2(0.5);
+                float radius = length(offset);
+                float aa = fwidth(radius);
+                float stroke = 1.0 - smoothstep(0.036 - aa, 0.036 + aa, abs(radius - 0.41));
+                float turn = fract(atan(offset.x, -offset.y) / 6.2831853 + 1.0);
+                float fill = step(turn, uRing.x);
+                float activity = pow(0.5 + 0.5 * cos(6.2831853 * (turn - uRing.y)), 38.0);
+                float brightness = mix(0.15 + 0.23 * activity, 0.72 + 0.28 * activity, fill);
+                pixel = vec4(uColour.rgb, uColour.a * brightness * stroke);
+            } else if (uStyle == 5) {
+                pixel = vec4(0, 0, 0, smoothstep(0.0, 1.0, uv.y) * uColour.a);
+            } else {
+                pixel = uColour;
+            }
+        }
+    )GLSL");
+    if (vertex && fragment) {
+        program = glCreateProgram();
+        glAttachShader(program, vertex);
+        glAttachShader(program, fragment);
+        glLinkProgram(program);
+        GLint linked = GL_FALSE;
+        glGetProgramiv(program, GL_LINK_STATUS, &linked);
+        if (!linked) {
+            char log[1024]{};
+            glGetProgramInfoLog(program, sizeof(log), nullptr, log);
+            std::fprintf(stderr, "UI shader link failed: %s\n", log);
+            glDeleteProgram(program);
+            program = 0;
+        }
+    }
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+    if (!program) return false;
+
+    rectUniform = glGetUniformLocation(program, "uRect");
+    styleUniform = glGetUniformLocation(program, "uStyle");
+    colourUniform = glGetUniformLocation(program, "uColour");
+    ringUniform = glGetUniformLocation(program, "uRing");
+    glProgramUniform1i(program, glGetUniformLocation(program, "uImage"), 0);
+    glGenVertexArrays(1, &vao);
+    return true;
+}
+
+UiCanvas::Label UiCanvas::makeLabel(const std::string& text)
+{
+    const HDC dc = CreateCompatibleDC(nullptr);
+    if (!dc) return {};
+    const HFONT font = CreateFontW(-24, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+        DEFAULT_PITCH, L"Georgia");
+    const auto oldFont = font ? SelectObject(dc, font) : nullptr;
+    SIZE size{};
+    GetTextExtentPoint32A(dc, text.c_str(), static_cast<int>(text.size()), &size);
+    const int width = (std::max(1L, size.cx) + 7) & ~3;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -labelHeight;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    void* pixels = nullptr;
+    const HBITMAP bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    GLuint texture = 0;
+    if (bitmap) {
+        const auto oldBitmap = SelectObject(dc, bitmap);
+        std::memset(pixels, 0, width * labelHeight * 4);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(255, 255, 255));
+        RECT rect{0, 0, width, labelHeight};
+        DrawTextA(dc, text.c_str(), -1, &rect, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+        GdiFlush();
+        const auto* bgra = static_cast<const unsigned char*>(pixels);
+        std::vector<unsigned char> coverage(width * labelHeight);
+        for (std::size_t i = 0; i < coverage.size(); ++i) coverage[i] = bgra[4 * i + 1];
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, labelHeight, 0, GL_RED, GL_UNSIGNED_BYTE,
+            coverage.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        SelectObject(dc, oldBitmap);
+        DeleteObject(bitmap);
+    }
+    if (font) {
+        SelectObject(dc, oldFont);
+        DeleteObject(font);
+    }
+    DeleteDC(dc);
+    return {texture, width};
+}
+
+void UiCanvas::begin(float viewportWidth, float viewportHeight)
+{
+    width = viewportWidth;
+    height = viewportHeight;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &oldProgram);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &oldVao);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &oldUnit);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTexture);
+    depth = glIsEnabled(GL_DEPTH_TEST);
+    blend = glIsEnabled(GL_BLEND);
+    cull = glIsEnabled(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(program);
+    glBindVertexArray(vao);
+}
+
+void UiCanvas::end()
+{
+    if (depth) glEnable(GL_DEPTH_TEST);
+    if (cull) glEnable(GL_CULL_FACE);
+    if (!blend) glDisable(GL_BLEND);
+    glBindTexture(GL_TEXTURE_2D, oldTexture);
+    glActiveTexture(oldUnit);
+    glBindVertexArray(oldVao);
+    glUseProgram(oldProgram);
+}
+
+void UiCanvas::quad(UiRect rect, UiColour colour, int style, GLuint texture)
+{
+    glUniform1i(styleUniform, style);
+    glUniform4fv(colourUniform, 1, colour.data());
+    glUniform4f(rectUniform, 2 * rect.x / width - 1, 1 - 2 * rect.y / height,
+        2 * rect.w / width, 2 * rect.h / height);
+    if (texture) glBindTexture(GL_TEXTURE_2D, texture);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+void UiCanvas::fill(UiRect rect, UiColour colour)
+{
+    quad(rect, colour, 0);
+}
+
+void UiCanvas::backdrop()
+{
+    quad({0, 0, width, height}, {1, 1, 1, 1}, 3);
+}
+
+void UiCanvas::shadeBottom(UiRect rect, float opacity)
+{
+    quad(rect, {0, 0, 0, opacity}, 5);
+}
+
+void UiCanvas::image(UiRect rect, GLuint texture, float opacity)
+{
+    if (texture) quad(rect, {1, 1, 1, opacity}, 1, texture);
+}
+
+void UiCanvas::progressRing(UiRect rect, float progress, float revolution, UiColour colour)
+{
+    glUniform2f(ringUniform, progress, revolution);
+    quad(rect, colour, 4);
+}
+
+void UiCanvas::text(const std::string& value, float centreX, float centreY, float size,
+    UiColour colour, bool changing)
+{
+    if (value.empty()) return;
+    Label label;
+    if (changing) {
+        if (changingText != value) {
+            glDeleteTextures(1, &changingLabel.texture);
+            changingLabel = makeLabel(value);
+            changingText = value;
+        }
+        label = changingLabel;
+    } else {
+        auto result = labels.emplace(value, Label{});
+        if (result.second) result.first->second = makeLabel(value);
+        label = result.first->second;
+    }
+    if (!label.texture) return;
+    const float w = size * label.width / labelHeight;
+    quad({centreX - w * 0.5f, centreY - size * 0.5f, w, size}, colour, 2, label.texture);
+}
+
+void UiCanvas::release()
+{
+    for (const auto& item : labels) glDeleteTextures(1, &item.second.texture);
+    labels.clear();
+    glDeleteTextures(1, &changingLabel.texture);
+    changingLabel = {};
+    changingText.clear();
+    glDeleteVertexArrays(1, &vao);
+    glDeleteProgram(program);
+    program = vao = 0;
+}

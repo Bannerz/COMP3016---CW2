@@ -1,0 +1,81 @@
+#pragma once
+
+#include "UiCanvas.h"
+
+#include <SDL3/SDL.h>
+
+class GameUi {
+public:
+    struct TravelPoint {
+        const char* name;
+        const char* description;
+        float x, feetY, z, yaw;
+        float u, v;
+        bool terrainArrival = false;
+    };
+
+private:
+    enum class Screen { Title, Play, Pause, Options, Map };
+    struct Picture {
+        GLuint texture = 0;
+        float aspect = 1;
+    };
+    enum Art { Logo, Play, Resume, Options, Quit, QuitToMenu, Back, ArtCount, MapButton };
+
+    SDL_Window* window;
+    UiCanvas& canvas;
+    std::array<Picture, ArtCount> pictures{};
+    Screen screen = Screen::Title;
+    Screen optionsParent = Screen::Title;
+    Screen mapParent = Screen::Play;
+    bool ready = false;
+    bool quit = false;
+    bool verticalSync = true;
+    bool fpsEnabled = false;
+    int sensitivity = 100;
+    int selected = 0;
+    float fps = 0;
+    float seconds = 0;
+    unsigned frames = 0;
+    std::string settingsPath;
+    GLuint mapTexture = 0;
+    bool mapLoadAttempted = false;
+    bool mapAvailable = false;
+    bool travelAvailable = false;
+    bool travelFailed = false;
+    bool mapDragging = false;
+    int mapSelection = -1;
+    float mapZoom = 1.0f;
+    float mapCentreU = 0.5f, mapCentreV = 0.5f;
+    const TravelPoint* travelRequest = nullptr;
+
+    void change(Screen next);
+    void activate(int direction = 1);
+    void applySync();
+    void save() const;
+    int rowCount() const;
+    UiRect itemRect(int index) const;
+    void compass(float width, float scale, float yaw);
+    void openMap();
+    void handleMap(const SDL_Event& event);
+    void requestTravel();
+    void drawMap(float width, float height, float worldX, float worldZ);
+    UiRect mapImageRect() const;
+
+public:
+    GameUi(SDL_Window* window, UiCanvas& canvas) : window(window), canvas(canvas) {}
+    void startupSplash();
+    void create();
+    void release();
+    bool handle(const SDL_Event& event);
+    bool playing() const { return screen == Screen::Play; }
+    bool mapVisible() const { return screen == Screen::Map; }
+    bool titleVisible() const { return screen == Screen::Title || (screen == Screen::Options && optionsParent == Screen::Title); }
+    bool wantsQuit() const { return quit; }
+    float lookMultiplier() const { return sensitivity / 100.0f; }
+    void worldReady(bool canShowMap = false, bool canTravel = false);
+    const TravelPoint* takeTravelRequest();
+    void finishTravel(bool arrived);
+    void updateFps(float elapsed);
+    void draw(float yaw, bool showCompass, float worldX = 0.0f, float worldZ = 0.0f);
+};

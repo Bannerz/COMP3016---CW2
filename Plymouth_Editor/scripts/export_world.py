@@ -17,7 +17,9 @@ def visible(o):
  return o.type in {'MESH','FONT','CURVE'} and not o.hide_render and not any(c.hide_render for c in object_collections.get(o.name,[]))
 objects=[o for o in scene.objects if visible(o)]
 print('EXPORT_VISIBLE_OBJECTS',len(objects),flush=True)
-terrain=bpy.data.objects['Plymouth inspired | ARTISTIC hills, clefts and streams']
+terrain=next((o for o in scene.objects if o.get('export_terrain')), None)
+if terrain is None:
+ terrain=scene.objects['Plymouth inspired | ARTISTIC hills, clefts and streams']
 coords=np.empty(len(terrain.data.vertices)*3,np.float32);terrain.data.vertices.foreach_get('co',coords);coords=coords.reshape(600,600,3)
 def h(x,y):
  u=max(0,min(598.999,(x+1499.5)/5));v=max(0,min(598.999,(1499.5-y)/5));i=int(u);j=int(v);a=u-i;b=v-j
@@ -231,10 +233,11 @@ def export_graphics():
  for o in objects:o.select_set(True)
  bpy.context.view_layer.objects.active=terrain
  filepath=os.path.join(ASSETS,'world.glb')
- # UVs are only needed by meshes that retained image materials.
+ # Preserve stream flow coordinates as well as UVs used by image materials.
  for o in objects:
   if o.type=='MESH' and not any(m in image_materials for m in o.data.materials):
-   for layer in list(o.data.uv_layers):o.data.uv_layers.remove(layer)
+   for layer in list(o.data.uv_layers):
+    if layer.name!='Stream flow':o.data.uv_layers.remove(layer)
  report_progress(85, 'Writing world.glb. This can take a while.')
  bpy.ops.export_scene.gltf(filepath=filepath,export_format='GLB',use_selection=True,use_active_scene=True,export_yup=True,export_apply=False,export_texcoords=True,export_normals=True,export_materials='EXPORT',export_cameras=False,export_lights=False,export_animations=False)
 

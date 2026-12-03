@@ -20,6 +20,9 @@ uniform bool uSkyPass;
 uniform bool uCloudBakePass;
 uniform float uSkyTime;
 uniform sampler2D uCloudField;
+uniform sampler2D uWaterTerrain;
+uniform vec4 uWaterTerrainRegion;
+uniform bool uWaterTerrainReady;
 uniform int uGroundBakePass;
 uniform int uGroundMaterial;
 uniform bool uGroundDetailReady;
@@ -31,6 +34,10 @@ uniform vec2 uGroundBakeOrigin;
 uniform vec4 uGroundPaintRegion;
 uniform bool uSunShadows;
 uniform sampler2DShadow uShadowDepth;
+uniform bool uFarSunShadows;
+uniform sampler2DShadow uFarShadowDepth;
+uniform mat4 uFarLightViewProjection;
+uniform float uFarShadowWorldTexel;
 uniform sampler2DShadow uSkyOcclusionDepth;
 uniform mat4 uSkyOcclusionClip;
 uniform float uSkyOcclusionStrength;
@@ -39,6 +46,9 @@ uniform float uShadowWorldTexel;
 uniform vec3 uSunDirection;
 uniform vec3 uMapTint;
 uniform int uMapTextureMode;
+uniform int uFireCount;
+uniform vec4 uFirePositions[12]; // xyz centre, w radius
+uniform vec4 uFireDirections[12]; // xyz inward wall direction in local units, w distance fade
 uniform vec3 uMapEye;
 
 uniform bool uStaminaHud;
@@ -53,10 +63,14 @@ const int LIMESTONE = 6;
 const int COASTAL_FOLIAGE = 7;
 const int TREE_LEAVES = 8;
 const int TREE_BARK = 9;
+const int FIRE_AMBER = 10;
+const int FIRE_GOLD = 11;
+const int OCEAN = 12;
+const int STREAM = 13;
 const float TREE_ALPHA_CUTOFF = 0.32;
 const float CLOUD_HEIGHT = 1500.0;
 const float CLOUD_PERIOD = 24.0;
-const float CLOUD_SUNLIGHT = 0.55;
+const float CLOUD_SUNLIGHT = 0.66;
 
 // OpenGL decodes sRGB albedo samples to linear. Convert the lit result for the display.
 vec3 displayColor(vec3 linearColor)
@@ -64,6 +78,28 @@ vec3 displayColor(vec3 linearColor)
     vec3 c = clamp(linearColor, 0.0, 1.0);
     return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, 12.92 * c,
                lessThanEqual(c, vec3(0.0031308)));
+}
+
+vec3 horizonLight(vec3 ray)
+{
+    float sunward = smoothstep(0.05, 0.96, dot(ray, uSunDirection));
+    return mix(vec3(0.42, 0.49, 0.55), vec3(0.69, 0.55, 0.39), sunward);
+}
+
+vec4 outdoorColor(vec3 surface)
+{
+    vec3 ray = vPosition - uMapEye;
+    float depth = length(ray);
+    const float clearRange = 36.0;
+    if (depth <= clearRange) return vec4(surface, 1);
+
+    // Sample air density halfway along the sightline. Low valleys hold more haze,
+    // while a distant ridge or a high flight view retains some contrast.
+    float altitude = max(0.5 * (vPosition.y + uMapEye.y), 0.0);
+    float density = 0.00035 + 0.00128 * exp2(-altitude / 100.0);
+    float mist = 1.0 - exp2(-(depth - clearRange) * density);
+    vec3 air = displayColor(horizonLight(ray / depth));
+    return vec4(mix(surface, air, mist), 1);
 }
 
 float projectedDetail(vec3 normal)
@@ -263,15 +299,15 @@ vec2 cloudUV(vec3 origin, vec3 direction)
 
 vec3 skyColor(vec3 ray)
 {
-    vec3 horizon = vec3(0.57, 0.70, 0.80);
-    vec3 overhead = vec3(0.048, 0.19, 0.43);
+    vec3 horizon = horizonLight(ray);
+    vec3 overhead = vec3(0.082, 0.185, 0.30);
     vec3 sky = mix(horizon, overhead, pow(max(ray.y, 0.0), 0.60));
 
     // The same direction lights the map, sets the shadows and locates the sun.
     float towardSun = max(dot(ray, uSunDirection), 0.0);
     float disc = smoothstep(cos(radians(0.60)), cos(radians(0.44)), towardSun);
-    float halo = 0.13 * pow(towardSun, 28.0) + 0.27 * pow(towardSun, 210.0);
-    sky += halo * vec3(1.0, 0.75, 0.36) + disc * vec3(1.7, 1.45, 0.88);
+    float halo = 0.11 * pow(towardSun, 28.0) + 0.25 * pow(towardSun, 190.0);
+    sky += halo * vec3(1.0, 0.66, 0.29) + disc * vec3(1.7, 1.36, 0.78);
 
     float haze = smoothstep(0.035, 0.19, ray.y);
     if (haze <= 0.0 || uMapEye.y >= CLOUD_HEIGHT) return sky;
@@ -281,7 +317,8 @@ vec3 skyColor(vec3 ray)
     vec2 sunOffset = (0.22 / CLOUD_PERIOD) * uSunDirection.xz / max(length(uSunDirection.xz), 0.001);
     float sunward = texture(uCloudField, uv + sunOffset).g;
     float highlight = clamp(0.53 + 1.75 * (cloud.g - sunward), 0.0, 1.0);
-    vec3 cloudColor = mix(vec3(0.51, 0.60, 0.72), vec3(1.0, 0.98, 0.92), highlight);
+    vec3 cloudLight = mix(vec3(0.90, 0.90, 0.88), vec3(1.0, 0.80, 0.58), pow(towardSun, 1.5));
+    vec3 cloudColor = mix(vec3(0.40, 0.46, 0.54), cloudLight, highlight);
     cloudColor = mix(horizon, cloudColor, smoothstep(0.04, 0.35, ray.y));
     return mix(sky, cloudColor, cloud.r * haze);
 }
@@ -347,24 +384,56 @@ void shadeGround(inout vec3 albedo, inout vec3 surfaceNormal)
     surfaceNormal = normalize(surfaceNormal - (bump - surfaceNormal * dot(surfaceNormal, bump)));
 }
 
+vec2 shadowDepthSlope(mat4 clip, vec3 normal, float worldTexel)
+{
+    mat4 lightAxes = transpose(clip);
+    vec3 lightRight = normalize(lightAxes[0].xyz);
+    vec3 lightUp = normalize(lightAxes[1].xyz);
+    float depthPerMetre = 0.5 * length(lightAxes[2].xyz);
+    return vec2(dot(normal, lightRight), dot(normal, lightUp))
+        * (worldTexel * depthPerMetre / max(0.20, dot(normal, uSunDirection)));
+}
+
+float farSunVisibility(vec3 normal)
+{
+    if (!uFarSunShadows) return 1.0;
+    vec3 biased = vPosition + normal * (0.28 * uFarShadowWorldTexel);
+    vec3 p = (uFarLightViewProjection * vec4(biased, 1.0)).xyz * 0.5 + 0.5;
+    vec2 edge = abs(p.xy - 0.5);
+    float fade = smoothstep(0.425, 0.498, max(edge.x, edge.y));
+    if (fade >= 1.0 || p.z <= 0.0 || p.z >= 1.0) return 1.0;
+
+    vec2 size = vec2(textureSize(uFarShadowDepth, 0));
+    vec2 pixel = p.xy * size;
+    vec2 base = floor(pixel - 0.5) + 0.5;
+    vec2 fraction = pixel - base;
+    vec2 depthSlope = shadowDepthSlope(uFarLightViewProjection, normal, uFarShadowWorldTexel);
+    float visibility = 0.0;
+    for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 2; ++x) {
+            vec2 offset = vec2(x, y);
+            vec2 tap = base + offset;
+            vec2 weight = mix(1.0 - fraction, fraction, offset);
+            float receiver = p.z + dot(depthSlope, tap - pixel) - 0.00005;
+            visibility += texture(uFarShadowDepth, vec3(tap / size, receiver)) * weight.x * weight.y;
+        }
+    }
+    return mix(visibility, 1.0, fade);
+}
+
 float sunVisibility(vec3 normal)
 {
     if (!uSunShadows) return 1.0;
     vec3 biased = vPosition + normal * (0.20 * uShadowWorldTexel);
     vec3 p = (uLightViewProjection * vec4(biased, 1.0)).xyz * 0.5 + 0.5;
-    if (any(lessThanEqual(p, vec3(0.0))) || any(greaterThanEqual(p, vec3(1.0)))) {
-        return 1.0;
-    }
+    vec2 edge = abs(p.xy - 0.5);
+    float fade = smoothstep(0.434, 0.499, max(edge.x, edge.y));
+    if (fade >= 1.0 || p.z <= 0.0 || p.z >= 1.0) return farSunVisibility(normal);
 
     vec2 size = vec2(textureSize(uShadowDepth, 0));
     vec2 pixel = p.xy * size;
     vec2 centre = floor(pixel) + 0.5;
-    mat4 lightAxes = transpose(uLightViewProjection);
-    vec3 lightRight = normalize(lightAxes[0].xyz);
-    vec3 lightUp = normalize(lightAxes[1].xyz);
-    float depthPerMetre = 0.5 * length(lightAxes[2].xyz);
-    vec2 depthSlope = vec2(dot(normal, lightRight), dot(normal, lightUp))
-        * (uShadowWorldTexel * depthPerMetre / max(0.20, dot(normal, uSunDirection)));
+    vec2 depthSlope = shadowDepthSlope(uLightViewProjection, normal, uShadowWorldTexel);
 
     // Compare at texel centres using the depth of the receiver's plane at each tap.
     // A single depth for every tap makes a sloped sunlit surface shadow itself.
@@ -376,15 +445,16 @@ float sunVisibility(vec3 normal)
             visibility += texture(uShadowDepth, vec3(tap / size, receiver));
         }
     }
-    vec2 edge = abs(p.xy - 0.5);
-    return mix(visibility / 9.0, 1.0, smoothstep(0.434, 0.499, max(edge.x, edge.y)));
+    float nearVisibility = visibility / 9.0;
+    if (fade <= 0.0) return nearVisibility;
+    return mix(nearVisibility, farSunVisibility(normal), fade);
 }
 
 float skyVisibility()
 {
     if (uSkyOcclusionStrength <= 0.0) return 1.0;
     // Compare with surfaces above this point. The offset avoids counting the ground itself.
-    vec3 p = (uSkyOcclusionClip * vec4(vPosition + vec3(0.0, 0.55, 0.0), 1.0)).xyz * 0.5 + 0.5;
+    vec3 p = (uSkyOcclusionClip * vec4(vPosition + vec3(0.0, 0.46, 0.0), 1.0)).xyz * 0.5 + 0.5;
     vec2 edge = abs(p.xy - 0.5);
     float fade = 1.0 - smoothstep(0.38, 0.47, max(edge.x, edge.y));
     if (fade <= 0.0 || p.z <= 0.0 || p.z >= 1.0) return 1.0;
@@ -393,25 +463,183 @@ float skyVisibility()
         vec2(0.93, 0.32), vec2(-0.51, -0.83), vec2(0.13, -0.24), vec2(-0.66, 0.72));
     float visible = 0.0;
     for (int i = 0; i < 8; ++i) {
-        visible += texture(uSkyOcclusionDepth, vec3(p.xy + offsets[i] * 0.017, p.z));
+        // Give nearby roofs and tree cover more influence at the same sample count.
+        float radius = i < 4 ? 0.008 : 0.017;
+        visible += texture(uSkyOcclusionDepth, vec3(p.xy + offsets[i] * radius, p.z));
     }
     return mix(1.0, visible * 0.125, fade * uSkyOcclusionStrength);
 }
 
-vec3 mapLighting(vec3 normal, float diffuse, vec3 shadowNormal)
+vec3 skyLighting(vec3 normal)
 {
     float sky = normal.y * 0.5 + 0.5;
-    vec3 bounce = vec3(0.090, 0.084, 0.074);
-    vec3 skylight = mix(vec3(0.070, 0.089, 0.126), vec3(0.180, 0.216, 0.276), sky);
-    vec3 ambient = bounce + skylight * skyVisibility();
-    if (diffuse <= 0.0) return ambient;
-    vec3 directSun = vec3(0.83, 0.76, 0.65);
-    float cloudLight = 1.0;
+    vec3 bounce = vec3(0.081, 0.075, 0.065);
+    vec3 skylight = mix(vec3(0.046, 0.066, 0.105), vec3(0.127, 0.160, 0.209), sky);
+    float skyOpen = skyVisibility();
+    return bounce * mix(0.63, 1.0, skyOpen) + skylight * skyOpen;
+}
+
+float cloudSunlight()
+{
     if (vPosition.y < CLOUD_HEIGHT && uSunDirection.y > 0.01) {
         float cover = textureLod(uCloudField, cloudUV(vPosition, uSunDirection), 0.0).r;
-        cloudLight = mix(1.0, CLOUD_SUNLIGHT, cover);
+        return mix(1.0, CLOUD_SUNLIGHT, cover);
     }
-    return ambient + directSun * (diffuse * sunVisibility(shadowNormal) * cloudLight);
+    return 1.0;
+}
+
+vec3 sunlight(vec3 shadowNormal)
+{
+    return vec3(1.39, 1.02, 0.65) * (sunVisibility(shadowNormal) * cloudSunlight());
+}
+
+vec3 mapLighting(vec3 normal, float diffuse, vec3 shadowNormal)
+{
+    vec3 ambient = skyLighting(normal);
+    if (diffuse <= 0.0) return ambient;
+    return ambient + diffuse * sunlight(shadowNormal);
+}
+
+vec3 leafLighting(vec3 normal, vec3 pigment, float diffuseFloor)
+{
+    float sunFacing = dot(normal, uSunDirection);
+    vec3 sunNormal = sunFacing < 0.0 ? -normal : normal;
+    vec3 toEye = normalize(uMapEye - vPosition);
+    vec3 visibleNormal = dot(normal, toEye) < 0.0 ? -normal : normal;
+    float facing = dot(visibleNormal, uSunDirection);
+
+    // Green texels stand in for thin leaf tissue. Brown twigs reflect on both sides.
+    float leaf = smoothstep(0.02, 0.24, (pigment.g - pigment.r) / max(pigment.g, 0.04));
+    float twoSided = mix(diffuseFloor, 1.0, abs(sunFacing));
+    float reflected = mix(twoSided, mix(0.22, 1.0, max(facing, 0.0)), leaf);
+    // Forward scattering is strongest when the leaf lies between the eye and the sun.
+    float alignment = max(dot(-toEye, uSunDirection), 0.0);
+    float transmitted = leaf * max(-facing, 0.0) * (0.32 + 0.88 * alignment * alignment);
+    vec3 response = vec3(reflected) + vec3(0.82, 1.0, 0.30) * transmitted;
+    return skyLighting(sunNormal) + sunlight(sunNormal) * response;
+}
+
+vec3 waterWave(vec2 point, vec2 frequency, float phase, float amplitude)
+{
+    float angle = dot(point, frequency) - phase;
+    // Drop ripples once their wavelength approaches the size of a pixel.
+    float strength = amplitude * (1.0 - smoothstep(0.45, 2.6, fwidth(angle)));
+    return strength * vec3(frequency * cos(angle), sin(angle));
+}
+
+float waterDepth(bool stream)
+{
+    if (!uWaterTerrainReady) return stream ? 0.55 : 5.0;
+    vec2 uv = (vPosition.xz - uWaterTerrainRegion.xy) * uWaterTerrainRegion.zw;
+    float bed = texture(uWaterTerrain, uv).r;
+    return max(0.0, vPosition.y - bed);
+}
+
+vec3 reflectedSky(vec3 ray)
+{
+    vec3 sky = mix(horizonLight(ray), vec3(0.082, 0.185, 0.30), sqrt(max(ray.y, 0.0)));
+    if (ray.y > 0.045 && vPosition.y < CLOUD_HEIGHT) {
+        float cloud = textureLod(uCloudField, cloudUV(vPosition, ray), 0.0).r;
+        sky = mix(sky, vec3(0.52, 0.53, 0.55), cloud * smoothstep(0.045, 0.20, ray.y));
+    }
+    return sky;
+}
+
+vec4 waterColor(bool stream)
+{
+    vec2 position = vPosition.xz;
+    vec2 along = vec2(0.0, 1.0);
+    vec2 across = vec2(1.0, 0.0);
+    vec2 current = vec2(position.y, position.x);
+    bool flowUV = stream && vUV.y >= 0.0;
+    if (flowUV) {
+        // Differentiate the ribbon UVs to find the downstream axis at each bend.
+        vec2 uvX = dFdx(vUV), uvY = dFdy(vUV);
+        float det = uvX.x * uvY.y - uvX.y * uvY.x;
+        vec2 tangent = dFdx(position) * uvY.y - dFdy(position) * uvX.y;
+        if (abs(det) > 1e-8 && dot(tangent, tangent) > 1e-12) {
+            along = normalize(tangent * sign(det));
+            across = vec2(along.y, -along.x);
+        }
+        current = vec2(vUV.x, vUV.y * 4.0);
+    }
+
+    float t = uSkyTime;
+    float depth = waterDepth(stream);
+    vec3 normal;
+    float foam;
+    float bank = 0.0;
+    vec3 body;
+    if (stream) {
+        vec2 flowing = current - vec2(t * 0.90, 0.0);
+        vec3 ripples = waterWave(flowing, vec2(2.6, 0.9), 0.0, 0.033)
+                     + waterWave(flowing, vec2(4.4, -2.1), t * 0.32, 0.018)
+                     + waterWave(flowing, vec2(1.25, 2.9), -t * 0.39, 0.023);
+        vec2 slope = along * ripples.x + across * ripples.y;
+        normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+        float flecks = groundNoise(flowing * vec2(0.95, 1.7));
+        float brightWater = 1.0 - smoothstep(0.05, 0.85, depth);
+        body = mix(vec3(0.027, 0.069, 0.065), vec3(0.108, 0.149, 0.088), brightWater);
+        body *= 0.88 + 0.27 * flecks;
+        if (flowUV) {
+            float edge = min(vUV.y, 1.0 - vUV.y);
+            float edgeWidth = 0.13 + 0.08 * groundNoise(current * 0.42);
+            bank = 1.0 - smoothstep(0.0, edgeWidth, edge);
+            body = mix(body, vec3(0.047, 0.070, 0.042), bank * 0.64);
+        }
+        foam = smoothstep(0.73, 0.96, flecks + 1.8 * ripples.z)
+            * (0.10 + 0.34 * brightWater) * (1.0 - smoothstep(70.0, 160.0, length(vPosition - uMapEye)));
+    } else {
+        vec3 swell = waterWave(position, vec2(0.37, 0.14), t * 0.91, 0.135)
+                   + waterWave(position, vec2(-0.42, 0.59), t * 1.34, 0.094)
+                   + waterWave(position, vec2(1.22, 0.82), t * 1.98, 0.047)
+                   + waterWave(position, vec2(-1.42, 2.56), t * 2.78, 0.027);
+        normal = normalize(vec3(-swell.x, 1.0, -swell.y));
+        float shallows = 1.0 - smoothstep(0.12, 5.4, depth);
+        body = mix(vec3(0.016, 0.061, 0.091), vec3(0.070, 0.167, 0.147), shallows);
+        body *= 0.95 + 0.28 * swell.z;
+        float wash = sin(depth * 4.8 + swell.z * 6.0 + t * 1.50);
+        float surf = (1.0 - smoothstep(0.10, 1.75, depth)) * smoothstep(0.48, 0.94, wash);
+        foam = 0.52 * surf + 0.11 * smoothstep(0.19, 0.27, swell.z);
+    }
+
+    vec3 toEye = normalize(uMapEye - vPosition);
+    float grazing = 1.0 - clamp(dot(normal, toEye), 0.0, 1.0);
+    float fresnel = (0.026 + 0.80 * pow(grazing, 5.0)) * (1.0 - 0.44 * bank);
+    vec3 sky = reflectedSky(reflect(-toEye, normal));
+    float exposure = cloudSunlight();
+    if (stream || (depth < 2.5 && length(vPosition - uMapEye) < 110.0))
+        exposure *= sunVisibility(vec3(0.0, 1.0, 0.0));
+    vec3 halfVector = normalize(uSunDirection + toEye);
+    float glint = pow(max(0.0, dot(normal, halfVector)), stream ? 74.0 : 110.0);
+    vec3 colour = mix(body * (0.72 + 0.28 * exposure), sky, fresnel);
+    colour += vec3(0.95, 0.67, 0.32) * glint * exposure * (0.32 + 0.55 * grazing);
+    colour = mix(colour, vec3(0.61, 0.67, 0.63) * (0.61 + 0.39 * exposure), clamp(foam, 0.0, 1.0));
+    return outdoorColor(displayColor(colour));
+}
+
+vec3 fireLighting(vec3 normal)
+{
+    vec3 light = vec3(0.0);
+    for (int i = 0; i < uFireCount; ++i) {
+        vec4 source = uFirePositions[i];
+        vec3 toFlame = source.xyz - vPosition;
+        float distanceSquared = dot(toFlame, toFlame);
+        float fade = 1.0 - distanceSquared / (source.w * source.w);
+        if (fade <= 0.0) continue;
+        // The light sits forward of its sconce. Stop it behind the mounting face.
+        vec4 direction = uFireDirections[i];
+        float roomSide = 1.0 - smoothstep(0.48, 0.60, dot(toFlame, direction.xyz));
+        if (roomSide <= 0.0) continue;
+        float facing = max(dot(normal, toFlame) * inversesqrt(max(distanceSquared, 0.01)), 0.0);
+        float phase = dot(source.xz, vec2(0.78, 1.13));
+        float flicker = 0.91 + 0.12 * sin(uSkyTime * 8.7 + phase)
+                            + 0.07 * sin(uSkyTime * 14.0 - 1.29 * phase);
+        float strength = mix(1.0, 5.0, step(7.0, source.w));
+        light += vec3(1.0, 0.40, 0.11) * strength * flicker * direction.w * roomSide
+            * fade * fade * (0.28 + 0.72 * facing) / (0.63 + 0.36 * distanceSquared);
+    }
+    return min(light, vec3(2.2, 0.88, 0.24));
 }
 
 void main()
@@ -463,6 +691,11 @@ void main()
         return;
     }
 
+    if (uMapPreview && !uGrassPass && (uMapTextureMode == OCEAN || uMapTextureMode == STREAM)) {
+        fragColor = waterColor(uMapTextureMode == STREAM);
+        return;
+    }
+
     // Cross the position gradients to estimate a flat surface normal.
     vec3 normal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
     if (dot(vSurfaceNormal, vSurfaceNormal) > 0.0001) {
@@ -473,28 +706,30 @@ void main()
         float sun = dot(normal, uSunDirection);
         vec3 sunNormal = sun < 0.0 ? -normal : normal;
         vec3 light = mapLighting(sunNormal, 0.36 + 0.64 * abs(sun), sunNormal);
-        fragColor = vec4(displayColor(vMapColor * light * mix(0.50, 1.06, vUV.y)), 1.0);
+        fragColor = outdoorColor(displayColor(vMapColor * light * mix(0.50, 1.06, vUV.y)));
         return;
     }
 
     if (uMapPreview) {
         vec3 tint = vMapColor * uMapTint;
+        if (uMapTextureMode == FIRE_AMBER || uMapTextureMode == FIRE_GOLD) {
+            vec3 hot = uMapTextureMode == FIRE_GOLD ? vec3(1.0, 0.83, 0.24) : vec3(1.0, 0.24, 0.019);
+            fragColor = outdoorColor(hot);
+            return;
+        }
         if (uMapTextureMode == TREE_LEAVES) {
             vec4 spray = texture(uBaseColor, vUV);
             if (spray.a < TREE_ALPHA_CUTOFF) discard;
-            float facing = dot(normal, uSunDirection);
-            vec3 sunNormal = facing < 0.0 ? -normal : normal;
-            vec3 light = mapLighting(sunNormal, 0.38 + 0.62 * abs(facing), sunNormal);
-            fragColor = vec4(displayColor(spray.rgb * tint * (light + vec3(0.06, 0.075, 0.038))), 1.0);
+            vec3 light = leafLighting(normal, spray.rgb, 0.38);
+            fragColor = outdoorColor(displayColor(spray.rgb * tint * (light + vec3(0.06, 0.075, 0.038))));
             return;
         }
         if (uWoodlandInstances) {
-            float facing = dot(normal, uSunDirection);
-            vec3 lightNormal = facing < 0.0 ? -normal : normal;
-            vec3 light = mapLighting(lightNormal, 0.31 + 0.69 * abs(facing), lightNormal);
+            vec3 pigment = uBranchCutout ? branch.rgb : vMapColor;
+            vec3 light = leafLighting(normal, pigment, 0.31);
             // Leaves pick up light through gaps in the rest of the canopy.
             light += vec3(0.090, 0.100, 0.057);
-            fragColor = vec4(displayColor(tint * branch.rgb * light), 1.0);
+            fragColor = outdoorColor(displayColor(tint * branch.rgb * light));
             return;
         }
         if (uMapTextureMode == PAINTED_GROUND) {
@@ -502,17 +737,17 @@ void main()
             vec3 surfaceNormal = normal;
             shadeGround(albedo, surfaceNormal);
             vec3 light = mapLighting(surfaceNormal, max(dot(surfaceNormal, uSunDirection), 0.0), normal);
-            fragColor = vec4(displayColor(albedo * tint * light), 1.0);
+            fragColor = outdoorColor(displayColor(albedo * tint * light));
             return;
         }
-        vec3 light = mapLighting(normal, max(dot(normal, uSunDirection), 0.0), normal);
+        vec3 light = mapLighting(normal, max(dot(normal, uSunDirection), 0.0), normal) + fireLighting(normal);
         if (uMapTextureMode == UV_TEXTURE || uMapTextureMode == LIMESTONE || uMapTextureMode == TREE_BARK) {
             vec3 albedo = texture(uBaseColor, vUV).rgb * tint;
-            fragColor = vec4(displayColor(albedo * light), 1.0);
+            fragColor = outdoorColor(displayColor(albedo * light));
             return;
         }
         if (uMapTextureMode == COASTAL_FOLIAGE) {
-            fragColor = vec4(displayColor(tint * light), 1.0);
+            fragColor = outdoorColor(displayColor(tint * light));
             return;
         }
 
@@ -523,7 +758,7 @@ void main()
         else if (uMapTextureMode == CANVAS || uMapTextureMode == THATCH) {
             detail = fibreDetail(normal, uMapTextureMode == THATCH);
         }
-        fragColor = vec4(tint * light * detail, 1.0);
+        fragColor = outdoorColor(tint * light * detail);
         return;
     }
 

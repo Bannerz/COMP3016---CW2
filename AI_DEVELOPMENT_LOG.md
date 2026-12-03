@@ -479,3 +479,123 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 **AI contribution** — AI traced the solid green clumps to the low berry scrub template. AI marked it in the catalogue so the map exporter skips its geometry and the woodland generator still uses its Blender placement points for textured shrubs.
 
 **Automated checks** — AI matched all 382 berry scrub locations to textured shrubs in the woodland asset. The map assembly report recorded zero base mesh parts at those locations.
+
+AI rebuilt Debug x64 and confirmed the bundled world contained zero old berry scrub meshes. Two OpenGL captures showed the textured foliage and reported zero OpenGL errors. The export used the current saved Blender layout, which also differed from the previous bundle in other mesh placements and collision data.
+
+### AI-41 — Separating the core game class implementations (1 December 2026)
+
+**My contribution** — I asked whether this was a good point to split the code into separate class files and asked AI to make the change.
+
+**AI contribution** — AI moved the map renderer, player physics and grass renderer implementations into matching `.cpp` files and registered them in Visual Studio. Their headers retain the class declarations, and `main.cpp` still coordinates the game loop.
+
+**Automated checks** — Debug x64 built successfully. Two OpenGL captures from the same map and camera positions matched byte for byte before and after the source split, with zero OpenGL errors.
+
+### AI-42 — Wall torches and church candlelight (1 December 2026)
+
+**My contribution** — I asked for a wall-mounted torch model and flickering orange firelight in buildings, including light from the existing church candles.
+
+**AI contribution** — AI made a shared iron sconce, charred oak torch and flame mesh. The Blender exporter finds usable walls inside building templates and exports the torch placements. It matches the church flames to the existing candle geometry and groups their light sources by chandelier. The OpenGL renderer animates the flames and sends a bounded set of nearby lights to the GLSL shader.
+
+**Automated checks** — The bundled export contains 3,088 wall torches across 898 houses, the church and 46 trade buildings, plus 96 candle flames grouped into 12 lights. Debug x64 built successfully. Six OpenGL captures in the Brookfield farmhouse and St Andrews Minster verified warm lighting and changes across flicker phases with zero OpenGL errors.
+
+### AI-43 — Smoother camera bob and reliable sprint recovery (1 December 2026)
+
+**My contribution** — I reported glitchy walk and run bobbing and unreliable stamina regeneration and sprint debouncing.
+
+**AI contribution** — AI made camera bob follow actual grounded movement and blend its amplitude and cadence between walking, sprinting and stopping. Sprint drain now depends on actual movement. Stamina recovers after a 0.75-second delay, and an exhausted sprint requires a Shift release and at least 25% stamina before it can resume. AI also kept the PhysX ground check active when short frames produce gravity movement below the controller's minimum travel distance.
+
+**Automated checks** — Debug x64 built successfully. A harness loaded the bundled terrain and colliders and verified stable ground contact and three consecutive moving jumps at each of 60, 144, 240 and 360 Hz. It also checked that the bob settles to zero and verified the stamina delay, jump cost, recovery cap and Shift release requirement.
+
+### AI-44 — Title, pause, options and compass (3 December 2026)
+
+**My contribution** — I asked for a compass, start screen, pause menu, options screen and an optional FPS counter. I supplied the button art used by the menus.
+
+**AI contribution** — AI reused the loading logo and supplied buttons, shared the OpenGL drawing code between loading and menus, and added mouse and keyboard navigation. Play starts map loading. Escape pauses movement, doors, stamina and world animation and releases the pointer. The title screen can resume the current session. Options save mouse sensitivity, VSync and FPS visibility. The compass reads the player's yaw and displays cardinal and intercardinal marks.
+
+**Automated checks** — Debug x64 built in Visual Studio 2026 Community. A hidden OpenGL run exercised the title, options, play, pause, resume and return-to-title paths with mouse and keyboard events. It verified the world clock freezes while paused and captured all four UI views with zero OpenGL errors. A fresh process reloaded the saved sensitivity and verified the VSync setting changed the OpenGL swap interval.
+
+### AI-45 — Technology splash and understated loading screen (3 December 2026)
+
+**My contribution** — I asked for an OpenGL, PhysX, SDL and C++ splash before the menu, followed by a black world-loading screen with a corner ring and funny tips.
+
+**AI contribution** — AI bundled the four sourced logo PNGs, added a skippable 2.4-second splash and reused the UI shader for a circular progress indicator with an animated highlight. The world loader shows six rotating tips about controls and exploration.
+
+**Automated checks** — Debug x64 built successfully. The OpenGL smoke test verified the splash plays through and can be skipped, all four logos render, the loading backdrop is black, and the ring and tip change during the load. It then reached gameplay and returned to the title menu.
+
+### AI-46 — Menu, exploration and church music (3 December 2026)
+
+**My contribution** — I supplied the MP3s and assigned Stone-Hall Resonance to the menu and exploration, Aah to church entry, and The Charge at Dawn to battles.
+
+**AI contribution** — AI used Windows Media Foundation to decode the existing MP3s and SDL to stream them. The first Stone-Hall track plays in the menu, and the second plays during exploration. The church cue plays once per visit, using the placed Minster floor as the reference for its interior. AI connected The Charge at Dawn to the battle flag on the audio controller for the future combat code.
+
+**Automated checks** — Debug x64 built successfully and copied the MP3s byte for byte. A smoke test loaded the exported Minster, checked the interior and all four approaches, and queued decoded PCM for each assigned track. It exercised entry, exit, re-entry, return to title, resuming inside the church and the battle hook.
+
+### AI-47 — Music crossfades (3 December 2026)
+
+**My contribution** — I asked for the music to fade between scenes and tracks.
+
+**AI contribution** — AI added overlapping SDL streams and an equal-power fade. The incoming track queues PCM before the outgoing track fades, and reversing a transition continues from the current mix. Scene transitions take 1.1 seconds. Aah fades back to exploration over 0.4 seconds on exit or at the end of the cue.
+
+**Automated checks** — Debug x64 built successfully. An SDL smoke test measured overlapping gains with consistent total power through menu, exploration, church and battle transitions. It verified a rapid exit and re-entry reuses the active cue and that reaching Aah's natural end restores exploration without replaying the cue.
+
+### AI-48 — Crossfading loading artwork (3 December 2026)
+
+**My contribution** — I supplied three illustrations and asked for them to fade in and out while the map loads.
+
+**AI contribution** — AI put the three PNGs together in `assets/loading` and added full-window artwork with numbered ordering, aspect-preserving cropping and crossfades. A bottom gradient keeps the tips and progress ring readable.
+
+**Automated checks** — Debug x64 built successfully and copied all three PNGs byte for byte. An OpenGL test rendered all three slides, measured a blended frame, confirmed that the slideshow loops, and verified that Escape cancels loading.
+
+### AI-49 — Late-afternoon lighting and distance haze (3 December 2026)
+
+**My contribution** — I chose the middle loading illustration as the visual reference and asked to start with its lighting and haze.
+
+**AI contribution** — AI lowered the existing southwest sun, warmed direct light and kept the sky fill cooler. The visible sun, cloud lighting and shadow map share the sun direction. AI added altitude-sensitive distance haze to the outdoor shading paths using a colour derived from the same horizon as the sky.
+
+**Automated checks** — Debug x64 built successfully. Matched OpenGL captures at the town overlook, west approach and inside St Andrews Minster reported zero OpenGL errors. The Minster capture retained its candlelit interior. Median warm-frame render times in that order were 34.25, 12.87 and 7.14 ms before the change and 35.81, 13.12 and 7.18 ms afterwards.
+
+### AI-50 — Wider sun shadows and deeper shade (3 December 2026)
+
+**My contribution** — I reviewed the first lighting and haze pass in-game and reported that the scene still looked flat.
+
+**AI contribution** — AI added a cached wide sun shadow map for the middle distance and blended it with the existing detailed shadow map near the player. Buildings and trees cast farther across the town, and moving doors still update the detailed shadows. AI reduced the ambient fill under cover, tuned the skylight sampling closer to walls and eaves, and eased the haze across the middle distance.
+
+**Automated checks** — Debug x64 built in a separate preview folder because the game was running. Matched OpenGL captures at the town overlook, west approach and inside St Andrews Minster reported zero OpenGL errors. The candles still lit the Minster interior. Median warm-frame render times for the three captures were 35.81, 13.12 and 7.18 ms before the change and 42.59, 10.91 and 6.40 ms in the final run. These measurements cover fixed viewpoints.
+
+### AI-51 — Sunlight transmission through foliage (3 December 2026)
+
+**My contribution** — I asked for subsurface scattering to give the tree leaves a more realistic response to light.
+
+**AI contribution** — AI added a transmission approximation to the foliage shader for exported trees and instanced woodland. Backlighting depends on the angle between the camera, the leaf and the sun. The shader uses the leaf texture's colour as a proxy for thin tissue, and uses the existing sun and cloud shadows to control the glow. The change runs in the existing render pass with the existing foliage assets.
+
+**Automated checks** — The normal Debug x64 build succeeded. Six matched views at Northwood and Brookfield rendered before and after the change with zero OpenGL errors. Pixel comparisons in the three backlit Northwood views found brighter green highlights at exposed canopy edges. Fixed-camera frame times varied between runs, with one of the initial woodland views measuring about 1 ms slower and two measuring faster.
+
+### AI-52 — Illustrated map and fast travel (3 December 2026)
+
+**My contribution** — I added the Plymouth map illustration and asked to use it as the in-game map with fast-travel points.
+
+**AI contribution** — AI added a map screen with zoom, pan, an approximate player marker and six numbered destinations. AI matched each pin by hand to the illustration and used the exported landmark data to choose nearby outdoor arrival spots. Travel requires confirmation and reuses the player controller's collision checks. A successful arrival resumes exploration in walk mode.
+
+**Automated checks** — Debug x64 built successfully and copied the original map PNG. An SDL/OpenGL and PhysX smoke test rendered the map, checked zoom and pan, exercised mouse and keyboard selection, and confirmed that closing the map returns to the correct screen. The test landed the controller at all six destinations and rejected an obstructed arrival and positions more than the allowed drop above the ground.
+
+### AI-53 — Graded ground under buildings (3 December 2026)
+
+**My contribution** — I asked for buildings to sit flush with levelled ground so ordinary plots would rely less on generated foundations.
+
+**AI contribution** — AI added grading to the Blender exporter. It uses the base geometry of each building to define the plot, reconciles compatible neighbouring heights and blends the grading into the surrounding terrain. It seats the building and its attached geometry on the result and omits generated foundations and entry stairs where the terrain can provide the approach. Steep or waterfront sites can still retain their structural supports.
+
+The walkthrough found that grading the Sutton Anchor approach interfered with its existing raised entrance. AI kept the harbour taverns on their authored supports and updated inland fast travel to sample the current terrain height. The export used the current saved layout, which omits four construction plots still present in the preceding game bundle.
+
+AI also moved three Minster townsfolk a short distance to nearby positions with clear standing ground after the grading changed their original spots.
+
+**Automated checks** — Blender graded 745 buildings and reduced generated foundations from 938 to 194 and generated stair approaches from 948 to 198. All 360,000 terrain positions in the GLB matched the exported heightfield. All 963 door IDs were preserved. PhysX traversal passed at 18 graded entrances and the retained Sutton Anchor approach, and all six fast-travel destinations passed clearance and landing checks. The woodland cover was regenerated from the same heightfield and Debug x64 built successfully. Three OpenGL captures reported zero errors, and the final build loaded all 15 townsfolk.
+
+
+### AI-54 — Animated ocean and flowing streams (3 December 2026)
+
+**My contribution** — I asked for separate animated ocean and stream shaders to improve Plymouth's water.
+
+**AI contribution** — AI added procedural ocean swell, moving sun highlights, sky reflections and shallow surf foam. The stream shader animates ripples and flecks along the curves of Westbrook and Eastburn. The Blender exporter writes the distance along each ribbon, and the renderer samples the existing terrain heightfield to colour shallow water. The renderer draws water after opaque scenery to reduce work on hidden parts of the ocean plane.
+
+**Automated checks** — The Blender export retained flow coordinates along Westbrook and Eastburn, and the terrain and both collision files matched the preceding export byte for byte. Debug x64 built successfully. OpenGL captured Sutton Harbour, Westbrook and Eastburn at two times one second apart, with zero errors. Pixel comparisons confirmed animation in all three water views. AI also tested the fallback for older exports without stream flow coordinates.
+

@@ -67,10 +67,13 @@ class MapTextures {
         check(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad,
             decoder.GetAddressOf()), "decode embedded image");
         check(decoder->GetFrame(0, frame.GetAddressOf()), "read image frame");
-        return uploadFrame(frame.Get(), wrapS, wrapT);
+        GUID container{};
+        const bool opaque = SUCCEEDED(decoder->GetContainerFormat(&container))
+            && IsEqualGUID(container, GUID_ContainerFormatJpeg);
+        return uploadFrame(frame.Get(), wrapS, wrapT, opaque);
     }
 
-    GLuint uploadFrame(IWICBitmapFrameDecode* frame, GLenum wrapS, GLenum wrapT)
+    GLuint uploadFrame(IWICBitmapFrameDecode* frame, GLenum wrapS, GLenum wrapT, bool opaque = false)
     {
         Microsoft::WRL::ComPtr<IWICFormatConverter> rgba;
         check(factory->CreateFormatConverter(rgba.GetAddressOf()), "create RGBA converter");
@@ -93,7 +96,11 @@ class MapTextures {
         GLuint texture = 0;
         glGenTextures(1, &texture);
         glBindTexture(GL_TEXTURE_2D, texture);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_SRGB8_ALPHA8, width, height,
+        // Request GPU compression for the opaque 4K atlases. Other assets can
+        // still carry alpha for cutouts and the HUD.
+        const GLint format = opaque && width >= 4096 && height >= 4096
+            ? GL_COMPRESSED_SRGB : GL_SRGB8_ALPHA8;
+        glTexImage2D(GL_TEXTURE_2D, 0, format, width, height,
             0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrapS);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrapT);
@@ -176,11 +183,11 @@ public:
         }
     }
 
-    GLuint loadPng(const wchar_t* path)
+    GLuint loadPng(const wchar_t* path, bool opaque = false)
     {
         try {
             auto frame = openPng(path);
-            return uploadFrame(frame.Get(), GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
+            return uploadFrame(frame.Get(), GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, opaque);
         }
         catch (const std::exception& error) {
             std::fprintf(stderr, "PNG texture failed: %s\n", error.what());

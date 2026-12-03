@@ -9,11 +9,20 @@ from mathutils import Matrix,Vector,Euler
 HERE=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,HERE)
 from editor_common import *
 from export_progress import report_progress
+from interior_fire import export_fire
+from bake_building_atlas import apply_building_atlas
+from building_palette import apply_building_palette
+from masonry import palette,clad_foundations,entry_steps
+from terrain_grading import TerrainGrade
 parser=argparse.ArgumentParser();parser.add_argument('--output',required=True);parser.add_argument('--inspect-only',action='store_true');parser.add_argument('--physics-only',action='store_true');parser.add_argument('--catalog')
 parser.add_argument('--publish-world',type=Path,help='Publish the finished runtime world to this folder')
+parser.add_argument('--fire-only',type=Path,help='Rebuild just the Interior_Fire.glb asset at this path')
+parser.add_argument('--building-atlases',action='store_true',help='Use the archived 4K atlas trial for comparison')
 args=parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
-if args.publish_world and (args.inspect_only or args.physics_only):
+if args.publish_world and (args.inspect_only or args.physics_only or args.fire_only):
  parser.error('--publish-world requires a complete export')
+if args.fire_only and (args.inspect_only or args.physics_only):
+ parser.error('--fire-only cannot be combined with another partial export')
 ROOT=os.path.dirname(HERE);output=os.path.abspath(args.output);os.makedirs(output,exist_ok=True)
 catalog_path=os.path.abspath(args.catalog or os.path.join(ROOT,'catalog.json'));catalog=json.load(open(catalog_path));base=os.path.dirname(catalog_path)
 report_progress(3, 'Reading layout and placements')
@@ -61,7 +70,9 @@ for ob in layout.objects:
  else:
   token=ob.get('placement_id',identity(ob.name));name=ob.get('source_name',ob.name)
   if marker_keepers[token]!=ob:token=identity(token+'|marker|'+ob.name);name=name+' | copy '+token
-  record(key,token,name,ob.matrix_world,json.loads(ob.get('placement_props','{}')))
+  values=json.loads(ob.get('placement_props','{}'))
+  if ob.get('editor_keep_foundation'):values['editor_keep_foundation']=True
+  record(key,token,name,ob.matrix_world,values)
 by_id={r['id']:r for r in records};ground={o['editor_environment_id']:o for o in layout.objects if o.get('editor_geometry') and o.get('editor_enabled',True)}
 markers=[]
 for ob in layout.objects:
@@ -76,11 +87,27 @@ def link(ob,col):col.objects.link(ob);return ob
 def mesh_from(obj,graph):
  if obj.modifiers or obj.type!='MESH':return bpy.data.meshes.new_from_object(obj.evaluated_get(graph),preserve_all_data_layers=True,depsgraph=graph)
  return obj.data
-def deform(ob):
- if not delta_active or ob.type!='MESH':return
- ob.data=ob.data.copy();inv=ob.matrix_world.inverted()
+def deform(ob,height_offset):
+ if ob.type!='MESH':return
+ inv=ob.matrix_world.inverted()
  for v in ob.data.vertices:
-  p=ob.matrix_world@v.co;p.z+=delta(p.x,p.y);v.co=inv@p
+  p=ob.matrix_world@v.co;p.z+=height_offset(p.x,p.y);v.co=inv@p
+def stream_uv(ob):
+ mesh=ob.data
+ # Each stream ribbon is authored as two vertices per cross-section, upstream first.
+ # U measures metres downstream and V spans the two banks.
+ count=len(mesh.vertices)
+ if count<4 or count%2 or len(mesh.polygons)!=count//2-1 or mesh.uv_layers.active:return
+ if any(tuple(face.vertices)!=(2*i,2*i+1,2*i+3,2*i+2) for i,face in enumerate(mesh.polygons)):return
+ distances=[0.]
+ previous=None
+ for i in range(0,count,2):
+  centre=ob.matrix_world@((mesh.vertices[i].co+mesh.vertices[i+1].co)*.5)
+  if previous is not None:distances.append(distances[-1]+(centre-previous).length)
+  previous=centre
+ layer=mesh.uv_layers.new(name='Stream flow')
+ for loop in mesh.loops:
+  layer.data[loop.index].uv=(distances[loop.vertex_index//2],float(loop.vertex_index%2))
 def append_scene(path,asset_key=None):
  with bpy.data.libraries.load(path,link=False) as (src,dst):
   assert src.scenes,'No scene found in '+path
@@ -92,37 +119,30 @@ def append_scene(path,asset_key=None):
  return next((s for s in dst.scenes if any(o.get('editor_source_name') for o in s.objects)),dst.scenes[0])
 report_progress(8, 'Loading the detailed environment')
 environment=append_scene(os.path.join(base,catalog['environment_file']))
-for source in environment.objects:
- name=source.get('editor_source_name',source.name);support=source.get('editor_support_owner');original_matrix=source.matrix_world.copy()
- if name==TERRAIN_NAME:
-  ob=source.copy();ob.data=source.data.copy();ob.parent=None;ob.matrix_world=original_matrix;ob.name=TERRAIN_NAME;link(ob,collection('Terrain'));deform(ob);fine_terrain=ob;continue
- if support:
-  if support not in by_id:continue
-  ob=source.copy();ob.parent=None;ob.matrix_world=by_id[support]['matrix']@Matrix(json.loads(source['editor_support_baseline'])).inverted()@original_matrix
- else:
-  preview=ground.get(source.get('editor_environment_id'))
-  if not preview:continue
-  ob=preview.copy();ob.data=preview.data.copy();ob.parent=None;ob.matrix_world=preview.matrix_world.copy()
-  setprops(ob,props(source))
-  if hasattr(ob.data,'materials'):
-   ob.data.materials.clear()
-   for m in source.data.materials:ob.data.materials.append(m)
- ob.name=name;cols=json.loads(source.get('editor_source_collections','["Environment"]'));link(ob,collection(cols[0] if cols else 'Environment'))
- # Foundations already inherit the placement's height adjustment.
- if not support and not any(s in name.lower() for s in ['water |','ebb water']):deform(ob)
+terrain_source=next(o for o in environment.objects if o.get('editor_source_name',o.name)==TERRAIN_NAME)
+fine_terrain=terrain_source.copy();fine_terrain.data=terrain_source.data.copy()
+fine_terrain.parent=None;fine_terrain.matrix_world=terrain_source.matrix_world.copy();fine_terrain.name=TERRAIN_NAME
+fine_terrain['export_terrain']=True
+link(fine_terrain,collection('Terrain'))
+if delta_active:deform(fine_terrain,delta)
 templates={};template_report={}
 template_keys = sorted({record['template'] for record in records})
+fire_keys = {key for key in template_keys if catalog['assets'][key]['kind'] in ('house', 'church', 'trade')}
+if args.fire_only:
+ template_keys = sorted(fire_keys)
 for template_number, key in enumerate(template_keys, 1):
  report_progress(12 + 24 * (template_number - 1) / len(template_keys),
                  f'Loading template {template_number}/{len(template_keys)}')
  entry=catalog['assets'][key];path=os.path.join(base,entry['file']);asset_scene=append_scene(path,key);bpy.context.window.scene=asset_scene;asset_scene.view_layers[0].update();graph=bpy.context.evaluated_depsgraph_get()
  col=next((c for c in asset_scene.collection.children_recursive if c.name==entry['collection'] or c.name.startswith(entry['collection']+'.')),None)
  assert col,'Keep the ASSET collection in '+path
- parts=[];bounds_points=[];root=next((o for o in col.all_objects if o.get('editor_asset_key')==key),None)
+ parts=[];bounds_points=[];parts_bounds=[];root=next((o for o in col.all_objects if o.get('editor_asset_key')==key),None)
  assert root,'ASSET_ROOT is missing in '+path
  for source in template_objects(col):
   if source.hide_render or source.get('editor_exclude'):continue
-  evaluated=source.evaluated_get(graph);m=evaluated.matrix_world.copy();bounds_points.extend(m@Vector(p) for p in evaluated.bound_box)
+  evaluated=source.evaluated_get(graph);m=evaluated.matrix_world.copy()
+  box=[m@Vector(p) for p in evaluated.bound_box];bounds_points.extend(box)
+  if entry['kind'] in ('house','church','trade'):parts_bounds.append(box)
   # Keep editable shrub placements and their bounds. Woodland_Cover.glb supplies their leaves.
   if entry.get('woodland_cover_only'):continue
   mesh=mesh_from(source,graph);values=props(source)
@@ -136,25 +156,75 @@ for template_number, key in enumerate(template_keys, 1):
  assert bounds_points,'No visible geometry in '+path
  # Use exact edited geometry for shared static interior collision, including modifiers.
  collision=None
- if entry['kind'] in ['house','church']:
+ if not args.fire_only and entry['kind'] in ['house','church']:
   verts=[];faces=[]
   for part in parts:
    if part['door'] or part['props'].get('editor_collision')=='none':continue
    me=part['mesh'];offset=len(verts);verts.extend([part['matrix']@v.co for v in me.vertices]);faces.extend([tuple(offset+i for i in p.vertices) for p in me.polygons])
   collision=bpy.data.meshes.new('Shared interior | '+key);collision.from_pydata(verts,[],faces)
  bounds=[[min(p[i] for p in bounds_points) for i in range(3)],[max(p[i] for p in bounds_points) for i in range(3)]]
- templates[key]={'entry':entry,'parts':parts,'collision':collision,'root_props':props(root),'path':path,'bounds':bounds}
- template_report[key]={'instances':sum(r['template']==key for r in records),'parts':len(parts),'vertices':sum(len(p['mesh'].vertices) for p in parts),'sha256':hashlib.sha256(open(path,'rb').read()).hexdigest(),'collision_vertices':len(collision.vertices) if collision else 0}
+ ground_parts=[p for box in parts_bounds if min(p.z for p in box)<=bounds[0][2]+.40 for p in box]
+ footprint=[bounds[0].copy(),bounds[1].copy()]
+ if ground_parts:
+  for axis in (0,1):
+   low,high=min(p[axis] for p in ground_parts),max(p[axis] for p in ground_parts)
+   if high-low >= .55*(bounds[1][axis]-bounds[0][axis]):
+    footprint[0][axis],footprint[1][axis]=low,high
+ source_hash=hashlib.sha256(Path(path).read_bytes()).hexdigest()
+ stones=palette({'parts':parts}) if entry['kind'] in ('house','church','trade') and not args.fire_only else []
+ has_atlas=False
+ if not (args.fire_only or args.physics_only):
+  if args.building_atlases:
+   has_atlas=apply_building_atlas(key,source_hash,parts,Path(base)/'Templates/Building_Textures')
+  else:
+   apply_building_palette(parts,entry.get('material_palette'))
+ templates[key]={'entry':entry,'parts':parts,'collision':collision,'root_props':props(root),'path':path,
+                 'bounds':bounds,'footprint':footprint,'stones':stones}
+ template_report[key]={'instances':sum(r['template']==key for r in records),'parts':len(parts),'vertices':sum(len(p['mesh'].vertices) for p in parts),'sha256':source_hash,'collision_vertices':len(collision.vertices) if collision else 0,'building_atlas':has_atlas,'material_palette':None if args.building_atlases else entry.get('material_palette')}
  print('ASSEMBLE_TEMPLATE',key,template_report[key]['instances'],flush=True)
+report_progress(35, 'Grading building plots and approaches')
+bpy.context.window.scene=world
+terrain_grade=TerrainGrade(fine_terrain)
+graded,grading_report=terrain_grade.apply(records,templates)
+print('TERRAIN_GRADING', grading_report['buildings'], 'graded buildings,',
+      len(grading_report['retained_sites']), 'retained sites', flush=True)
+for r in records:
+ if r['id'] in graded or catalog['assets'][r['template']]['kind'] not in ('tree','detail','prop'):continue
+ p=r['matrix'].translation
+ if abs(p.z-terrain_grade.original_height(p.x,p.y))<=1.0:
+  p.z+=terrain_grade.offset(p.x,p.y);r['matrix'].translation=p
+for _,m,_ in markers:
+ p=m.translation;p.z+=terrain_grade.offset(p.x,p.y);m.translation=p
+if args.fire_only:
+ export_fire(args.fire_only.resolve(), templates, records)
+ sys.exit(0)
 report_progress(36, 'Placing meshes in the map')
 bpy.context.window.scene=world;placed=collection('Template placements');owners=[];report_placements=[]
-for ob in world.objects:
- if not ob.get('editor_support_owner'):continue
- r=by_id[ob['editor_support_owner']];template=templates[r['template']];old=template['entry']['bounds'];new=template['bounds'];fit=Matrix.Identity(4)
- for axis in [0,1]:
-  ratio=(new[1][axis]-new[0][axis])/max(.01,old[1][axis]-old[0][axis]);offset=(new[1][axis]+new[0][axis])/2-ratio*(old[1][axis]+old[0][axis])/2
-  if abs(ratio-1)>1e-5 or abs(offset)>1e-5:fit[axis][axis]=ratio;fit[axis][3]=offset
- ob.matrix_world=r['matrix']@fit@r['matrix'].inverted()@ob.matrix_world
+for source in environment.objects:
+ if source==terrain_source:continue
+ name=source.get('editor_source_name',source.name);support=source.get('editor_support_owner')
+ cols=json.loads(source.get('editor_source_collections','["Environment"]'))
+ if support:
+  if support not in by_id or support in graded:continue
+  r=by_id[support];template=templates[r['template']];old=template['entry']['bounds'];new=template['bounds'];fit=Matrix.Identity(4)
+  for axis in (0,1):
+   ratio=(new[1][axis]-new[0][axis])/max(.01,old[1][axis]-old[0][axis]);offset=(new[1][axis]+new[0][axis])/2-ratio*(old[1][axis]+old[0][axis])/2
+   if abs(ratio-1)>1e-5 or abs(offset)>1e-5:fit[axis][axis]=ratio;fit[axis][3]=offset
+  baseline=Matrix(json.loads(source['editor_support_baseline']))
+  ob=source.copy();ob.parent=None;ob.matrix_world=r['matrix']@fit@baseline.inverted()@source.matrix_world
+ else:
+  preview=ground.get(source.get('editor_environment_id'))
+  if not preview:continue
+  ob=preview.copy();ob.data=preview.data.copy();ob.parent=None;ob.matrix_world=preview.matrix_world.copy()
+  setprops(ob,props(source))
+  if hasattr(ob.data,'materials'):
+   ob.data.materials.clear()
+   for material in source.data.materials:ob.data.materials.append(material)
+  if delta_active and not any(word in name.lower() for word in ('water |','ebb water')):deform(ob,delta)
+  if any(word in name.lower() for word in ('dry stone field wall','fence','enclosure')):
+   deform(ob,terrain_grade.offset)
+ ob.name=name;link(ob,collection(cols[0] if cols else 'Environment'))
+ if name.endswith(' | artistic stream') and ob.type=='MESH':stream_uv(ob)
 for r in records:
  template=templates[r['template']];entry=template['entry'];kind=entry['kind'];m=r['matrix'];name=r['name']
  root=link(bpy.data.objects.new(name+' | placement',None),placed);root.matrix_world=m;setprops(root,r['props']);root['editor_placement_id']=r['id']
@@ -183,19 +253,28 @@ for r in records:
 for name,m,values in markers:
  ob=link(bpy.data.objects.new(name,None),collection('Gameplay markers'));ob.matrix_world=m;setprops(ob,values)
 world.view_layers[0].update()
-def fine_height(x,y):
- u=max(0,min(598.999,(x+1499.5)/5));v=max(0,min(598.999,(1499.5-y)/5));i=int(u);j=int(v);a=u-i;b=v-j;vs=fine_terrain.data.vertices
- return vs[j*600+i].co.z*(1-a)*(1-b)+vs[j*600+i+1].co.z*a*(1-b)+vs[(j+1)*600+i].co.z*(1-a)*b+vs[(j+1)*600+i+1].co.z*a*b
+fine_height=terrain_grade.height
 report_progress(46, 'Preparing doors and stonework')
 verts,faces,groups=annotate_doors(world,owners,fine_height)
-from masonry import palette,clad_foundations,entry_steps
-palettes={None:palette(templates['House_Gabled_Artisan_House'])}
+palettes={None:templates['House_Gabled_Artisan_House']['stones']}
 for r in records:
- if templates[r['template']]['entry']['kind'] in ['house','church','trade']:
-  stones=palette(templates[r['template']]);palettes[r['id']]=stones;palettes[r['name']]=stones
-masonry_report={'foundations':clad_foundations(world,palettes,fine_height),'entrances':entry_steps(world,owners,palettes,fine_height)}
+ template=templates[r['template']]
+ if template['stones']:
+  palettes[r['id']]=template['stones'];palettes[r['name']]=template['stones']
+ if template['entry'].get('fit_terrain_footing') and r['id'] not in graded:
+  lo,hi=template['bounds'];m=r['matrix']
+  rim=[m@Vector((x,y,lo[2])) for x,y in ((lo[0],lo[1]),(hi[0],lo[1]),(hi[0],hi[1]),(lo[0],hi[1]))]
+  bottom=min(min(p.z for p in rim)-.12,min(fine_height(p.x,p.y) for p in rim)-.12)
+  footing=bpy.data.meshes.new('Construction footing')
+  footing.from_pydata([(p.x,p.y,bottom) for p in rim]+rim,[],
+    [(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)])
+  ob=link(bpy.data.objects.new('Fitted foundation | '+r['name'],footing),collection('Site footings'))
+  ob['editor_support_owner']=r['id']
+masonry_report={'foundations':clad_foundations(world,palettes,fine_height),
+                'entrances':entry_steps(world,owners,palettes,fine_height,{r['name'] for r in records if r['id'] in graded})}
 report={'schema':1,'layout':bpy.data.filepath,'templates':template_report,'placements':report_placements,'doors':len(owners),'entry_groups':groups,'terrain_deformed':delta_active,'markers':[{'name':name,'position':list(m.translation)} for name,m,v in markers], 'door_positions':[{'id':ob['door_id'],'owner':name,'position':list(ob.matrix_world.translation)} for ob,name,center,asset in owners], 'supports':[{'owner':o['editor_support_owner'],'matrix':matrows(o.matrix_world)} for o in world.objects if o.get('editor_support_owner')]}
 report['masonry']=masonry_report
+report['terrain_grading']=grading_report
 json.dump(report,open(os.path.join(output,'editor_build.json'),'w'),indent=2)
 print('ASSEMBLY_COMPLETE',len(records),'placements',len(owners),'doors',groups,'entries',flush=True)
 if args.inspect_only:
@@ -211,8 +290,9 @@ elif args.publish_world:
   os.environ['PLYMOUTH_EXPORT_REPORTS']=output
   os.environ['PLYMOUTH_EXPORT_AUDIO']=str(staged/'audio')
   runpy.run_path(os.path.join(HERE,'export_world.py'),run_name='__main__')
+  export_fire(staged/'Interior_Fire.glb', {key:templates[key] for key in sorted(fire_keys)}, records)
 
-  required=('world.glb','world.json','terrain.bin','colliders.bin','interiors.bin')
+  required=('world.glb','world.json','terrain.bin','colliders.bin','interiors.bin','Interior_Fire.glb')
   if not all((staged/name).is_file() and (staged/name).stat().st_size for name in required):
    raise RuntimeError('The runtime world export is incomplete')
   report_progress(99, 'Publishing game assets')
@@ -237,3 +317,5 @@ else:
  os.environ['PLYMOUTH_EXPORT_DIR']=output
  if args.physics_only:os.environ['PLYMOUTH_PHYSICS_ONLY']='1'
  runpy.run_path(os.path.join(HERE,'export_world.py'),run_name='__main__')
+ if not args.physics_only:
+  export_fire(Path(output)/'Interior_Fire.glb', {key:templates[key] for key in sorted(fire_keys)}, records)

@@ -8,6 +8,24 @@ Build **Debug x64** in Visual Studio. The game and its DLLs are written to `buil
 
 For a game-and-source submission, use the `assets` folder from the build output. Put it, the executable and its DLLs at the root of the submitted project so the executable and Visual Studio project share the same copy.
 
+## Menus and HUD
+
+The startup screen credits OpenGL, PhysX, SDL and C++. Press a key or click to skip it. Choose **Play** on the title screen to load the map. PNGs in `assets/loading` fill the screen and crossfade in numbered order when their filenames end in `-1.png`, `-2.png` and so on. The lower-right ring and rotating tips stay visible over the pictures. Use the mouse or the arrow keys and Enter in menus. Press **Escape** to pause or resume. **Quit to menu** returns to the title screen and keeps the current world available through **Resume**.
+
+**Options** is available from the title screen and the pause menu. Mouse sensitivity, VSync and the optional FPS counter are saved per Windows user. The compass tracks your heading in both walk and fly mode.
+
+Press **M** in the world or choose **Map** in the pause menu. Scroll over the map to zoom and right-drag to pan. Select a numbered pin or a destination in the list, then click **Fast travel** or press **Enter** to confirm. All six destinations are available from the start of exploration. Arrivals use walk mode and are checked against the live collision scene. The blue square shows your approximate location on the illustrated map. The destination positions and their artwork pins are set in `GameUi.cpp`.
+
+OpenGL and its oval logo are trademarks or registered trademarks of Hewlett Packard Enterprise. [Khronos OpenGL logo pack](https://www.khronos.org/legal/trademarks/)
+
+The NVIDIA PhysX logo identifies the physics SDK. [NVIDIA PhysX](https://developer.nvidia.com/physx-sdk) · [Logo file](https://commons.wikimedia.org/wiki/File:NVIDIA_PhysX_Logo.png)
+
+Arne Claus designed the SDL logo. Jeremy Kratz designed the C++ logo for the Standard C++ Foundation. [SDL logo credit](https://wiki.libsdl.org/SDL2/FAQGeneral) · [C++ logo source](https://github.com/isocpp/logos)
+
+## Music
+
+`assets/audio/music` contains the original MP3 tracks. Windows Media Foundation decodes the files and SDL streams them in the background. **Stone-Hall Resonance 1** loops on the title screen and during initial loading. **Stone-Hall Resonance 2** loops in the world. **Aah** plays once when the player walks into St Andrews Minster and fades back to the exploration track at the end of the cue or on exit. **The Charge at Dawn** is assigned to the battle state on `GameAudio::update` for future combat integration. Track changes crossfade over 1.1 seconds. Transitions away from the church cue use a 0.4-second fade. [Media Foundation Source Reader](https://learn.microsoft.com/en-us/windows/win32/medfound/processing-media-data-with-the-source-reader)
+
 ## Townsfolk
 
 The townsfolk use rigs from the [CraftPix medieval people pack](https://craftpix.net/freebies/free-medieval-3d-people-low-poly-models/). The game loads the textured GLBs in `assets/people/runtime`. `Peasants.h` sets each character's model, X, Z and facing in degrees. PhysX finds the floor height and skips obstructed spots.
@@ -46,6 +64,32 @@ To regenerate the mask after changing the layout or ground paint, export the map
 & "C:\Program Files\Blender Foundation\Blender 5.1\blender.exe" --background "Plymouth_Editor/Map_Layout.blend" --python-exit-code 1 --python "Plymouth_Editor/scripts/build_grass_mask.py"
 ```
 
+## Building materials
+
+Map export uses each template's authored materials by default. The weaver's cottage and unfinished merchant house trial a small shared palette of repeating UV textures. [building_palette.py](Plymouth_Editor/scripts/building_palette.py) controls the colour swatches and tile patterns. Edit the `material_palette` entries in `catalog.json` to select which templates use them.
+
+The earlier 4K UV trial is kept in `Plymouth_Editor/Templates/Building_Textures`. To compare it with the current palette, pass `--building-atlases` to the map assembly script. The atlas must match the version of the building template. Rebuild an atlas for that comparison with this command.
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.1\blender.exe" --background "Plymouth_Editor/Templates/Buildings/House_Weavers_Cottage.blend" --python-exit-code 1 --python "Plymouth_Editor/scripts/bake_building_atlas.py" -- --key House_Weavers_Cottage
+```
+
+The four construction plots use `House_Merchant_House_Under_Construction.blend`. Two are on the west approach and two are on the north road. Their placement markers are in `Map_Layout.blend`.
+
+## Building plots
+
+**Export Map** grades dry building plots from the current template footprints. The exporter cuts or fills a level pad, blends the edges into the surrounding terrain and seats each building on the pad. The same heights feed the visible terrain and PhysX. Generated foundations and stairs are omitted where the ground and doorway can meet directly. The existing supports remain at waterfront structures, steep slopes and neighbouring sites that need different levels within the same terrain cells.
+
+The graded pads are generated on export. Edit the original terrain and placement markers in `Map_Layout.blend` as usual. To preserve the support at a particular building, set the Boolean custom property `editor_keep_foundation` on its placement marker, then export again. Regenerate the woodland cover with the new terrain heights after making changes that affect the ground.
+
+## Water
+
+The ocean and streams use separate material modes in `basic.frag`. The ocean combines moving waves, sky reflections and foam in the shallows. The stream shader moves ripples and flecks down the distance measured along each ribbon. **Export Map** writes those flow coordinates for Westbrook and Eastburn. Both shaders sample the exported terrain heights for shallow-water colour, and `uSkyTime` drives their animation.
+
+## Interior fire
+
+Export Map builds `assets/world/Interior_Fire.glb` alongside the main map. The [interior fire script](Plymouth_Editor/scripts/interior_fire.py) builds the shared iron sconce and torch mesh, finds mounting positions against the building templates, and locates the church flames using their candle materials. Its light anchors drive the nearby orange point lights in game.
+
 ## Woodland cover
 
 The 22 editable [tree templates](Plymouth_Editor/Templates/Trees) have separate UV-mapped bark and leaf materials. Oaks have lobed leaves, willows have narrow hanging sprays, yews have needles, and other broadleaves share the hazel spray. Birches and aspens use pale bark. The map exporter varies height and width by placement and scales trunk collision with the tree. To change the proportions of the whole population, edit `tree_growth` in [editor_common.py](Plymouth_Editor/scripts/editor_common.py), export the world, and regenerate the woodland cover below.
@@ -74,7 +118,9 @@ The game builds a directional shadow map around the camera wherever you are on t
 
 Roofs and walls block the direct sun. Ambient light keeps rooms readable, and sunlight can reach the floor through open doorways when the opening faces the sun. For a lighting check, enter the Brookfield farmhouse and open and close the front door with **E**. `ShadowMap.h` sets the sun direction and coverage. `basic.frag` controls the colours of the sky fill and direct sun.
 
-Look southwest and up to see the sun. The procedural sky uses the same direction as the shadow map. Visible clouds and their shadows sample the same layer 1,500 m above the map. Cloud cover dims direct sunlight on terrain, buildings and grass. In `basic.frag`, `skyColor` controls the sky gradient, `bakeCloudField` sets cloud coverage, and `cloudUV` sets the wind.
+The low southwest sun gives Plymouth a late-afternoon look. The procedural sky uses the same direction as the shadow map. Visible clouds and their shadows sample the same layer 1,500 m above the map. Cloud cover dims direct sunlight on terrain, buildings and grass. In `basic.frag`, `skyColor` controls the sky gradient, `bakeCloudField` sets cloud coverage, and `cloudUV` sets the wind.
+
+`outdoorColor` starts blending world surfaces into the horizon colour beyond 36 m. The haze is strongest along low sightlines, and the horizon warms towards the sun. The sky and haze share the same horizon colours.
 
 ## Hoe coastal stretch
 

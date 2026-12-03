@@ -24,6 +24,7 @@
       ]
     },
     "House_Weavers_Cottage": {
+      "material_palette": "cottage",
       "file": "Templates/Buildings/House_Weavers_Cottage.blend",
       "collection": "ASSET | House_Weavers_Cottage",
       "kind": "house",
@@ -1965,10 +1966,42 @@
         "01 | clinker hull and thwarts",
         "02 | rails mast and furled sail"
       ]
+    },
+    "House_Merchant_House_Under_Construction": {
+      "file": "Templates/Buildings/House_Merchant_House_Under_Construction.blend",
+      "collection": "ASSET | House_Merchant_House_Under_Construction",
+      "kind": "house",
+      "entry_asset": "Merchant house under construction",
+      "material_palette": "construction",
+      "fit_terrain_footing": true,
+      "bounds": [
+        [
+          -4.266146659851074,
+          -3.2255141735076904,
+          0.0
+        ],
+        [
+          4.266146659851074,
+          3.9232301712036133,
+          9.127772331237793
+        ]
+      ],
+      "part_ids": [
+        "01 | Foundation",
+        "02 | Stone plinth",
+        "03 | Ground floor and upper landing",
+        "05 | Oak frame",
+        "08 | Rafters and roof lining",
+        "Frame | fitted diagonal and jetty braces",
+        "Floor | upper boards and trimmed stairwell joists",
+        "Stairs | full-depth oak treads risers and stringers",
+        "Hearth | stone jambs lintel hearthstone and smoke hood",
+        "Chimney | continuous masonry shaft and open flue"
+      ]
     }
   },
   "environment_file": "World_Environment.blend",
   "layout_file": "Map_Layout.blend",
   "environment_objects": 3569,
-  "initial_placements": 16612
+  "initial_placements": 16616
 }

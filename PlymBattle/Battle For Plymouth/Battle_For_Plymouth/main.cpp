@@ -11,7 +11,6 @@
 #include <memory>
 #include <sstream>
 #include <string>
-#include <exception>
 
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
@@ -27,13 +26,17 @@
 
 #include "MapPreview.h"
 #include "PlayerPhysics.h"
+#include "PlayerLocomotion.h"
 #include "MapDoors.h"
 #include "Peasants.h"
 #include "GrassRenderer.h"
 #include "ShadowMap.h"
 #include "CloudField.h"
 #include "GroundDetail.h"
+#include "FireLighting.h"
 #include "LoadingScreen.h"
+#include "GameUi.h"
+#include "GameAudio.h"
 
 #pragma comment(lib, "opengl32.lib")
 
@@ -116,30 +119,6 @@ GLuint loadTexture(const char* path)
     return texture;
 }
 
-const aiScene* readModel(Assimp::Importer& importer, const char* path, const char* stage)
-{
-    std::fprintf(stderr, "Assimp: loading %s (%s)\n", path, stage);
-    try {
-        const aiScene* scene = importer.ReadFile(path, aiProcess_Triangulate);
-        if (!scene) {
-            std::fprintf(stderr, "Assimp: failed %s (%s): %s\n",
-                path, stage, importer.GetErrorString());
-        }
-        else {
-            std::fprintf(stderr, "Assimp: loaded %s (%s), %u meshes\n",
-                path, stage, scene->mNumMeshes);
-        }
-        std::fflush(stderr);
-        return scene;
-    }
-    catch (const std::exception& error) {
-        std::fprintf(stderr, "Assimp: exception while loading %s (%s): %s\n",
-            path, stage, error.what());
-        std::fflush(stderr);
-        return nullptr;
-    }
-}
-
 int main(int argc, char* argv[])
 {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -186,11 +165,38 @@ int main(int argc, char* argv[])
 
     std::puts("GLEW ready");
 
+    UiCanvas uiCanvas;
+    if (!uiCanvas.create()) {
+        SDL_GL_DestroyContext(context);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+    GameUi ui(window, uiCanvas);
+    GameAudio audio;
+    ChurchAudioZone church;
+    ui.startupSplash();
+    if (!ui.wantsQuit()) {
+        audio.start();
+        audio.update(true);
+        ui.create();
+    }
+    while (!ui.playing() && !ui.wantsQuit()) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) ui.handle(event);
+        if (!ui.playing() && !ui.wantsQuit()) {
+            ui.draw(0, false);
+            SDL_GL_SwapWindow(window);
+            SDL_Delay(15);
+        }
+    }
     SDL_GL_SetSwapInterval(0);
-    LoadingScreen loading;
-    loading.create(window);
-    if (!loading.update(0.025f, "Starting renderer", true)) {
+    LoadingScreen loading(uiCanvas, window);
+    if (ui.wantsQuit() || !loading.update(0.025f, true)) {
+        audio.stop();
         loading.release();
+        ui.release();
+        uiCanvas.release();
         SDL_GL_DestroyContext(context);
         SDL_DestroyWindow(window);
         SDL_Quit();
@@ -226,7 +232,6 @@ int main(int argc, char* argv[])
 
     GLint cameraZLocation = glGetUniformLocation(shaderProgram, "uCameraZ");
     float cameraZ = 3.0f;
-    Uint64 previousTicks = SDL_GetTicks();
 
     //upload the original box geometry before attempting to load the sword.
     const float vertices[] = {
@@ -279,8 +284,10 @@ int main(int argc, char* argv[])
 
     //load the sword once. Assimp owns the scene data during this import.
     Assimp::Importer importer;
-    const aiScene* scene = readModel(importer,
-        "assets/weapons/sword_test_model.glb", "sword");
+    const aiScene* scene = importer.ReadFile(
+        "assets/weapons/sword_test_model.glb",
+        aiProcess_Triangulate
+    );
 
     //describe the sword vertex layout: three position floats followed by two UV floats.
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), nullptr);
@@ -374,25 +381,28 @@ int main(int argc, char* argv[])
 
     // Assimp and PhysX prepare data on workers. OpenGL uploads and SDL events stay here.
     MapPreview map;
+    FireLighting fire;
     map.configureShader(shaderProgram);
     PlayerPhysics player;
     std::future<bool> collisionJob;
     bool showMap = false;
-    if (loading.update(0.08f, "Reading map", true)) {
+    if (loading.update(0.08f, true)) {
         auto mapJob = std::async(std::launch::async, [] {
             auto importer = std::make_unique<Assimp::Importer>();
-            if (!readModel(*importer, "assets/world/world.glb", "world map")) {
+            if (!importer->ReadFile("assets/world/world.glb", aiProcess_Triangulate)) {
+                std::fprintf(stderr, "Map import failed: %s\n", importer->GetErrorString());
                 importer.reset();
             }
             return importer;
         });
         while (!loading.closed() &&
             mapJob.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
-            loading.update(0.08f, "Reading map");
+            loading.update(0.08f);
             SDL_Delay(8);
         }
         auto imported = mapJob.get();
-        if (imported && loading.update(0.37f, "Uploading meshes and textures", true)) {
+        if (imported && loading.update(0.37f, true)) {
+            church.locate(*imported->GetScene());
             collisionJob = std::async(std::launch::async, [&player] {
                 return player.start("assets/world/terrain.bin",
                     "assets/world/colliders.bin",
@@ -400,17 +410,21 @@ int main(int argc, char* argv[])
             });
             showMap = map.upload(imported->GetScene(), [&](unsigned done, unsigned total) {
                 const float fraction = total ? static_cast<float>(done) / total : 1.0f;
-                return loading.update(0.37f + 0.39f * fraction, "Uploading meshes and textures");
+                return loading.update(0.37f + 0.39f * fraction);
             });
         }
     }
 
-    loading.update(0.78f, "Preparing lighting", true);
+    loading.update(0.78f, true);
     ShadowMap sunShadows;
     GroundDetail groundDetail;
     CloudField cloudField;
     if (!loading.closed()) {
-        if (showMap) map.loadWoodland("assets/terrain/Woodland_Cover.glb");
+        if (showMap) {
+            fire.load(shaderProgram, map, "assets/world/Interior_Fire.glb");
+            map.loadWoodland("assets/terrain/Woodland_Cover.glb");
+            map.loadWaterDepth("assets/world/terrain.bin");
+        }
         sunShadows.create(shaderProgram);
         float groundRegion[4]{};
         const GLuint groundPaint = map.groundPaint(groundRegion);
@@ -452,10 +466,10 @@ int main(int argc, char* argv[])
 
     bool canWalk = false;
     if (collisionJob.valid()) {
-        loading.update(0.84f, "Preparing collision", true);
+        loading.update(0.84f, true);
         while (!loading.closed() &&
             collisionJob.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
-            loading.update(0.84f, "Preparing collision");
+            loading.update(0.84f);
             SDL_Delay(8);
         }
         canWalk = collisionJob.get() && showMap && !loading.closed();
@@ -464,12 +478,12 @@ int main(int argc, char* argv[])
     // Declare doors after player so their colliders are released before the PhysX scene.
     MapDoors doors;
     GrassRenderer grass;
-    if (canWalk && loading.update(0.92f, "Loading doors", true)) {
+    if (canWalk && loading.update(0.92f, true)) {
         doors.load("assets/world/world.json", map, player);
-        if (loading.update(0.96f, "Preparing grass", true)) {
+        if (loading.update(0.96f, true)) {
             grass.load(L"assets/terrain/Grass_Density.png", player, L"assets/terrain/Woodland_Cover.png");
         }
-        if (loading.update(0.98f, "Placing townsfolk", true)) {
+        if (loading.update(0.98f, true)) {
             loadPeasants(map, player);
             std::printf("Animated townsfolk: %zu\n", map.animatedCount());
         }
@@ -479,58 +493,32 @@ int main(int argc, char* argv[])
         std::fprintf(stderr, "Player physics failed to start. Fly mode is available.\n");
     }
 
-    if (loading.update(1.0f, "Ready", true)) {
-        SDL_GL_SetSwapInterval(1);
-        if (showMap && !SDL_SetWindowRelativeMouseMode(window, true)) {
-            std::fprintf(stderr, "Could not capture mouse: %s\n", SDL_GetError());
-        }
-    }
+    if (loading.update(1.0f, true)) ui.worldReady(showMap, canWalk);
     loading.release();
 
     bool flying = true;
 
     constexpr float eyeHeight = 1.65f;
     constexpr float flySpeed = 60.0f;
-    constexpr float walkSpeed = 4.0f;
-    constexpr float sprintSpeed = 10.0f;
-    constexpr float maxStamina = 100.0f;
-    constexpr float sprintDrainPerSecond = 20.0f;
-    constexpr float staminaRecoveryPerSecond = 15.0f;
-    constexpr float recoveryDelay = 0.75f;
-    constexpr float staminaToResume = 25.0f;
-    constexpr float jumpStaminaCost = 5.0f;
-
-    float bobTime = 0.0f;
-    float bobStrength = 0.0f;
+    PlayerLocomotion locomotion;
 
     constexpr Uint64 jumpBufferMs = 150;
     Uint64 jumpQueuedUntil = 0;
 
-    float stamina = maxStamina;
-    float recoveryDelayRemaining = 0.0f;
-    bool exhausted = false;
+    Uint64 previousCounter = SDL_GetPerformanceCounter();
+    const double counterToSeconds = 1.0 / SDL_GetPerformanceFrequency();
+    double worldSeconds = 0;
 
-    previousTicks = SDL_GetTicks();
-
-    bool running = !loading.closed();
     //each frame processes input, updates the camera, draws and presents the result.
-    while (running) {
+    while (!loading.closed() && !ui.wantsQuit()) {
         SDL_Event event;
 
         bool jumpPressed = false;
 
         while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_EVENT_QUIT) {
-                running = false;
-            }
+            if (ui.handle(event)) continue;
 
-            //escape releases the pointer. Click the map window to capture it again.
             if (showMap) {
-                if (event.type == SDL_EVENT_KEY_DOWN &&
-                    event.key.scancode == SDL_SCANCODE_ESCAPE) {
-                    SDL_SetWindowRelativeMouseMode(window, false);
-                }
-
                 if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                     event.button.button == SDL_BUTTON_LEFT) {
                     SDL_SetWindowRelativeMouseMode(window, true);
@@ -539,8 +527,9 @@ int main(int argc, char* argv[])
                 if (event.type == SDL_EVENT_MOUSE_MOTION &&
                     SDL_GetWindowRelativeMouseMode(window)) {
                     //relative motion is already a delta. Only held-key movement uses frame time.
-                    mapYaw += event.motion.xrel * mouseSensitivity;
-                    mapPitch += event.motion.yrel * mouseSensitivity;
+                    const float sensitivity = mouseSensitivity * ui.lookMultiplier();
+                    mapYaw += event.motion.xrel * sensitivity;
+                    mapPitch += event.motion.yrel * sensitivity;
 
                     //keep the camera from pitching through vertical and flipping over.
                     if (mapPitch < -1.55f) mapPitch = -1.55f;
@@ -573,14 +562,45 @@ int main(int argc, char* argv[])
               
             }
         }
+        if (ui.wantsQuit()) break;
 
-        Uint64 now = SDL_GetTicks();
-        float deltaTime = static_cast<float>(now - previousTicks) / 1000.0f;
-        previousTicks = now;
+        bool arrived = false;
+        if (const auto* destination = ui.takeTravelRequest()) {
+            constexpr float arrivalDropLimit = 0.65f;
+            float feetY = destination->feetY;
+            bool validLanding = canWalk;
+            if (validLanding && destination->terrainArrival) {
+                validLanding = player.sampleTerrain(destination->x, destination->z, feetY) && feetY > 0.75f;
+                feetY += 0.15f;
+            }
+            arrived = validLanding && player.trySetFeet({destination->x, feetY, destination->z}, arrivalDropLimit);
+            if (arrived) {
+                const auto feet = player.feet();
+                mapX = static_cast<float>(feet.x);
+                mapY = static_cast<float>(feet.y) + eyeHeight;
+                mapZ = static_cast<float>(feet.z);
+                mapYaw = destination->yaw;
+                mapPitch = 0.0f;
+                flying = false;
+                jumpPressed = false;
+                jumpQueuedUntil = 0;
+                locomotion.resetBob();
+            }
+            ui.finishTravel(arrived);
+        }
 
-        doors.update(deltaTime, map, player);
+        const Uint64 now = SDL_GetTicks();
+        const Uint64 frameCounter = SDL_GetPerformanceCounter();
+        const float frameTime = static_cast<float>((frameCounter - previousCounter) * counterToSeconds);
+        previousCounter = frameCounter;
+        const bool active = ui.playing();
+        const float deltaTime = active && !arrived ? frameTime : 0.0f;
+        worldSeconds += deltaTime;
+        ui.updateFps(frameTime);
 
-        if (flying) {
+        if (active) doors.update(deltaTime, map, player);
+
+        if (!active || flying) {
             jumpQueuedUntil = 0;
         }
         else if (jumpPressed) {
@@ -588,8 +608,13 @@ int main(int argc, char* argv[])
         }
 
         const bool* keys = SDL_GetKeyboardState(nullptr);
+        const bool sprintHeld = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+        const float movementDt = std::min(deltaTime, 0.1f);
+        float groundSpeed = 0.0f;
+        float sprintSeconds = 0.0f;
+        bool jumped = false;
 
-        if (showMap) {
+        if (active && showMap) {
             float turn = 0.0f;
             if (keys[SDL_SCANCODE_LEFT])  turn -= 1.0f;
             if (keys[SDL_SCANCODE_RIGHT]) turn += 1.0f;
@@ -605,7 +630,6 @@ int main(int argc, char* argv[])
             // Turn forward and strafe input into movement on the horizontal XZ plane.
             float moveX = std::sin(mapYaw) * forward + std::cos(mapYaw) * strafe;
             float moveZ = -std::cos(mapYaw) * forward + std::sin(mapYaw) * strafe;
-            const float movementDt = std::min(deltaTime, 0.1f);
 
             if (flying) {
                 const float moveY = static_cast<float>(keys[SDL_SCANCODE_SPACE])
@@ -624,77 +648,47 @@ int main(int argc, char* argv[])
                 }
 
                 const bool grounded = player.isGrounded();
-                const bool jumpNow = grounded && movementDt > 0.0f
-                    && now < jumpQueuedUntil;
-                const bool sprinting = grounded && !jumpNow && !exhausted
-                    && forward > 0.0f && keys[SDL_SCANCODE_LSHIFT];
+                jumped = grounded && movementDt > 1e-6f && now < jumpQueuedUntil;
+                const bool sprinting = grounded && !jumped && forward > 0.0f
+                    && locomotion.wantsSprint(sprintHeld);
+                if (jumped) jumpQueuedUntil = 0;
 
-                if (jumpNow) {
-                    jumpQueuedUntil = 0;
-                    stamina = std::max(0.0f, stamina - jumpStaminaCost);
-                    recoveryDelayRemaining = recoveryDelay;
-                    if (stamina <= 0.0f) {
-                        exhausted = true;
-                    }
+                const float speed = sprinting ? PlayerLocomotion::sprintSpeed : PlayerLocomotion::walkSpeed;
+                const auto previousFeet = player.feet();
+                player.update(moveX * speed, moveZ * speed, jumped, movementDt);
+                const auto feet = player.feet();
+                if (movementDt > 0.0f && !jumped) {
+                    const float dx = static_cast<float>(feet.x - previousFeet.x);
+                    const float dz = static_cast<float>(feet.z - previousFeet.z);
+                    if (player.isGrounded() && inputLength > 0.0f)
+                        groundSpeed = std::min(speed, std::sqrt(dx * dx + dz * dz) / movementDt);
+                    // Only spend stamina if the capsule actually makes progress.
+                    if (sprinting && dx * moveX + dz * moveZ > 0.5f * movementDt)
+                        sprintSeconds = movementDt;
                 }
-                else if (sprinting) {
-                    stamina = std::max(0.0f, stamina - sprintDrainPerSecond * movementDt);
-                    recoveryDelayRemaining = recoveryDelay;
-                    exhausted = stamina <= 0.0f;
-                }
-                else if (grounded) {
-                    const float recoveryTime =
-                        std::max(0.0f, movementDt - recoveryDelayRemaining);
-                    recoveryDelayRemaining =
-                        std::max(0.0f, recoveryDelayRemaining - movementDt);
-                    stamina = std::min(maxStamina, stamina + staminaRecoveryPerSecond * recoveryTime);
-
-                    if (stamina >= staminaToResume) {
-                        exhausted = false;
-                    }
-                }
-
-                const float speed = sprinting ? sprintSpeed : walkSpeed;
-                player.update(moveX * speed, moveZ * speed, jumpNow, movementDt);
-
-                auto feet = player.feet();
                 mapX = static_cast<float>(feet.x);
                 mapY = static_cast<float>(feet.y) + eyeHeight;
                 mapZ = static_cast<float>(feet.z);
             }
         }
 
-        const bool hasMovementInput =
-            keys[SDL_SCANCODE_W] ||
-            keys[SDL_SCANCODE_S] ||
-            keys[SDL_SCANCODE_A] ||
-            keys[SDL_SCANCODE_D];
-
-        const bool walking = !flying &&
-            player.isGrounded() &&
-            hasMovementInput;
-
-        const bool sprintingForBob = walking &&
-            keys[SDL_SCANCODE_LSHIFT] &&
-            keys[SDL_SCANCODE_W] &&
-            !exhausted;
-
-        const float targetBobStrength = walking ? 1.0f : 0.0f;
-        const float bobBlendSpeed = 8.0f;
-
-        if (bobStrength < targetBobStrength) {
-            bobStrength = std::min(
-                targetBobStrength,
-                bobStrength + bobBlendSpeed * deltaTime);
-        }
-        else {
-            bobStrength = std::max(
-                targetBobStrength,
-                bobStrength - bobBlendSpeed * deltaTime);
+        if (active) {
+            locomotion.updateStamina(sprintHeld, sprintSeconds, jumped, deltaTime);
+            locomotion.updateBob(groundSpeed, movementDt);
         }
 
-        if (bobStrength > 0.0f) {
-            bobTime += deltaTime * (sprintingForBob ? 11.0f : 7.0f);
+        audio.update(ui.titleVisible(), !flying && church.contains(mapX, mapY - eyeHeight, mapZ));
+        if (ui.titleVisible()) {
+            ui.draw(0, false);
+            SDL_GL_SwapWindow(window);
+            SDL_Delay(15);
+            continue;
+        }
+        if (ui.mapVisible()) {
+            ui.draw(mapYaw, false, mapX, mapZ);
+            SDL_GL_SwapWindow(window);
+            SDL_Delay(15);
+            continue;
         }
 
         //W and S also update the sword preview distance for the fallback draw.
@@ -738,7 +732,7 @@ int main(int argc, char* argv[])
 
         }
 
-        float seconds = static_cast<float>(SDL_GetTicks()) / 1000.0f;
+        const float seconds = static_cast<float>(worldSeconds);
         glUniform1f(yawLocation, seconds * 0.8f);
 
         //both previews share the shader program. This uniform selects the map path.
@@ -750,15 +744,8 @@ int main(int argc, char* argv[])
             glUniform1f(skyTimeLocation, seconds);
             
 
-            const float bobAmplitude = sprintingForBob ? 0.095f : 0.045f;
-            const float verticalBob = std::sin(bobTime * 2.0f)
-                * bobAmplitude
-                * bobStrength;
-
-            const float horizontalBob = std::sin(bobTime)
-                * bobAmplitude
-                * 0.35f
-                * bobStrength;
+            const float verticalBob = locomotion.verticalBob();
+            const float horizontalBob = locomotion.lateralBob();
 
             // Camera right vector for the current yaw.
             const float rightX = std::cos(mapYaw);
@@ -783,9 +770,10 @@ int main(int argc, char* argv[])
             aiVector3D shadowFocus(mapX + std::sin(mapYaw) * lead, groundHeight,
                 mapZ - std::cos(mapYaw) * lead);
             if (lead > 0.0f) player.sampleTerrain(shadowFocus.x, shadowFocus.z, shadowFocus.y);
-            map.animate(static_cast<double>(SDL_GetTicks()) / 1000.0);
+            map.animate(worldSeconds);
             sunShadows.render(map, modelLocation, shadowFocus, altitude);
 
+            fire.apply(aiVector3D(bobbedEyeX, bobbedEyeY, bobbedEyeZ));
             map.draw(modelLocation, mapTintLocation, mapTextureModeLocation,
                 aiVector3D(mapX, mapY, mapZ), mapYaw, mapPitch, aspect);
             grass.draw(player, physx::PxVec3(mapX, mapY, mapZ),
@@ -805,7 +793,7 @@ int main(int argc, char* argv[])
             glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
         }
 
-        if (!flying && staminaFrame != 0 && pixelWidth > 0 && pixelHeight > 0) {
+        if (active && !flying && staminaFrame != 0 && pixelWidth > 0 && pixelHeight > 0) {
             const float width = std::min(360.0f, pixelWidth * 0.8f);
             const float height = width * 119.0f / 1000.0f;
             const float margin = 16.0f;
@@ -818,7 +806,7 @@ int main(int argc, char* argv[])
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, staminaFrame);
             glUniform1i(staminaHudLocation, 1);
-            glUniform1f(staminaFractionLocation, stamina / maxStamina);
+            glUniform1f(staminaFractionLocation, locomotion.staminaFraction());
             glUniform4f(staminaRectLocation,
                 -1.0f + 2.0f * margin / pixelWidth,
                 -1.0f + 2.0f * (margin + height) / pixelHeight,
@@ -831,7 +819,9 @@ int main(int argc, char* argv[])
             glEnable(GL_DEPTH_TEST);
         }
 
+        ui.draw(mapYaw, showMap);
         SDL_GL_SwapWindow(window);
+        if (!active) SDL_Delay(10);
     }
 
     //release GPU buffers while the OpenGL context is still active.
@@ -843,6 +833,9 @@ int main(int argc, char* argv[])
     sunShadows.release();
     grass.release();
     map.release();
+    ui.release();
+    uiCanvas.release();
+    audio.stop();
     SDL_GL_DestroyContext(context);
     SDL_DestroyWindow(window);
     SDL_Quit();

@@ -52,12 +52,15 @@ def clad_foundations(scene,palettes,height):
    row+=1;z=z1
  for key,surface in tiles.items():surface.object(scene,'Foundation masonry | '+str(key))
  return {'foundations':count,'visible_stones':blocks,'render_chunks':len(tiles),'collision':'exact original rotated foundation meshes'}
-def entry_steps(scene,owners,palettes,height):
+def entry_steps(scene,owners,palettes,height,graded_owners):
  groups=collections.defaultdict(list)
  for door,name,center,asset in owners:groups[door['door_group']].append((door,name))
  visuals={};collision=Surface();mortar=flat('Masonry | recessed lime mortar',(.22,.215,.19));flights=steps=pavers=0
  for group,items in groups.items():
   doors=[item[0] for item in items];points=[door.matrix_world@Vector(p) for door in doors for p in door.bound_box];center=sum(points,Vector())/len(points);out=Vector(doors[0]['door_outward']);right=Vector((0,0,1)).cross(out);floor=float(doors[0]['entry_floor']);width=max(.85,min(4.5,max(p.dot(right) for p in points)-min(p.dot(right) for p in points)+.18));length=2.5
+  if items[0][1] in graded_owners:
+   approach=[height(*(center+out*run+right*side*width/2)[:2]) for run in (.55,1.4) for side in (-1,0,1)]
+   if all(-.035<=floor-ground<=.22 for ground in approach):continue
   for _ in range(3):
    start=center+out*length;length=max(2.5,min(14.,abs(floor-height(start.x,start.y))/.38+1.4))
   start=center+out*length;start_z=max(height(*(start+right*width/2)[:2]),height(*(start-right*width/2)[:2]))+.02;difference=floor-start_z;count=max(1,math.ceil(abs(difference)/.16));going=(length-1.4)/count
@@ -87,9 +90,10 @@ def entry_steps(scene,owners,palettes,height):
      z0=z1;row+=1
   for i in range(count):slab(length-(i+1)*going,length-i*going,start_z+difference*(i+1)/count);steps+=1
   slab(-.4,1.4,floor,True);flights+=1
- collision.object(scene,'Entry approaches | stone stair collision',collision='triangles',bake=False,hidden=True)
+ collision_ob=collision.object(scene,'Entry approaches | stone stair collision',collision='triangles',bake=False,hidden=True)
  # Collision-only objects are normally excluded; the exporter explicitly gathers this mesh.
- collision_ob=bpy.data.objects.get('Entry approaches | stone stair collision');collision_ob['collision_only']=True;collision_ob['entry_step_collision']=True
- core=collision_ob.copy();scene.collection.objects.link(core);core.name='Entry masonry | bedding and filled stair cores';core.hide_render=False;core['collision_kind']='none';del core['entry_step_collision'];del core['collision_only']
+ if collision_ob:
+  collision_ob['collision_only']=True;collision_ob['entry_step_collision']=True
+  core=collision_ob.copy();scene.collection.objects.link(core);core.name='Entry masonry | bedding and filled stair cores';core.hide_render=False;core['collision_kind']='none';del core['entry_step_collision'];del core['collision_only']
  for key,surface in visuals.items():surface.object(scene,'Entry masonry | stone steps and flagstones '+str(key))
  return {'entrances':flights,'steps':steps,'flagstones':pavers,'max_riser':.16,'level_threshold_landing':1.4,'collision':'continuous closed step meshes; cosmetic joints excluded'}

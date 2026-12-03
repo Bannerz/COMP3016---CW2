@@ -1,0 +1,45 @@
+#pragma once
+
+#include <GL/glew.h>
+#include <array>
+#include <string>
+#include <unordered_map>
+
+struct UiRect {
+    float x, y, w, h;
+    bool contains(float px, float py) const;
+};
+
+using UiColour = std::array<float, 4>;
+
+class UiCanvas {
+    struct Label {
+        GLuint texture = 0;
+        int width = 0;
+    };
+
+    GLuint program = 0, vao = 0;
+    GLint rectUniform = -1, styleUniform = -1, colourUniform = -1, ringUniform = -1;
+    GLint oldProgram = 0, oldVao = 0, oldUnit = 0, oldTexture = 0;
+    bool depth = false, blend = false, cull = false;
+    float width = 0, height = 0;
+    std::unordered_map<std::string, Label> labels;
+    Label changingLabel;
+    std::string changingText;
+
+    static Label makeLabel(const std::string& text);
+    void quad(UiRect rect, UiColour colour, int style, GLuint texture = 0);
+
+public:
+    bool create();
+    void release();
+    void begin(float viewportWidth, float viewportHeight);
+    void end();
+    void fill(UiRect rect, UiColour colour);
+    void backdrop();
+    void shadeBottom(UiRect rect, float opacity);
+    void image(UiRect rect, GLuint texture, float opacity = 1.0f);
+    void progressRing(UiRect rect, float progress, float revolution, UiColour colour);
+    void text(const std::string& value, float centreX, float centreY, float size,
+        UiColour colour, bool changing = false);
+};
