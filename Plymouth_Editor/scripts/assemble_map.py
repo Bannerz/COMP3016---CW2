@@ -6,6 +6,7 @@ from pathlib import Path
 from shutil import copy2
 from tempfile import TemporaryDirectory
 from mathutils import Matrix,Vector,Euler
+from mathutils.bvhtree import BVHTree
 HERE=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,HERE)
 from editor_common import *
 from export_progress import report_progress
@@ -14,6 +15,9 @@ from bake_building_atlas import apply_building_atlas
 from building_palette import apply_building_palette
 from masonry import palette,clad_foundations,entry_steps
 from terrain_grading import TerrainGrade
+from landscape_polish import add_greenery, grass_pixels, ground_trees, place_watermills, plant_open_countryside, streams_in
+from paint_access_paths import paint_access_paths
+from field_hedges import add_field_hedges
 parser=argparse.ArgumentParser();parser.add_argument('--output',required=True);parser.add_argument('--inspect-only',action='store_true');parser.add_argument('--physics-only',action='store_true');parser.add_argument('--catalog')
 parser.add_argument('--publish-world',type=Path,help='Publish the finished runtime world to this folder')
 parser.add_argument('--fire-only',type=Path,help='Rebuild just the Interior_Fire.glb asset at this path')
@@ -31,10 +35,32 @@ assert layout.get('editor_schema')==1,'Open Map_Layout.blend, not the legacy det
 terrain=next(o for o in layout.objects if o.get('editor_terrain'))
 n=int(terrain['editor_grid_size']);assert len(terrain.data.vertices)==n*n,'Terrain topology changed: undo subdivision/deletion; edit heights only'
 assert terrain.data.attributes.get('BaselineHeight'),'Terrain baseline attribute is missing'
-assert all(abs(v.co.x-(float(terrain['editor_min'])+(i%n)*float(terrain['editor_step'])))<.005 and abs(v.co.y-(float(terrain.get('editor_min_y',terrain['editor_min']))+(i//n)*float(terrain['editor_step'])))<.005 for i,v in enumerate(terrain.data.vertices)),'Terrain XY grid changed: move terrain vertices along Z only'
 assert terrain.matrix_world==Matrix.Identity(4),'Keep the terrain object transform unchanged; edit heights in Edit/Sculpt Mode'
-delta_active=any(abs(v.co.z-terrain.data.attributes['BaselineHeight'].data[i].value)>1e-5 for i,v in enumerate(terrain.data.vertices))
-def delta(x,y):return terrain_height(terrain,x,y)-terrain_height(terrain,x,y,True) if delta_active else 0.
+editor_min_x=float(terrain['editor_min']);editor_min_y=float(terrain.get('editor_min_y',editor_min_x))
+editor_step=float(terrain['editor_step'])
+editor_vertices=[v.co.copy() for v in terrain.data.vertices]
+editor_heights=[p.z for p in editor_vertices]
+misaligned=any(abs(p.x-(editor_min_x+(i%n)*editor_step))>=.005 or
+               abs(p.y-(editor_min_y+(i//n)*editor_step))>=.005 for i,p in enumerate(editor_vertices))
+if misaligned:
+ # Sculpt brushes may also move vertices sideways. Sample the sculpted surface
+ # onto the fixed heightfield grid before calculating the Z edits.
+ surface=BVHTree.FromPolygons(editor_vertices,[tuple(face.vertices) for face in terrain.data.polygons])
+ ceiling=max(editor_heights)+10
+ down=Vector((0,0,-1))
+ for i,original in enumerate(editor_vertices):
+  x=editor_min_x+(i%n)*editor_step;y=editor_min_y+(i//n)*editor_step
+  point,_,_,_=surface.ray_cast(Vector((x,y,ceiling)),down)
+  if point is not None:editor_heights[i]=point.z
+ print('Resampled sculpted terrain onto the export grid',flush=True)
+baseline=terrain.data.attributes['BaselineHeight'].data
+editor_deltas=[height-baseline[i].value for i,height in enumerate(editor_heights)]
+delta_active=any(abs(value)>1e-5 for value in editor_deltas)
+def delta(x,y):
+ if not delta_active:return 0.
+ u=max(0,min(n-1.00001,(x-editor_min_x)/editor_step));v=max(0,min(n-1.00001,(y-editor_min_y)/editor_step))
+ i=int(u);j=int(v);a=u-i;b=v-j;k=j*n+i
+ return (editor_deltas[k]*(1-a)+editor_deltas[k+1]*a)*(1-b)+(editor_deltas[k+n]*(1-a)+editor_deltas[k+n+1]*a)*b
 records=[];seen_ids=set();seen_names=set()
 # Blender may enumerate a newly linked duplicate before the original marker.
 # Reserve original IDs/names before iteration so copies cannot steal its doors.
@@ -152,7 +178,9 @@ for template_number, key in enumerate(template_keys, 1):
    mesh.materials.append(fine_terrain.data.materials[0])
   # Newly added objects work without custom properties; unique names identify parts.
   part=values.get('source_part',values.get('editor_part_id',source.name));values['source_part']=part
-  parts.append({'mesh':mesh,'matrix':m,'props':values,'part':part,'door':bool(source.get('interactive_door') or source.get('editor_role')=='door')})
+  door=bool(source.get('interactive_door') or source.get('editor_role')=='door')
+  parts.append({'mesh':mesh,'matrix':m,'props':values,'part':part,'door':door,
+                'asset_bounds':box if door else None})
  assert bounds_points,'No visible geometry in '+path
  # Use exact edited geometry for shared static interior collision, including modifiers.
  collision=None
@@ -185,6 +213,8 @@ for template_number, key in enumerate(template_keys, 1):
 report_progress(35, 'Grading building plots and approaches')
 bpy.context.window.scene=world
 terrain_grade=TerrainGrade(fine_terrain)
+streams=streams_in(layout)
+mill_moves=place_watermills(records,streams,terrain_grade)
 graded,grading_report=terrain_grade.apply(records,templates)
 print('TERRAIN_GRADING', grading_report['buildings'], 'graded buildings,',
       len(grading_report['retained_sites']), 'retained sites', flush=True)
@@ -198,8 +228,15 @@ for _,m,_ in markers:
 if args.fire_only:
  export_fire(args.fire_only.resolve(), templates, records)
  sys.exit(0)
+terrain_surface=BVHTree.FromObject(fine_terrain,bpy.context.evaluated_depsgraph_get())
+terrain_ray_top=float(terrain_grade.heights.max())+5.0
+grounded_trees=ground_trees(records,templates,terrain_surface,terrain_ray_top)
+grass=grass_pixels(Path(ROOT).parent/'assets/terrain/Grass_Density.png')
+greenery=add_greenery(records,templates,terrain_grade,layout,streams,grass)
 report_progress(36, 'Placing meshes in the map')
 bpy.context.window.scene=world;placed=collection('Template placements');owners=[];report_placements=[]
+devon_wall=bpy.data.materials.new('Devon field bank | hand-laid stone')
+devon_wall.diffuse_color=(.31,.28,.22,1.)
 for source in environment.objects:
  if source==terrain_source:continue
  name=source.get('editor_source_name',source.name);support=source.get('editor_support_owner')
@@ -223,9 +260,17 @@ for source in environment.objects:
   if delta_active and not any(word in name.lower() for word in ('water |','ebb water')):deform(ob,delta)
   if any(word in name.lower() for word in ('dry stone field wall','fence','enclosure')):
    deform(ob,terrain_grade.offset)
+  if ob.type=='MESH' and any(word in name.lower() for word in (
+    'dry stone field wall','west and north enclosure','southern enclosure left','southern enclosure right')):
+   ob.data.materials.clear();ob.data.materials.append(devon_wall)
  ob.name=name;link(ob,collection(cols[0] if cols else 'Environment'))
  if name.endswith(' | artistic stream') and ob.type=='MESH':stream_uv(ob)
-for r in records:
+markup=collection('Map markup | walls and bridges')
+for authored in layout.objects:
+ if not authored.get('editor_annotated_geometry') or not authored.get('editor_enabled',True):continue
+ ob=authored.copy();ob.data=authored.data.copy();ob.parent=None;ob.matrix_world=authored.matrix_world.copy()
+ link(ob,markup)
+def place_record(r):
  template=templates[r['template']];entry=template['entry'];kind=entry['kind'];m=r['matrix'];name=r['name']
  root=link(bpy.data.objects.new(name+' | placement',None),placed);root.matrix_world=m;setprops(root,r['props']);root['editor_placement_id']=r['id']
  if template['root_props'].get('editor_stair_route'):
@@ -247,15 +292,36 @@ for r in records:
   if part['door']:
    ob['collision_kind']='none';owners.append((ob,name,m.translation.copy(),entry['entry_asset']));door_count+=1
   elif kind=='trade' and ob.get('collision_kind') not in ['none','well']:ob['collision_kind']='triangles'
+  if part['part'] in ('Waterwheel_and_axle','Wind_Sails_and_shaft'):
+   ob['collision_kind']='none'
  if template['collision']:
   ob=link(bpy.data.objects.new('Interior | '+r['id'],template['collision']),placed);ob.matrix_world=m;ob.hide_render=True;ob['collision_kind']='instanced';ob['collision_only']=True
  report_placements.append({'id':r['id'],'name':name,'template':r['template'],'position':list(m.translation),'doors':door_count,'render_parts':len(template['parts'])})
+for r in records:
+ place_record(r)
 for name,m,values in markers:
  ob=link(bpy.data.objects.new(name,None),collection('Gameplay markers'));ob.matrix_world=m;setprops(ob,values)
 world.view_layers[0].update()
 fine_height=terrain_grade.height
 report_progress(46, 'Preparing doors and stonework')
 verts,faces,groups=annotate_doors(world,owners,fine_height)
+path_mask=Path(output)/'Access_Paths.png'
+report_progress(47, 'Painting building approaches')
+path_report,approaches=paint_access_paths(fine_terrain,terrain_grade,records,templates,owners,
+                                        None if args.inspect_only or args.physics_only else path_mask,layout)
+print('ACCESS_PATHS',path_report['connected'],'connected,',len(path_report['local_approaches']),
+      'local approaches,',len(path_report['unresolved']),'unresolved',flush=True)
+report_progress(48, 'Planting countryside woodland and scrub')
+existing_placements=len(records)
+greenery.update(plant_open_countryside(records,templates,terrain_grade,layout,streams,grass,approaches,
+                                       Path(ROOT)/'Planting_Exclusions.json'))
+new_placements=records[existing_placements:]
+greenery['grounded_trees']=grounded_trees+ground_trees(new_placements,templates,terrain_surface,terrain_ray_top)
+del grass
+for r in new_placements:
+ place_record(r)
+world.view_layers[0].update()
+print('LANDSCAPE_POLISH',greenery,mill_moves,flush=True)
 palettes={None:templates['House_Gabled_Artisan_House']['stones']}
 for r in records:
  template=templates[r['template']]
@@ -272,9 +338,19 @@ for r in records:
   ob['editor_support_owner']=r['id']
 masonry_report={'foundations':clad_foundations(world,palettes,fine_height),
                 'entrances':entry_steps(world,owners,palettes,fine_height,{r['name'] for r in records if r['id'] in graded})}
+report_progress(52, 'Fitting field hedgerows')
+world.view_layers[0].update()
+hedge_report=add_field_hedges(world,fine_terrain,terrain_grade,terrain_surface,
+                             grass_pixels(Path(ROOT)/'Painted_Routes.png'),approaches,
+                             owners,Path(ROOT).parent/'assets/terrain/Woodland_Cover.glb',layout)
+del approaches,terrain_surface
+print('FIELD_HEDGES',{k:v for k,v in hedge_report.items() if k!='placements'},flush=True)
 report={'schema':1,'layout':bpy.data.filepath,'templates':template_report,'placements':report_placements,'doors':len(owners),'entry_groups':groups,'terrain_deformed':delta_active,'markers':[{'name':name,'position':list(m.translation)} for name,m,v in markers], 'door_positions':[{'id':ob['door_id'],'owner':name,'position':list(ob.matrix_world.translation)} for ob,name,center,asset in owners], 'supports':[{'owner':o['editor_support_owner'],'matrix':matrows(o.matrix_world)} for o in world.objects if o.get('editor_support_owner')]}
 report['masonry']=masonry_report
 report['terrain_grading']=grading_report
+report['landscape_polish']={**greenery,'field_hedges':hedge_report['sections'],'aligned_watermills':mill_moves}
+report['field_hedges']=hedge_report
+report['access_paths']=path_report
 json.dump(report,open(os.path.join(output,'editor_build.json'),'w'),indent=2)
 print('ASSEMBLY_COMPLETE',len(records),'placements',len(owners),'doors',groups,'entries',flush=True)
 if args.inspect_only:
@@ -286,6 +362,7 @@ elif args.publish_world:
   temporary=Path(job)
   staged=temporary/'world'
   staged.mkdir()
+  copy2(path_mask,staged/path_mask.name)
   os.environ['PLYMOUTH_EXPORT_DIR']=str(staged)
   os.environ['PLYMOUTH_EXPORT_REPORTS']=output
   os.environ['PLYMOUTH_EXPORT_AUDIO']=str(staged/'audio')

@@ -599,3 +599,100 @@ AI also moved three Minster townsfolk a short distance to nearby positions with 
 
 **Automated checks** — The Blender export retained flow coordinates along Westbrook and Eastburn, and the terrain and both collision files matched the preceding export byte for byte. Debug x64 built successfully. OpenGL captured Sutton Harbour, Westbrook and Eastburn at two times one second apart, with zero errors. Pixel comparisons confirmed animation in all three water views. AI also tested the fallback for older exports without stream flow coordinates.
 
+### AI-55 — Grass shading after the water draw (4 December 2026)
+
+**My contribution** — I spotted the grass turning flat and grey after the water update and supplied an in-game screenshot.
+
+**AI contribution** — AI traced the regression to the water draw leaving its material mode active between render passes. The map renderer now resets the material mode after water, and grass always uses its dedicated lighting branch.
+
+**Automated checks** — Debug x64 built successfully. Six OpenGL captures showed zero errors and verified that the map left the default material mode active before drawing grass.
+
+### AI-56 — World and gameplay polish (4 December 2026)
+
+**My contribution** — I proposed PNGs for distant forests, an invisible boundary, more trees and graphics controls. I asked for better town grass, field walls and hedges, reliable building approaches, working mills, rocky ravines, richer water and believable horizons. I also reported floating English oaks, uneven building plots and sprinting cutting out downhill.
+
+**AI contribution** — AI baked a transparent forest card from the existing oak asset and added distance-based replacement of 3D tree groups. AI added scenery and grass draw-distance settings, a shadow toggle, an inset PhysX walking boundary and bounded downhill ground following. The exporter aligns oak bases, adds grass-mask-guided woodland, plants hawthorn along existing field walls, locates watermills beside the two stream channels and paints building approaches. AI added limestone outcrops and steep-slope shading, a dry-stone-and-moss shader for field banks, animated mill rotors, finer water ripples and distant sea and land in the sky pass.
+
+**Automated checks** — The export added 720 trees, 787 hawthorns and 96 limestone outcrops. The bases of all 619 English oaks, including new placements, were checked against the exported heightfield. The export graded 772 buildings and connected 900 plots to the painted path network. House 044, Infill 113 and Infill 143 remained unresolved after the routing and local collision checks. Both waterwheels and the windmill sails were present in the export. In the same town flyover, the forest PNGs cut the map primitive count from 31.25 million to 29.83 million. A PhysX test kept the controller grounded for 300 downhill sprint frames, checked jumping and verified the boundary. A separate SDL test verified that the three graphics controls apply and persist.
+
+Debug x64 built successfully with the published map. All six fast-travel spots still passed landing checks. The OpenGL captures included the open sea, distant hills and both types of mill and reported zero errors. The final rotor checks used the exported object origins as the pivots.
+
+### AI-57 — Woodland and scrub across the countryside (4 December 2026)
+
+**My contribution** — I asked to fill the open countryside with forests and shrubs and keep the Hoe, farm fields and towns open.
+
+**AI contribution** — AI recovered the field and pen outlines from the original terrain meshes and saved them with the Hoe and Plymouth boundaries. AI changed the exporter to scatter mixed groves and scrub in suitable countryside. It checks the graded terrain, grass mask and current building approaches, and leaves a buffer around fields, settlements, farm enclosures and streams. The new placements use the existing tree and shrub templates, including trunk collision and distant forest PNGs for the trees.
+
+**Automated checks** — The published export placed 2,625 trees and 6,025 shrubs across nine species. Every new placement was checked against 81 protected polygons, nearby buildings, the painted approaches, the exported terrain and the GLB. The collision check found a trunk for every new tree and confirmed the scrub can be walked through. Debug x64 bundled the new world successfully. Ten OpenGL captures across the countryside, town and Hoe reported zero OpenGL errors. The shared-mesh world GLB grew by 2.19 MB.
+
+### AI-58 — Window-scaled HUD and interaction prompt (4 December 2026)
+
+**My contribution** — I asked for UI scaling, a smaller interaction prompt with an E indicator, and sharper full-screen text.
+
+**AI contribution** — AI made the stamina HUD use the same aspect-preserving scale as the menus and compass. The interaction hint uses a drawn panel with an E keycap. The canvas now rasterises and caches text at the current framebuffer size, and the game requests a high-density framebuffer. Menu art with baked lettering draws at up to its native resolution.
+
+**Automated checks** — Debug x64 built successfully. An SDL/OpenGL resize test checked text texture sizes, the options screen and prompt visibility when near a door. It passed at five framebuffer sizes from 960×540 to 3840×2160, including ultrawide, and after returning to the original size.
+
+### AI-59 — Grounding every tree species (4 December 2026)
+
+**My contribution** — I reported that trees were still floating and pointed out that they were different from the English oaks fixed earlier.
+
+**AI contribution** — AI compared the exported tree models with the terrain and found 192 whitebeams with gaps greater than 25 cm, along with five trees of other species. AI replaced the oak-only adjustment with a ray cast onto the final terrain triangles for each trunk. The placement transform feeds both the visible mesh and the trunk collider. The woodland bake also uses terrain elevation for extra coastal crowns and skips crowns where the terrain is submerged.
+
+**Automated checks** — Comparing the refreshed GLB against its terrain triangles verified 10,692 tree placements across all 22 species. Every trunk base sat about 11 cm into the surface and every rendered tree had a matching collider.
+
+### AI-60 — Leafy verges along country lanes (4 December 2026)
+
+**My contribution** — I shared an in-game screenshot of a path lined with dense shrubs and saplings and asked for more lanes in that style.
+
+**AI contribution** — AI traced selected lanes from their original path meshes and extended the same foliage used on the Brookfield verge. The bake follows the track widths, staggers taller hazel behind the front row and checks grassy shoulders, field outlines, building plots and painted approaches. It reuses the existing shared leaf meshes and texture.
+
+**Automated checks** — The published foliage export contained 1,375 new plants, including 623 young hazels. The audit checked both verges, track clearance, protected polygons and plant heights. Ten lanes received planting on both sides. Debug x64 bundled the new world and foliage files. Ten OpenGL captures, including walking-height comparisons on three of the lanes, showed no OpenGL errors.
+
+### AI-61 — Street grade and door thresholds near St Andrew’s (4 December 2026)
+
+**My contribution** — I supplied a map screenshot and a south-facing view of the stairs and foundations projecting into the street and asked for another pass.
+
+**AI contribution** — AI located the lane between Middle Cross Lane and Southside. The export gives the lane and both rows of houses a common street grade, blends the surface back into the junctions, and fits the affected buildings to the new grade using their front doors. The terrain, house colliders, door hinges and interior fire placements are rebuilt from the resulting transforms.
+
+**Automated checks** — The 20 affected thresholds ended up 11–15 cm above their approaches. The old geometry stopped the player midway down the lane on the centreline. PhysX walked the new lane in both directions at three lateral offsets and stayed grounded throughout all six passes. Debug x64 bundled the revised world, and the OpenGL before-and-after views confirmed the staircase clearance.
+
+### AI-62 — Field hedgerow models and clearance (4 December 2026)
+
+**My contribution** — I asked for new hedge-row models and for their placements to clear other objects.
+
+**AI contribution** — AI modelled four shared hedge sections with individual leaves and visible stems. The exporter aligns them with the existing field walls and tests their full bounds against the assembled scenery, gates, entrances and the separate woodland foliage. It uses the original painted road and yard outlines plus the latest building approach mask. Sections that fit are planted on one side of a wall, leaving the ends and obstructed stretches open.
+
+**Automated checks** — The asset test checked clearance from a wall, gate, boulder and painted path. The published map contains 967 sections across 89 wall runs. Exported sections left at least 28 cm to their adjoining walls and 22 cm between neighbouring sections. The audit also checked the original road and yard mask and the generated approaches. Debug x64 bundled the map, and the OpenGL test captured five hedge locations.
+
+### AI-63 — Stone coping on field walls (4 December 2026)
+
+**My contribution** — I pointed out that the tops of the field walls looked wrong in the hedgerow views.
+
+**AI contribution** — AI gave the upward-facing wall surfaces a horizontal stone pattern in GLSL, with irregular joints, varied stone colours and small patches of moss. The shader softens the joints at a distance to reduce shimmer.
+
+**Automated checks** — Debug x64 bundled the updated shader. The OpenGL test captured five wall locations and reported no OpenGL errors. The before-and-after views showed the stone pattern on the tops and its transition at the wall edges.
+
+### AI-64 — Repairing wall and hedge placement in Blender (4 December 2026)
+
+**My contribution** — I asked for the positions of the walls and hedges to be fixed in the Blender scene after the wall material pass.
+
+**AI contribution** — AI rebuilt the field walls and farm enclosures in `Map_Layout.blend` as closed wall runs with shared cross-sections. It trimmed overlaps and road crossings while keeping the original boundary lines and gate openings. AI refitted the field hedges to those runs and saved the placements in an editable Blender collection. The exporter checks clearance again when those placements change.
+
+**Automated checks** — Reopening the layout verified 280 closed, outward-facing wall meshes and 980 editable hedge sections using four shared meshes. Six redundant wall fragments were disabled. The exported hedges keep at least 28 cm from their adjoining wall and clear both path masks. An inspection export from the saved Blender scene reproduced all 980 hedge placements with no clearance rejections. PhysX passed walking checks in both directions at six road openings. Debug x64 bundled the new world, and five OpenGL viewpoints rendered without errors.
+
+### AI-65 — Converting inferred field boundaries into hedgerows (4 December 2026)
+
+**My contribution** — I identified the remaining objects named `Field boundary | inferred visual completion` and asked to replace them with properly placed hedges.
+
+**AI contribution** — AI traced 68 runs from the 65 placeholder meshes in the layout and removed the obsolete meshes from the layout and the detailed environment. The replacement rows use the four existing hedge meshes. The exporter follows curves, keeps breaks in the original lines, and checks the new sections against the terrain, painted routes, walls, yards and existing scenery. The fitted sections are available in a separate editable Blender collection.
+
+**Automated checks** — The first conversion exported 3,053 replacement sections. An inspection from the saved Blender layout reproduced all of them, and the exported world had zero placeholder nodes. The next entry records the revised placement based on my annotated map.
+
+### AI-66 — Field boundaries, stone bridges and Mount Batten (4 December 2026)
+
+**My contribution** — I drew the field boundaries in blue, marked two bridge locations in red, and circled Mount Batten to show where the headland should be taller with a sharper cliff edge.
+
+**AI contribution** — AI aligned my drawing with the Blender layout and used its blue lines to place dry-stone walls and hedgerows. The fitter reserved space for existing routes, gates, streams and bridge approaches. AI built stone arch bridges at Westbrook and Millbay, replaced the old Westbrook footbridge, and raised and steepened the seaward side of Mount Batten in the editable terrain. AI adjusted the GLSL terrain material locally to show broken limestone layers on the cliff.
+
+**Automated checks** — The saved Blender layout contains 43 wall runs, two closed bridge meshes and 5,110 editable hedge sections whose placements match the runtime export. The GLB has no obsolete inferred-boundary or timber-footbridge nodes. PhysX walked across each bridge in both directions. The game heightfield puts Mount Batten’s peak at 41 m, up from 21 m, and the steepest sampled seaward slope increased from 43 to 60 degrees. Debug x64 built successfully and the bundled map and collision files matched the published export. OpenGL rendered five viewpoints covering the two bridges, the hedges and the cliff without errors.

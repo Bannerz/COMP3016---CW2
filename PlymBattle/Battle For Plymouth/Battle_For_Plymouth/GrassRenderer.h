@@ -14,7 +14,6 @@
 
 class GrassRenderer {
     static constexpr float chunkSize = 16.0f;
-    static constexpr float drawDistance = 40.0f;
     static constexpr int cellsPerSide = 128;
     static constexpr float tau = 6.2831853f;
 
@@ -68,7 +67,7 @@ class GrassRenderer {
         void release();
     };
 
-    MapTextures::DensityImage mask, woodlandMask;
+    MapTextures::DensityImage mask, woodlandMask, pathMask;
     physx::PxBounds3 terrain = physx::PxBounds3::empty();
     physx::PxBounds3 planted = physx::PxBounds3::empty();
     struct Chunk {
@@ -92,10 +91,12 @@ class GrassRenderer {
     static int chunkAt(float coordinate);
 
 public:
-    void load(const wchar_t* path, const PlayerPhysics& player, const wchar_t* woodlandPath = nullptr);
+    void load(const wchar_t* path, const PlayerPhysics& player, const wchar_t* woodlandPath = nullptr,
+        const wchar_t* paths = nullptr);
 
     void draw(const PlayerPhysics& player, const physx::PxVec3& eye,
-        float yaw, float pitch, float aspect, GLint passLocation, GLint timeLocation, float time);
+        float yaw, float pitch, float aspect, GLint passLocation, GLint timeLocation, float time,
+        float drawDistance = 40.0f);
 
     void release();
 };

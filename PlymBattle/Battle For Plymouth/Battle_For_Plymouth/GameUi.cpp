@@ -9,8 +9,6 @@
 #include <sstream>
 
 namespace {
-constexpr float designWidth = 960.0f;
-constexpr float designHeight = 540.0f;
 constexpr UiColour gold{0.89f, 0.75f, 0.52f, 1};
 constexpr UiColour muted{0.76f, 0.73f, 0.67f, 1};
 constexpr UiColour panel{0.045f, 0.048f, 0.053f, 0.96f};
@@ -50,8 +48,9 @@ std::array<float, 2> mapPosition(float x, float z)
 
 struct Layout {
     float scale, x, y;
-    Layout(float width, float height) : scale(std::min(width / designWidth, height / designHeight)),
-        x((width - scale * designWidth) * 0.5f), y((height - scale * designHeight) * 0.5f) {}
+    Layout(float width, float height) : scale(UiCanvas::scaleForViewport(width, height)),
+        x((width - scale * UiCanvas::designWidth) * 0.5f),
+        y((height - scale * UiCanvas::designHeight) * 0.5f) {}
     UiRect rect(UiRect r) const { return {x + r.x * scale, y + r.y * scale, r.w * scale, r.h * scale}; }
 };
 }
@@ -136,16 +135,10 @@ void GameUi::create()
         GLint width = 0, height = 0;
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
+        pictures[i].pixelWidth = width;
         if (height > 0) pictures[i].aspect = float(width) / height;
     }
-    doorTooltip.texture = loader.loadPng(L"assets/ui/button_tool_tip.png");
     compassMarkerTexture = loader.loadPng(L"assets/ui/Compass_Marker.png");
-    if (doorTooltip.texture) {
-        GLint width = 0, height = 0;
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
-        if (height > 0) doorTooltip.aspect = float(width) / height;
-    }
     glBindTexture(GL_TEXTURE_2D, 0);
 
     if (char* directory = SDL_GetPrefPath("Battle for Plymouth", "Battle for Plymouth")) {
@@ -158,6 +151,12 @@ void GameUi::create()
                 verticalSync = sync != 0;
                 fpsEnabled = showFps != 0;
                 sensitivity = std::max(50, std::min(200, look));
+                int view = 2, grass = 2, shadow = 1;
+                if (options >> view >> grass >> shadow) {
+                    viewSetting = std::max(0, std::min(3, view));
+                    grassSetting = std::max(0, std::min(3, grass));
+                    shadowsEnabled = shadow != 0;
+                }
             }
             SDL_free(data);
         }
@@ -168,7 +167,8 @@ void GameUi::save() const
 {
     if (settingsPath.empty()) return;
     char data[40];
-    const int size = std::snprintf(data, sizeof(data), "%d %d %d\n", verticalSync, fpsEnabled, sensitivity);
+    const int size = std::snprintf(data, sizeof(data), "%d %d %d %d %d %d\n",
+        verticalSync, fpsEnabled, sensitivity, viewSetting, grassSetting, shadowsEnabled);
     if (size > 0 && !SDL_SaveFile(settingsPath.c_str(), data, size))
         std::fprintf(stderr, "Could not save game options: %s\n", SDL_GetError());
 }
@@ -199,16 +199,29 @@ void GameUi::change(Screen next)
     if (ready) SDL_SetWindowRelativeMouseMode(window, playing());
 }
 
+float GameUi::viewDistance() const
+{
+    constexpr float levels[]{600, 900, 1400, 2100};
+    return levels[viewSetting];
+}
+
+float GameUi::grassDistance() const
+{
+    constexpr float levels[]{22, 31, 40, 54};
+    return levels[grassSetting];
+}
+
 int GameUi::rowCount() const
 {
     if (screen == Screen::Pause && mapAvailable) return 5;
-    return screen == Screen::Options || screen == Screen::Pause ? 4 : 3;
+    if (screen == Screen::Options) return 7;
+    return screen == Screen::Pause ? 4 : 3;
 }
 
 UiRect GameUi::itemRect(int index) const
 {
     if (screen == Screen::Options)
-        return index == 3 ? UiRect{370, 399, 220, 58} : UiRect{267, 161.0f + 62 * index, 426, 52};
+        return index == 6 ? UiRect{370, 420, 220, 39} : UiRect{267, 151.0f + 44 * index, 426, 40};
     if (screen == Screen::Title) return {337, 240.0f + 66 * index, 286, 59};
     if (screen == Screen::Pause && mapAvailable) return {337, 158.0f + 57 * index, 286, 50};
     return {337, 177.0f + 63 * index, 286, 56};
@@ -217,7 +230,7 @@ UiRect GameUi::itemRect(int index) const
 void GameUi::activate(int direction)
 {
     if (screen == Screen::Options) {
-        if (selected == 3) {
+        if (selected == 6) {
             change(optionsParent);
             return;
         }
@@ -227,6 +240,9 @@ void GameUi::activate(int direction)
             applySync();
         }
         if (selected == 2) fpsEnabled = !fpsEnabled;
+        if (selected == 3) viewSetting = (viewSetting + direction + 4) % 4;
+        if (selected == 4) grassSetting = (grassSetting + direction + 4) % 4;
+        if (selected == 5) shadowsEnabled = !shadowsEnabled;
         save();
         return;
     }
@@ -275,7 +291,7 @@ bool GameUi::handle(const SDL_Event& event)
         case SDL_SCANCODE_DOWN: selected = (selected + 1) % rowCount(); break;
         case SDL_SCANCODE_LEFT:
         case SDL_SCANCODE_RIGHT:
-            if (screen == Screen::Options && selected < 3)
+            if (screen == Screen::Options && selected < 6)
                 activate(event.key.scancode == SDL_SCANCODE_LEFT ? -1 : 1);
             break;
         case SDL_SCANCODE_RETURN:
@@ -557,15 +573,20 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
         return;
     }
     if (playing()) {
-        if (showCompass) compass(w, layout.scale, yaw);
-        if (doorInRange && doorTooltip.texture) {
-            const float promptWidth = 140 * layout.scale;
-            const float promptHeight = promptWidth / doorTooltip.aspect;
-            canvas.image({(w - promptWidth) * 0.5f, h - promptHeight - 36 * layout.scale,
-                promptWidth, promptHeight}, doorTooltip.texture);
+        const float scale = layout.scale;
+        if (showCompass) compass(w, scale, yaw);
+        if (doorInRange) {
+            constexpr float promptWidth = 106;
+            constexpr float promptHeight = 30;
+            const float x = (w - promptWidth * scale) * 0.5f;
+            const float y = h - (promptHeight + 34) * scale;
+            canvas.fill({x, y, promptWidth * scale, promptHeight * scale}, border);
+            canvas.fill({x + scale, y + scale, (promptWidth - 2) * scale, (promptHeight - 2) * scale}, panel);
+            canvas.fill({x + 6 * scale, y + 5 * scale, 20 * scale, 20 * scale}, gold);
+            canvas.text("E", x + 16 * scale, y + 15 * scale, 19 * scale, panel);
+            canvas.text("Interact", x + 64 * scale, y + 15 * scale, 21 * scale, gold);
         }
         if (fpsEnabled && fps > 0) {
-            const float scale = layout.scale;
             canvas.fill({w - 103 * scale, 17 * scale, 86 * scale, 27 * scale}, {0.03f, 0.03f, 0.04f, 0.83f});
             canvas.text(std::to_string(static_cast<int>(fps + 0.5f)) + " FPS",
                 w - 60 * scale, 30 * scale, 19 * scale, muted, true);
@@ -583,10 +604,12 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
     };
     const auto image = [&](Art art, UiRect box, float opacity) {
         const Picture& picture = pictures[art];
-        const float width = std::min(box.w, box.h * picture.aspect);
+        box = layout.rect(box);
+        // Menu artwork contains baked lettering, so keep it at or below its native resolution.
+        const float width = std::min({box.w, box.h * picture.aspect, float(picture.pixelWidth)});
         const float height = width / picture.aspect;
-        canvas.image(layout.rect({box.x + (box.w - width) * 0.5f, box.y + (box.h - height) * 0.5f,
-            width, height}), picture.texture, opacity);
+        canvas.image({box.x + (box.w - width) * 0.5f, box.y + (box.h - height) * 0.5f,
+            width, height}, picture.texture, opacity);
     };
 
     if (screen == Screen::Title) {
@@ -604,17 +627,16 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
     for (int i = 0; i < rowCount(); ++i) {
         const UiRect r = itemRect(i);
         const bool highlighted = i == selected;
-        if (screen == Screen::Options && i < 3) {
+        if (screen == Screen::Options && i < 6) {
             fill(r, highlighted ? UiColour{0.18f, 0.145f, 0.095f, 1} : UiColour{0.09f, 0.095f, 0.10f, 1});
-            const char* labels[] = {"Mouse sensitivity", "Vertical sync", "FPS counter"};
-            text(labels[i], 392, r.y + r.h * 0.5f, 24, highlighted ? gold : muted);
-            const std::string value = i == 0 ? "< " + std::to_string(sensitivity) + "% >"
-                : (i == 1 ? verticalSync : fpsEnabled) ? "On" : "Off";
-            text(value, 602, r.y + r.h * 0.5f, 24, gold);
-            if (i == 0) {
-                fill({551, r.y + 40, 102, 2}, border);
-                fill({551, r.y + 40, 102.0f * (sensitivity - 50) / 150, 2}, gold);
-            }
+            const char* labels[] = {"Mouse sensitivity", "Vertical sync", "FPS counter",
+                "Scenery distance", "Grass distance", "Shadows"};
+            const std::string values[] = {"< " + std::to_string(sensitivity) + "% >",
+                verticalSync ? "On" : "Off", fpsEnabled ? "On" : "Off",
+                "< " + std::to_string(int(viewDistance())) + " m >",
+                "< " + std::to_string(int(grassDistance())) + " m >", shadowsEnabled ? "On" : "Off"};
+            text(labels[i], 392, r.y + r.h * 0.5f, 22, highlighted ? gold : muted);
+            text(values[i], 602, r.y + r.h * 0.5f, 22, gold);
             continue;
         }
         const Art titleButtons[] = {ready ? Resume : Play, Options, Quit};
@@ -642,7 +664,6 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
 void GameUi::release()
 {
     for (auto& picture : pictures) glDeleteTextures(1, &picture.texture);
-    glDeleteTextures(1, &doorTooltip.texture);
     glDeleteTextures(1, &compassMarkerTexture);
     glDeleteTextures(1, &mapTexture);
     glDeleteTextures(1, &mapFrameTexture);

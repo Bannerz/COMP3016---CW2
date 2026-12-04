@@ -12,6 +12,17 @@ LAND_TRADES = {
     'Trade_Fishery_Shed', 'Trade_Fish_Packing_Shelter',
 }
 
+# The narrow north/south lane between Middle Cross Lane and Southside.
+# Stations are Blender Y, lane centre X and walking height in metres.
+YARD_LANE = (
+    (-307.0, -73.7, 8.51),
+    (-284.0, -72.5, 8.32),
+    (-266.0, -71.5, 7.90),
+    (-246.0, -70.3, 7.82),
+    (-231.0, -71.0, 8.35),
+    (-218.0, -72.5, 9.05),
+)
+
 
 class TerrainGrade:
     """Keep the original heights available for moving ground-level scenery."""
@@ -45,6 +56,58 @@ class TerrainGrade:
 
     def offset(self, x, y):
         return self.height(x, y) - self.original_height(x, y)
+
+    def _grade_yard_lane(self, records, templates):
+        stations, centreline, levels = np.array(YARD_LANE).T
+        eastings = self.min_x + np.arange(self.heights.shape[1]) * self.step
+        northings = self.max_y - np.arange(self.heights.shape[0]) * self.step
+        lane_x = np.interp(northings, stations, centreline)
+        lane_z = np.interp(northings, stations, levels)
+        # Level the street and both frontages together, then feather to neighbouring plots.
+        lateral = np.clip((28.0 - np.abs(eastings[None, :] - lane_x[:, None])) / 9.0, 0, 1)
+        end_distance = np.maximum(stations[0] - northings, northings - stations[-1])
+        longitudinal = np.clip(1.0 - end_distance / 15.0, 0, 1)
+        weight = lateral * longitudinal[:, None]
+        weight = weight**2 * (3.0 - 2.0 * weight)
+        previous = self.heights.copy()
+        self.heights[:] += (lane_z[:, None] - self.heights) * weight
+
+        frontages = set()
+        for record in records:
+            template = templates.get(record['template'])
+            if not template or template['entry']['kind'] != 'house' or record['props'].get('editor_keep_foundation'):
+                continue
+            matrix = record['matrix']
+            position = matrix.translation
+            if not stations[0] - 18 <= position.y <= stations[-1] + 18:
+                continue
+            setback = abs(position.x - np.interp(position.y, stations, centreline))
+            if setback > 31:
+                continue
+            entrances = []
+            for part in template['parts']:
+                if not part['door']:
+                    continue
+                points = [matrix @ corner for corner in part['asset_bounds']]
+                centre = sum(points, Vector()) / len(points)
+                distance = abs(centre.x - np.interp(centre.y, stations, centreline))
+                entrances.append((distance, centre, min(point.z for point in points) - .025))
+            if entrances:
+                _, threshold, floor = min(entrances, key=lambda door: door[0])
+                ground = self.height(threshold.x, threshold.y)
+                on_lane = setback <= 14.5 and stations[0] <= position.y <= stations[-1]
+                if not on_lane and abs(ground - self._sample(previous, threshold.x, threshold.y)) < .12:
+                    continue
+                position.z += ground + .14 - floor
+            else:
+                base = matrix @ Vector((0, 0, template['footprint'][0][2]))
+                ground = self.height(base.x, base.y)
+                if abs(ground - self._sample(previous, base.x, base.y)) < .12:
+                    continue
+                position.z += ground - base.z - .02
+            matrix.translation = position
+            frontages.add(record['id'])
+        return frontages
 
     def _plot(self, record, bounds):
         matrix = record['matrix']
@@ -117,7 +180,7 @@ class TerrainGrade:
             joined = [plot] + [neighbour for token in sorted(touching) for neighbour in groups[token]]
             targets = [p['target'] for p in joined]
             target = (min(targets) + max(targets)) / 2
-            if max(targets) - min(targets) > 1.8 or any(abs(target - p['base']) > 2.1 for p in joined):
+            if max(targets) - min(targets) > 2.05 or any(abs(target - p['base']) > 2.30 for p in joined):
                 skipped.append(plot['record']['name'])
                 continue
             for token in touching:
@@ -158,9 +221,13 @@ class TerrainGrade:
                 record['matrix'].translation = position
                 graded.add(record['id'])
 
+        street_frontages = self._grade_yard_lane(records, templates)
+        graded.update(street_frontages)
+        street_names = sorted(r['name'] for r in records if r['id'] in street_frontages)
         self.mesh.vertices.foreach_set('co', self.coords.reshape(-1))
         self.mesh.update()
         return graded, {'buildings': len(graded), 'shared_plots': len(groups),
                         'changed_vertices': int(np.count_nonzero(np.abs(self.heights - self.original) > 1e-4)),
                         'graded_sites': sorted(r['name'] for r in records if r['id'] in graded),
-                        'retained_sites': sorted(skipped)}
+                        'retained_sites': sorted(set(skipped) - set(street_names)),
+                        'yard_lane_frontages': street_names}

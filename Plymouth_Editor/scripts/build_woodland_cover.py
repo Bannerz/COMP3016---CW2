@@ -3,7 +3,7 @@
 import argparse
 from array import array
 from collections import defaultdict
-from math import ceil, cos, floor, sin, sqrt, tau
+from math import ceil, cos, floor, hypot, sin, sqrt, tau
 from pathlib import Path
 from random import Random
 import json
@@ -88,6 +88,57 @@ def make_branches(name, material, rng, layers):
     return mesh
 
 
+def lane_verges(routes, zones, ground, grassy, near_approach, buildings, trees, existing_shrubs):
+    """Follow the original track ribbons and leave room for junctions and gateways."""
+    plots = []
+    for zone in zones:
+        polygon = zone['polygon']
+        xs, ys = zip(*polygon)
+        plots.append((min(xs), max(xs), min(ys), max(ys), polygon))
+
+    def protected(x, y):
+        for left, right, bottom, top, polygon in plots:
+            if left <= x <= right and bottom <= y <= top:
+                crossings = ((ay > y) != (by > y) and x < ax + (bx - ax) * (y - ay) / (by - ay)
+                             for (ax, ay), (bx, by) in zip(polygon, polygon[1:] + polygon[:1]))
+                if sum(crossings) % 2:
+                    return True
+        return any((x - bx)**2 + (y - by)**2 < radius**2 for bx, by, radius in buildings)
+
+    spacing = 3.2
+    rng = Random(301657)
+    for name, route in routes.items():
+        lengths = [hypot(bx - ax, by - ay) for (ax, ay, _), (bx, by, _) in zip(route, route[1:])]
+        limit = sum(lengths) - 10
+        travelled, station = 0, 10.0
+        for (ax, ay, aw), (bx, by, bw), length in zip(route, route[1:], lengths):
+            if length == 0:
+                continue
+            nx, ny = -(by - ay) / length, (bx - ax) / length
+            while station < min(travelled + length, limit):
+                t = (station - travelled) / length
+                cx, cy = ax + t * (bx - ax), ay + t * (by - ay)
+                half_width = aw + t * (bw - aw)
+                # Stagger occasional taller plants behind the front row.
+                for side in (-1, 1):
+                    for tall in (False, True):
+                        if tall and rng.random() > 0.52:
+                            continue
+                        offset = half_width + (3.4 if tall else 1.65) + rng.uniform(-0.22, 0.28)
+                        x, y = cx + side * nx * offset, cy + side * ny * offset
+                        if (not grassy(x, y, 0.65) or near_approach(x, y) or protected(x, y)
+                                or trees.near(x, y, 1.8) or existing_shrubs.near(x, y, 1.55)):
+                            continue
+                        z = ground(x, y)
+                        if z <= 1.1 or any(abs(ground(x + dx, y + dy) - z) > 0.6
+                                           for dx, dy in ((1.4, 0), (-1.4, 0), (0, 1.4), (0, -1.4))):
+                            continue
+                        existing_shrubs.add(x, y)
+                        yield name, x, y, z, tall, side
+                station += spacing
+            travelled += length
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--terrain", type=Path, default=ROOT / "assets" / "world" / "terrain.bin")
@@ -122,8 +173,31 @@ def main():
         return min(density(x, y), density(x - radius, y), density(x + radius, y),
                    density(x, y - radius), density(x, y + radius)) > 0.07
 
+    approach_file = args.terrain.with_name("Access_Paths.png")
+    approach_mask = None
+    if approach_file.is_file():
+        image = bpy.data.images.load(str(approach_file), check_existing=False)
+        aw, ah = image.size
+        pixels = np.empty(aw * ah * 4, np.float32)
+        image.pixels.foreach_get(pixels)
+        approach_mask = pixels.reshape(ah, aw, 4)[::-1, :, 0].copy()
+        bpy.data.images.remove(image)
+        del pixels
+
+    def near_approach(x, y):
+        if approach_mask is None:
+            return False
+        u, v = int((x - west) / span_x * aw), int((-y - south) / span_y * ah)
+        if not (0 <= u < aw and 0 <= v < ah):
+            return True
+        margin_x, margin_y = ceil(1.45 * aw / span_x), ceil(1.45 * ah / span_y)
+        return approach_mask[max(0, v-margin_y):v+margin_y+1, max(0, u-margin_x):u+margin_x+1].max() > 0.08
+
     catalog = json.loads((ROOT / "Plymouth_Editor/catalog.json").read_text())["assets"]
+    routes = json.loads((ROOT / "Plymouth_Editor/Woodland_Lanes.json").read_text(encoding="utf-8"))
+    zones = json.loads((ROOT / "Plymouth_Editor/Planting_Exclusions.json").read_text(encoding="utf-8"))
     trees = Sites(16)
+    buildings = []
     woody = []
     extra_crowns = []
     growth = {}
@@ -133,6 +207,12 @@ def main():
         entry = catalog.get(key)
         if not entry or not marker.get("editor_enabled", True):
             continue
+        if entry['kind'] in ('house', 'church', 'trade') and not marker.get("placement_cloud"):
+            x, y, _ = marker.matrix_world.translation
+            sx, sy, _ = marker.matrix_world.to_scale()
+            lo, hi = entry['bounds']
+            radius = hypot((hi[0]-lo[0])*sx, (hi[1]-lo[1])*sy) * 0.5 + 4
+            buildings.append((x, y, radius))
         is_shrub = key.startswith("Shrub_") or entry.get("woodland_cover_only", False)
         if entry["kind"] != "tree" and not is_shrub:
             continue
@@ -151,8 +231,10 @@ def main():
                 planted_shrubs.append(plant)
                 continue
             growth[x,y] = tree_growth(key, x, y)
+            if z < -1.0:
+                continue
             if z <= 0.65:
-                extra_crowns.append(plant)
+                extra_crowns.append((x, y, z, *plant[3:]))
                 continue
             trees.add(x, y)
             woody.append((x, y, z, *plant[3:]))
@@ -193,9 +275,9 @@ def main():
     rng = Random(5907)  # Keep planting positions independent of mesh detail.
     counts = defaultdict(int)
 
-    def place(mesh, x, y, z, sx, sy, sz):
+    def place(mesh, x, y, z, sx, sy, sz, name=None):
         counts[mesh.name] += 1
-        obj = bpy.data.objects.new(mesh.name, mesh)
+        obj = bpy.data.objects.new(name or mesh.name, mesh)
         scene.collection.objects.link(obj)
         obj.location = (x, y, z)
         obj.rotation_euler.z = rng.uniform(0, tau)
@@ -280,6 +362,23 @@ def main():
         if grassy(x, y, 1.0):
             stamp_cover(x, y, max(2.0, rx + ry))
     print(f"Authored cover: {len(extra_crowns)} additional crowns, {len(planted_shrubs)} shrubs")
+
+    existing_shrubs = Sites(4)
+    for x, y, *_ in planted_shrubs:
+        existing_shrubs.add(x, y)
+    lane_counts = defaultdict(int)
+    for route, x, y, z, tall, side in lane_verges(routes, zones, ground, grassy, near_approach,
+                                                buildings, trees, existing_shrubs):
+        if tall:
+            place(rng.choice(saplings), x, y, z, 2.1, 1.85, rng.uniform(1.12, 1.48), f"Lane hazel | {route}")
+        else:
+            height = rng.uniform(0.86, 1.22)
+            spread = rng.uniform(1.60, 1.93)
+            place(rng.choice(shrubs), x, y, z + height * 0.72, spread, spread * 0.90, height,
+                  f"Lane shrub | {route}")
+        stamp_cover(x, y, 2.25)
+        lane_counts[(route, side)] += 1
+    print("LANE_VERGES", dict(sorted(lane_counts.items())), flush=True)
 
     # Roads and construction remain dark in the original mask. Never plant into those zeros.
     sample_rows = ((np.arange(mask_size) + 0.5) * mh / mask_size).astype(int)

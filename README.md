@@ -12,7 +12,7 @@ For a game-and-source submission, use the `assets` folder from the build output.
 
 The startup screen credits OpenGL, PhysX, SDL and C++. Press a key or click to skip it. Choose **Play** on the title screen to load the map. PNGs in `assets/loading` fill the screen and crossfade in numbered order when their filenames end in `-1.png`, `-2.png` and so on. The lower-right ring and rotating tips stay visible over the pictures. Use the mouse or the arrow keys and Enter in menus. Press **Escape** to pause or resume. **Quit to menu** returns to the title screen and keeps the current world available through **Resume**.
 
-**Options** is available from the title screen and the pause menu. Mouse sensitivity, VSync and the optional FPS counter are saved per Windows user. The compass tracks your heading in both walk and fly mode.
+**Options** is available from the title screen and the pause menu. Mouse sensitivity, VSync, the FPS counter, scenery and grass distances, and the shadow toggle are saved per Windows user. The compass tracks your heading in both walk and fly mode. On foot, an invisible PhysX boundary keeps the player inside the playable terrain. Fly mode can still survey the edges.
 
 Press **M** in the world or choose **Map** in the pause menu. Scroll over the map to zoom and right-drag to pan. Select a numbered pin or a destination in the list, then click **Fast travel** or press **Enter** to confirm. All six destinations are available from the start of exploration. Arrivals use walk mode and are checked against the live collision scene. The blue square shows your approximate location on the illustrated map. The destination positions and their artwork pins are set in `GameUi.cpp`.
 
@@ -96,7 +96,15 @@ The 22 editable [tree templates](Plymouth_Editor/Templates/Trees) have separate 
 
 The game loads `assets/terrain/Woodland_Cover.glb` and `Woodland_Cover.png` alongside the world export. Curved sprays of leaves form the crowns, shrubs and ground cover around existing tree groups. Their shared texture comes from [Hazel_Branch.png](Plymouth_Editor/Templates/Shrubs/Hazel_Branch.png) and is embedded in the GLB. The colour and shadow passes both use its alpha channel to leave gaps between the twigs. The grass renderer uses the woodland mask to favour broad leaves on shaded ground. The original grass mask excludes paths, yards, buildings and water. The renderer draws groups of plants with instancing and culls groups outside the view.
 
+Farther away, the renderer draws groups of trees as cutout cards from `assets/terrain/Forest_Impostor.png`. The card is baked from the English oak template by `build_forest_impostor.py`. The scenery distance setting controls how far these cards and other scenery remain visible. The export also generates `Access_Paths.png` beside the world files to clear procedural grass from new painted approaches.
+
 The low berry scrub points in the layout place textured shrubs in `Woodland_Cover.glb`. Their catalogue entry uses `woodland_cover_only` so the base world export skips the old solid mesh.
+
+The map export also plants groves and scrub on eligible countryside grass. [Planting_Exclusions.json](Plymouth_Editor/Planting_Exclusions.json) lists the Hoe, the built-up Plymouth area, and the farm parcels traced from the original field meshes. Its polygons use Blender world X and Y in metres. The exporter also leaves space around buildings, enclosed farmyards, streams and paths. Edit the polygons and export again if a field or protected area changes.
+
+[Woodland_Lanes.json](Plymouth_Editor/Woodland_Lanes.json) records selected country lanes for roadside planting. Each point gives Blender world X, Y and the half-width of the painted track in metres. Rebuild the woodland assets after editing a route. The bake samples grassy shoulders and leaves space around gates, buildings and painted building approaches.
+
+The walls and stone bridges traced from the annotated map are editable in **MAP MARKUP | boundaries and stone bridges**. The hedge sections are in **Inferred hedgerows | editable**. Export after editing either collection. The exporter seats hedges on the terrain and checks their clearance from walls, paths, gates and scenery. [Annotated_Boundaries.json](Plymouth_Editor/Annotated_Boundaries.json) stores the traced guides, and [field_hedges.py](Plymouth_Editor/scripts/field_hedges.py) defines the four shared hedge meshes. [Boundary_Roads.png](Plymouth_Editor/Boundary_Roads.png) records the original roads, and [Painted_Routes.png](Plymouth_Editor/Painted_Routes.png) also covers yards for planting clearance.
 
 After changing tree or shrub placements or the terrain, export the map and regenerate the grass mask first. Rebuild the woodland assets from the same layout, then build the game to copy them into the bundle.
 

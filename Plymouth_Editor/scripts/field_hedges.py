@@ -1,0 +1,389 @@
+"""Build shared field-hedge meshes and fit them beside existing boundaries."""
+
+import json
+import math
+import struct
+from collections import Counter, defaultdict
+from itertools import product
+from random import Random
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Quaternion, Vector
+
+from landscape_polish import mask_sampler
+
+
+CLEARANCE = 0.16
+HEDGE_VARIANTS = (
+    ('Low laid hawthorn', 51, 1.30, .51),
+    ('Tall hawthorn', 28, 1.79, .54),
+    ('Blackthorn hedge', 42, 1.60, .49),
+    ('Mixed Devon hedge', 67, 1.48, .59),
+)
+
+
+def bounds(points):
+    axes = list(zip(*points))
+    return tuple(min(axis) for axis in axes), tuple(max(axis) for axis in axes)
+
+
+def corner_points(lo, hi):
+    return [Vector(point) for point in product(*zip(lo, hi))]
+
+
+class Clearance:
+    def __init__(self):
+        self.cells = defaultdict(list)
+        self.active = set()
+
+    def cells_for(self, box):
+        lo, hi = box
+        for i in range(math.floor(lo[0] / 8), math.floor(hi[0] / 8) + 1):
+            for j in range(math.floor(lo[1] / 8), math.floor(hi[1] / 8) + 1):
+                yield i, j
+
+    def add(self, box, owner, kind):
+        entry = (box, owner, kind)
+        for cell in self.cells_for(box):
+            if cell in self.active:
+                self.cells[cell].append(entry)
+
+    def obstruction(self, box, own_wall):
+        lo, hi = box
+        padded = (tuple(x - CLEARANCE for x in lo), tuple(x + CLEARANCE for x in hi))
+        for cell in self.cells_for(padded):
+            for (other_lo, other_hi), owner, kind in self.cells.get(cell, ()):
+                if owner != own_wall and all(
+                    lo[i] < other_hi[i] + CLEARANCE and hi[i] > other_lo[i] - CLEARANCE for i in range(3)
+                ):
+                    return kind
+        return None
+
+
+def hedge_mesh(name, seed, height, width):
+    rng = Random(seed)
+    vertices, faces, colours = [], [], []
+    leaf = ((.061, .105, .022), (.105, .166, .035), (.153, .218, .051), (.197, .257, .065))
+
+    def face(points, colour):
+        start = len(vertices)
+        vertices.extend(points)
+        faces.append(tuple(range(start, len(vertices))))
+        colours.extend((*colour, 1) for _ in points)
+
+    # Wood and foliage are modelled separately so the bottom has visible stems.
+    bark = (.086, .055, .026)
+    def stem(start, tip, radius):
+        section = [Vector((math.cos(i*math.tau/4), math.sin(i*math.tau/4), 0)) * radius for i in range(4)]
+        for a, b in zip(section, section[1:] + section[:1]):
+            face((start + a, start + b, tip + b*.28, tip + a*.28), bark)
+
+    for x in (-.72, -.44, -.09, .26, .58, .78):
+        start = Vector((x, rng.uniform(-.12, .12), 0))
+        tip = Vector((x + rng.uniform(-.22, .22), rng.uniform(-.30, .30), height * rng.uniform(.55, .76)))
+        stem(start, tip, rng.uniform(.023, .043))
+        for side in (-1, 1):
+            branch = start.lerp(tip, rng.uniform(.30, .63))
+            end = tip + Vector((rng.uniform(-.18, .18), side*.24, rng.uniform(-.13, .06)))
+            stem(branch, end, .018)
+
+    # Vary the height along each hedge and build a ragged silhouette from individual leaves.
+    for _ in range(1700):
+        x = rng.uniform(-1.05, 1.05)
+        span = math.sqrt(max(0, 1 - (x / 1.17)**4))
+        top = height * (.90 + .10 * math.sin(5*x + seed) + .04 * math.sin(13*x)) * span
+        z = rng.uniform(.19, max(.20, top))
+        fringe = (1 - .50 * (z / height)**3) * width * span
+        y = rng.uniform(-fringe, fringe)
+        origin = Vector((x, y, z))
+        angle = rng.uniform(0, math.tau)
+        tip = Vector((math.cos(angle), math.sin(angle), rng.uniform(-.85, .85))).normalized()
+        length = rng.uniform(.092, .220)
+        half_leaf = tip.cross(Vector((0, 0, 1))).normalized() * length * .53
+        tint = rng.choice(leaf)
+        face((origin - tip*length*.40, origin + half_leaf,
+              origin + tip*length*.60 + Vector((0, 0, .022)), origin - half_leaf), tint)
+
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(vertices, [], faces)
+    attr = mesh.color_attributes.new(name='Hedge foliage', type='BYTE_COLOR', domain='POINT')
+    attr.data.foreach_set('color', [channel for colour in colours for channel in colour])
+    material = bpy.data.materials.get('Field hedge leaves')
+    if material is None:
+        material = bpy.data.materials.new('Field hedge leaves')
+        material.use_nodes = True
+        colour = material.node_tree.nodes.new('ShaderNodeVertexColor')
+        colour.layer_name = attr.name
+        material.node_tree.links.new(colour.outputs['Color'],
+                                     material.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
+    mesh.materials.append(material)
+    return mesh, corner_points(*bounds(vertices))
+
+
+def index_woodland(path, clearance):
+    if not path.is_file():
+        return
+    with path.open('rb') as source:
+        _, _, _, size, tag = struct.unpack('<4sIII4s', source.read(20))
+        if tag != b'JSON':
+            raise ValueError(f'Invalid woodland GLB: {path}')
+        gltf = json.loads(source.read(size))
+    foliage = {}
+    for i, mesh in enumerate(gltf['meshes']):
+        if mesh['name'].startswith(('Understorey leaves', 'Young hazel', 'Canopy leaves')):
+            positions = [gltf['accessors'][p['attributes']['POSITION']] for p in mesh['primitives']]
+            lo = [min(p['min'][axis] for p in positions) for axis in range(3)]
+            hi = [max(p['max'][axis] for p in positions) for axis in range(3)]
+            foliage[i] = corner_points(lo, hi)
+    for node in gltf['nodes']:
+        corners = foliage.get(node.get('mesh'))
+        if corners is None:
+            continue
+        qx, qy, qz, qw = node.get('rotation', (0, 0, 0, 1))
+        transform = Matrix.LocRotScale(Vector(node.get('translation', (0, 0, 0))),
+                                      Quaternion((qw, qx, qy, qz)), Vector(node.get('scale', (1, 1, 1))))
+        points = [transform @ p for p in corners]
+        clearance.add(bounds((p.x, -p.z, p.y) for p in points), None, 'woodland foliage')
+
+
+def guide_stations(points):
+    """Sample separate runs by distance, preserving the original breaks."""
+    points = [Vector(point) for point in points]
+    lengths = [(b-a).length for a,b in zip(points,points[1:])]
+    travelled, station = 0.0, 2.35
+    limit = sum(lengths)-2.35
+    for a,b,length in zip(points,points[1:],lengths):
+        if length < .001:
+            continue
+        while station < min(travelled+length,limit):
+            yield a.lerp(b,(station-travelled)/length), math.atan2(b.y-a.y,b.x-a.x)
+            station += 2.4
+        travelled += length
+
+
+def separated(first, second, axes):
+    for axis in axes:
+        a,b = [q.xy.dot(axis) for q in first],[q.xy.dot(axis) for q in second]
+        if max(a)+CLEARANCE <= min(b) or max(b)+CLEARANCE <= min(a):
+            return True
+    return False
+
+
+def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, approaches, owners, woodland, layout=None):
+    clearance = Clearance()
+    walls = [obj for obj in world.objects if obj.type == 'MESH' and 'dry stone field wall' in obj.name.lower()]
+    guides = {} if layout is None else json.loads(layout.get('editor_inferred_hedge_guides','{}'))
+    for runs in guides.values():
+        for run in runs:
+            for a,b in zip(run,run[1:]):
+                lo,hi = bounds((a,b))
+                clearance.active.update(clearance.cells_for(((lo[0]-4,lo[1]-4),(hi[0]+4,hi[1]+4))))
+    for wall in walls:
+        lo, hi = bounds(wall.matrix_world @ Vector(p) for p in wall.bound_box)
+        clearance.active.update(clearance.cells_for(((lo[0]-4, lo[1]-4), (hi[0]+4, hi[1]+4))))
+    for obj in world.objects:
+        if obj == terrain_mesh or obj.type not in ('MESH', 'CURVE', 'FONT'):
+            continue
+        if obj.hide_render:
+            continue
+        if obj.get('asset_role') == 'detail' and obj.dimensions.z < .28:
+            continue  # Low ground cover can grow below a hedge.
+        box = bounds(obj.matrix_world @ Vector(p) for p in obj.bound_box)
+        if not any(cell in clearance.active for cell in clearance.cells_for(box)):
+            continue
+        # Low-level water planes are clipped by the terrain. Still check exposed streams.
+        if box[1][2] < 1.3 and ('water' in obj.name.lower() or 'ebb' in obj.name.lower()):
+            continue
+        if (obj.type == 'MESH' and obj.get('asset_role') not in ('tree', 'detail', 'house', 'church', 'trade')
+                and max(box[1][i]-box[0][i] for i in range(2)) > 28):
+            vertices = [obj.matrix_world @ v.co for v in obj.data.vertices]
+            for face in obj.data.polygons:
+                clearance.add(bounds(vertices[i] for i in face.vertices), obj.name, 'world geometry')
+        else:
+            clearance.add(box, obj.name, 'world geometry')
+    for door, _, _, _ in owners:
+        p = Vector(door['entry_outside'])
+        clearance.add(((p.x-1.65, p.y-1.65, p.z-.45), (p.x+1.65, p.y+1.65, p.z+2.35)), door.name, 'entrances')
+    index_woodland(woodland, clearance)
+
+    use_layout = layout is not None and layout.get('editor_has_hedgerows')
+    variants = [] if use_layout else [hedge_mesh(*variant) for variant in HEDGE_VARIANTS]
+    collection = bpy.data.collections.new('Field hedgerows')
+    world.collection.children.link(collection)
+    road = mask_sampler(terrain, roads)
+    path = mask_sampler(terrain, approaches)
+    rng = Random(48131)
+    down = Vector((0, 0, -1))
+    ray_top = float(terrain.heights.max()) + 5
+    rejected = Counter()
+    sections = []
+
+    def add_section(name, boundary, mesh, matrix, box, inferred=False):
+        obj = bpy.data.objects.new(name, mesh)
+        collection.objects.link(obj)
+        obj.matrix_world = matrix
+        obj['asset_role'] = 'detail'
+        obj['replacement_source'] = 'generated field hedgerow'
+        obj['collision_kind'] = 'none'
+        clearance.add(box, boundary, 'other hedge')
+        sections.append({'name': obj.name, 'guide' if inferred else 'wall': boundary, 'model': mesh.name,
+                         'bounds': box, 'matrix': [list(row) for row in matrix]})
+
+    def clear_route(matrix, box):
+        p = matrix.translation.xy
+        radius = max((Vector(corner).xy-p).length for corner in corner_points(*box))
+        return max(road(p, radius+.20), path(p, radius+.20)) <= .045
+
+    def seat(matrix):
+        p = matrix.translation
+        hit, _, _, _ = terrain_surface.ray_cast(Vector((p.x,p.y,ray_top)), down)
+        if hit is None or hit.z < 1.6:
+            return False
+        matrix.translation.z = hit.z-.11
+        return True
+
+    if use_layout:
+        walls_by_name = {wall.name: wall for wall in walls}
+        accepted = defaultdict(list)
+        for marker in sorted(layout.objects, key=lambda obj: obj.name):
+            if not marker.get('editor_field_hedge') or not marker.get('editor_enabled', True):
+                continue
+            wall = walls_by_name.get(marker.get('editor_field_hedge'))
+            if wall is None:
+                rejected['missing wall'] += 1
+                continue
+            matrix = marker.matrix_world.copy()
+            if not seat(matrix):
+                rejected['terrain'] += 1
+                continue
+            corners = [matrix@Vector(v) for v in marker.bound_box]
+            box = bounds(corners)
+            axes = [matrix.to_3x3().col[axis].xy.normalized() for axis in (0,1)]
+
+            wall_vertices = [wall.matrix_world@v.co for v in wall.data.vertices]
+            if (not separated(corners, wall_vertices, axes)
+                    or any(not separated(corners, other, axes+other_axes) for other,other_axes in accepted[wall.name])
+                    or clearance.obstruction(box, wall.name) or not clear_route(matrix, box)):
+                rejected['edited placement without clearance'] += 1
+                continue
+            add_section(marker.get('editor_field_hedge_name',marker.name), wall.name, marker.data, matrix, box)
+            accepted[wall.name].append((corners,axes))
+
+    for wall in sorted(walls, key=lambda obj: obj.name) if not use_layout else ():
+        points = np.array([(wall.matrix_world @ v.co).xy for v in wall.data.vertices])
+        centre = points.mean(axis=0)
+        tangent, sideways = np.linalg.svd(points-centre, full_matrices=False)[2]
+        frame = (points-centre) @ np.array([tangent, sideways]).T
+        left, near = frame.min(axis=0)
+        right, far = frame.max(axis=0)
+        if right - left < 7.0 or (far - near) * 3 > right - left:
+            continue
+        runs = []
+        for a,b,*_ in json.loads(wall.get('editor_boundary_spans','[]')):
+            a,b = np.array((wall.matrix_world@Vector(a)).xy),np.array((wall.matrix_world@Vector(b)).xy)
+            if runs and np.linalg.norm(runs[-1][-1]-a)<.045:
+                runs[-1].append(b)
+            else:
+                runs.append([a,b])
+        limits = [(min(values)+2.55,max(values)-2.55)
+                  for run in runs if len(run)>1 for values in [(np.array(run)-centre)@tangent]]
+        angle = math.atan2(tangent[1], tangent[0])
+        # Compare both shoulders and plant the side with the longest clear row.
+        candidates = []
+        for side in (-1, 1):
+            row = []
+            edge = far if side > 0 else near
+            for station in np.arange(left + 3.7, right - 3.2, 2.5):
+                if runs and not any(a <= station <= b for a,b in limits):
+                    continue
+                mesh, corners = rng.choice(variants)
+                width = max(abs(p.y) for p in corners)
+                p = Vector(centre + tangent*station + sideways*(edge + side*(width + .28)))
+                hit, _, _, _ = terrain_surface.ray_cast(Vector((p.x, p.y, ray_top)), down)
+                if hit is None or hit.z < 1.6:
+                    rejected['terrain'] += 1
+                    continue
+                slope = [terrain.height(*(p + Vector(offset))) for offset in ((1,0), (-1,0), (0,1), (0,-1))]
+                if max(slope) - min(slope) > .72:
+                    rejected['terrain'] += 1
+                    continue
+                scale = Vector((rng.uniform(.87, .99), 1, rng.uniform(.89, 1.10)))
+                matrix = Matrix.LocRotScale(Vector((p.x, p.y, hit.z - .11)), Quaternion((0, 0, 1), angle), scale)
+                box = bounds(matrix @ v for v in corners)
+                if not clear_route(matrix, box):
+                    rejected['routes and yards'] += 1
+                    continue
+                rejection = clearance.obstruction(box, wall.name)
+                if rejection:
+                    rejected[rejection] += 1
+                    continue
+                row.append((station, mesh, matrix, box))
+            candidates.append(row)
+        row = max(candidates, key=len)
+        # A stray single module reads as random scrub instead of a boundary.
+        if len(row) < 2:
+            continue
+        for station, mesh, matrix, box in row:
+            if clearance.obstruction(box, wall.name):
+                continue
+            # On the same wall, the 2.5 m spacing already separates the scaled sections.
+            add_section(f'Field hedge | {wall.name} | {station:.2f}', wall.name, mesh, matrix, box)
+
+    accepted = defaultdict(list)
+
+    def place_inferred(name, guide, mesh, local_corners, matrix):
+        if not seat(matrix):
+            rejected['inferred terrain'] += 1
+            return
+        corners = [matrix @ p for p in local_corners]
+        box = bounds(corners)
+        axes = [matrix.to_3x3().col[axis].xy.normalized() for axis in (0,1)]
+        if not clear_route(matrix, box):
+            rejected['inferred road or yard'] += 1
+            return
+        obstruction = clearance.obstruction(box, guide)
+        if obstruction:
+            rejected['inferred '+obstruction] += 1
+            return
+        if any((matrix.translation-centre).xy.length_squared < 16
+               and not separated(corners, other, axes+other_axes)
+               for centre,other,other_axes in accepted[guide]):
+            rejected['inferred bend spacing'] += 1
+            return
+        add_section(name, guide, mesh, matrix, box, inferred=True)
+        accepted[guide].append((matrix.translation.copy(),corners,axes))
+
+    if guides and layout.get('editor_has_inferred_hedgerows'):
+        for marker in sorted(layout.objects, key=lambda obj: obj.get('editor_field_hedge_name', obj.name)):
+            guide = marker.get('editor_inferred_hedge')
+            if not guide or not marker.get('editor_enabled',True):
+                continue
+            place_inferred(marker.get('editor_field_hedge_name',marker.name),guide,marker.data,
+                           [Vector(p) for p in marker.bound_box],marker.matrix_world.copy())
+    elif guides:
+        hedge_meshes = {obj.data.name:obj.data for obj in layout.objects if obj.get('editor_field_hedge')}
+        inferred_variants = []
+        for variant in HEDGE_VARIANTS:
+            mesh = hedge_meshes.get(variant[0])
+            inferred_variants.append((mesh,corner_points(*bounds(v.co for v in mesh.vertices)))
+                                     if mesh is not None else hedge_mesh(*variant))
+        inferred_rng = Random(7753)
+        slope_offsets = [Vector(v) for v in ((1,0),(-1,0),(0,1),(0,-1))]
+        for source, runs in sorted(guides.items()):
+            for index, points in enumerate(runs):
+                guide = f'{source}.{index+1}'
+                for station,(p,yaw) in enumerate(guide_stations(points)):
+                    levels = [terrain.height(*(p+offset)) for offset in slope_offsets]
+                    if max(levels)-min(levels) > .95:
+                        rejected['inferred steep ground'] += 1
+                        continue
+                    mesh,corners = inferred_rng.choice(inferred_variants)
+                    scale = Vector((inferred_rng.uniform(.92,.99),inferred_rng.uniform(.92,1.06),inferred_rng.uniform(.88,1.12)))
+                    matrix = Matrix.LocRotScale(Vector((p.x,p.y,0)),Quaternion((0,0,1),yaw),scale)
+                    place_inferred(f'Field hedge | Inferred {guide} | {station:03}',guide,mesh,corners,matrix)
+
+    return {'sections': len(sections), 'walls': len({s['wall'] for s in sections if 'wall' in s}),
+            'inferred_sections': sum('guide' in s for s in sections),
+            'inferred_runs': len({s['guide'] for s in sections if 'guide' in s}),
+            'models': sorted({s['model'] for s in sections}), 'rejected': dict(rejected), 'placements': sections}

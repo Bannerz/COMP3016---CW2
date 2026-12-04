@@ -42,6 +42,7 @@ uniform float uSkyTime;
 uniform int uMapTextureMode;
 const int FIRE_AMBER = 10;
 const int FIRE_GOLD = 11;
+const int FOREST_CARD = 14;
 
 uniform bool uMapPreview;
 uniform mat4 uModel;
@@ -162,6 +163,13 @@ void main()
         } else if (uWoodlandInstances || uMapInstances) {
             world = vec3(dot(aWoodlandRowX, localPosition), dot(aWoodlandRowY, localPosition),
                 dot(aWoodlandRowZ, localPosition));
+            if (uMapTextureMode == FOREST_CARD) {
+                vec3 base = vec3(aWoodlandRowX.w, aWoodlandRowY.w, aWoodlandRowZ.w);
+                vec2 eye = uMapEye.xz - base.xz;
+                vec2 right = normalize(vec2(eye.y, -eye.x));
+                world = base + vec3(right.x * aPosition.x * aWoodlandRowX.x,
+                    aPosition.y * aWoodlandRowY.y, right.y * aPosition.x * aWoodlandRowX.x);
+            }
             if (uWoodlandInstances) {
                 vec2 root = vec2(aWoodlandRowX.w, aWoodlandRowZ.w);
                 float leafTone = fract(dot(fract(root * vec2(0.037, 0.061)), vec2(7.13, 3.71)));

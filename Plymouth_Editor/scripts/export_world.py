@@ -70,7 +70,7 @@ with open(os.path.join(ASSETS,'colliders.bin'),'wb') as f:
   me = o.data
   me.calc_loop_triangles()
   # The field walls and farm enclosures share the same inward-facing source mesh.
-  reverse_winding = (
+  reverse_winding = not o.get('editor_outward_wall_normals') and (
       o.name.startswith('Dry stone field wall')
       or any(part in o.name for part in (
           'west and north enclosure',

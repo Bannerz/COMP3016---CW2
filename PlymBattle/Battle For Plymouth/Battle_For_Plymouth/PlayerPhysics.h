@@ -23,6 +23,7 @@ class PlayerPhysics {
     // The static ground actor owns the heightfield for the lifetime of this view.
     physx::PxHeightFieldGeometry groundGeometry;
     physx::PxVec3 groundOrigin{0.0f};
+    physx::PxBounds3 walkBounds = physx::PxBounds3::empty();
     int lastRow = 0, lastColumn = 0;
     physx::PxRigidStatic* triangleActor = nullptr;
     std::vector<physx::PxRigidStatic*> boxActors;
@@ -40,6 +41,7 @@ class PlayerPhysics {
 
 
     bool loadInteriorColliders(const char* path);
+    bool createWorldBoundary();
 
 public:
     physx::PxBounds3 terrainBounds() const;

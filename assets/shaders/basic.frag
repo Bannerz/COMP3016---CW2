@@ -67,6 +67,8 @@ const int FIRE_AMBER = 10;
 const int FIRE_GOLD = 11;
 const int OCEAN = 12;
 const int STREAM = 13;
+const int FOREST_CARD = 14;
+const int DEVON_BANK = 15;
 const float TREE_ALPHA_CUTOFF = 0.32;
 const float CLOUD_HEIGHT = 1500.0;
 const float CLOUD_PERIOD = 24.0;
@@ -147,6 +149,43 @@ float groundNoise(vec2 position)
 {
     vec2 cell = floor(position);
     return blendNoise(fract(position), cell, cell + 1.0);
+}
+
+vec3 devonCoping(vec2 position, float pixelWidth)
+{
+    // Use a horizontal projection so joints don't turn into stripes on the wall top.
+    vec2 p = position * 3.1;
+    vec2 warped = p + 0.23 * vec2(groundNoise(p * 1.4), groundNoise(p * 1.4 + 23.0));
+    vec2 cell = floor(warped);
+    vec2 local = fract(warped);
+    float nearest = 4.0;
+    float next = 4.0;
+    float tone = 0.5;
+    for (int z = -1; z <= 1; ++z) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 offset = vec2(x, z);
+            vec2 key = cell + offset;
+            vec2 centre = 0.17 + 0.66 * vec2(groundRandom(key + 13.0), groundRandom(key + 41.0));
+            vec2 delta = local - offset - centre;
+            float distance = dot(delta, delta);
+            if (distance < nearest) {
+                next = nearest;
+                nearest = distance;
+                tone = groundRandom(key + 7.0);
+            } else {
+                next = min(next, distance);
+            }
+        }
+    }
+    float edge = sqrt(next) - sqrt(nearest);
+    float visible = 1.0 - smoothstep(0.20, 0.85, pixelWidth);
+    float joint = (1.0 - smoothstep(0.018, 0.09 + pixelWidth * 0.35, edge)) * visible;
+    vec3 stone = mix(vec3(0.17, 0.159, 0.136), vec3(0.37, 0.350, 0.304),
+        mix(0.5, tone, visible));
+    stone *= 0.81 + 0.29 * groundNoise(position * 16.0) + 0.12 * groundNoise(position * 37.0);
+    float moss = smoothstep(0.55, 0.78, groundNoise(position * 1.7)) * (0.15 + 0.53 * joint);
+    stone = mix(stone, vec3(0.078, 0.105, 0.044), moss);
+    return mix(stone, vec3(0.082, 0.073, 0.056), joint * 0.64);
 }
 
 float materialNoise(vec2 uv, float cells)
@@ -574,7 +613,9 @@ vec4 waterColor(bool stream)
         vec2 flowing = current - vec2(t * 0.90, 0.0);
         vec3 ripples = waterWave(flowing, vec2(2.6, 0.9), 0.0, 0.033)
                      + waterWave(flowing, vec2(4.4, -2.1), t * 0.32, 0.018)
-                     + waterWave(flowing, vec2(1.25, 2.9), -t * 0.39, 0.023);
+                     + waterWave(flowing, vec2(1.25, 2.9), -t * 0.39, 0.023)
+                     + waterWave(flowing, vec2(11.4, 3.2), t * 0.87, 0.007)
+                     + waterWave(flowing, vec2(17.1, -6.8), t * 0.48, 0.004);
         vec2 slope = along * ripples.x + across * ripples.y;
         normal = normalize(vec3(-slope.x, 1.0, -slope.y));
         float flecks = groundNoise(flowing * vec2(0.95, 1.7));
@@ -590,17 +631,24 @@ vec4 waterColor(bool stream)
         foam = smoothstep(0.73, 0.96, flecks + 1.8 * ripples.z)
             * (0.10 + 0.34 * brightWater) * (1.0 - smoothstep(70.0, 160.0, length(vPosition - uMapEye)));
     } else {
-        vec3 swell = waterWave(position, vec2(0.37, 0.14), t * 0.91, 0.135)
-                   + waterWave(position, vec2(-0.42, 0.59), t * 1.34, 0.094)
-                   + waterWave(position, vec2(1.22, 0.82), t * 1.98, 0.047)
-                   + waterWave(position, vec2(-1.42, 2.56), t * 2.78, 0.027);
+        float chop = 0.78 + 0.46 * groundNoise(position * 0.062 + t * vec2(0.021, -0.017));
+        vec2 warp = vec2(groundNoise(position * 0.032 + vec2(8.0, t * 0.03)),
+            groundNoise(position * 0.039 - vec2(t * 0.025, 15.0))) - 0.5;
+        vec2 surge = position + 14.0 * warp;
+        vec3 swell = waterWave(surge, vec2(0.37, 0.14), t * 0.91, 0.18)
+                   + waterWave(surge, vec2(-0.42, 0.59), t * 1.34, 0.122)
+                   + chop * (waterWave(surge, vec2(1.22, 0.82), t * 1.98, 0.064)
+                   + waterWave(surge, vec2(-1.42, 2.56), t * 2.78, 0.031)
+                   + waterWave(surge, vec2(6.2, -4.3), t * 4.4, 0.013)
+                   + waterWave(surge, vec2(-11.3, -7.7), t * 6.5, 0.006));
+        swell *= 1.0 - 0.96 * smoothstep(115.0, 460.0, length(vPosition - uMapEye));
         normal = normalize(vec3(-swell.x, 1.0, -swell.y));
         float shallows = 1.0 - smoothstep(0.12, 5.4, depth);
         body = mix(vec3(0.016, 0.061, 0.091), vec3(0.070, 0.167, 0.147), shallows);
         body *= 0.95 + 0.28 * swell.z;
         float wash = sin(depth * 4.8 + swell.z * 6.0 + t * 1.50);
         float surf = (1.0 - smoothstep(0.10, 1.75, depth)) * smoothstep(0.48, 0.94, wash);
-        foam = 0.52 * surf + 0.11 * smoothstep(0.19, 0.27, swell.z);
+        foam = 0.52 * surf + 0.18 * smoothstep(0.23, 0.35, swell.z);
     }
 
     vec3 toEye = normalize(uMapEye - vPosition);
@@ -616,6 +664,37 @@ vec4 waterColor(bool stream)
     colour += vec3(0.95, 0.67, 0.32) * glint * exposure * (0.32 + 0.55 * grazing);
     colour = mix(colour, vec3(0.61, 0.67, 0.63) * (0.61 + 0.39 * exposure), clamp(foam, 0.0, 1.0));
     return outdoorColor(displayColor(colour));
+}
+
+vec3 distantLandscape(vec3 ray)
+{
+    vec3 sky = skyColor(ray);
+    if (!uMapPreview) return sky;
+    // Only runs in pixels left by the actual map. The sea therefore joins the
+    // flat ocean mesh naturally instead of ending at the map's rectangular edge.
+    float depression = -ray.y;
+    if (depression > 0.0 && uMapEye.y > 0.45) {
+        float seaDistance = (uMapEye.y - 0.45) / depression;
+        vec3 surface = vec3(0.027, 0.090, 0.122);
+        float skyReflection = 0.026 + 0.80 * pow(1.0 - depression, 5.0);
+        vec3 reflection = horizonLight(vec3(ray.x, depression, ray.z));
+        float air = 1.0 - exp2(-seaDistance * 0.00115);
+        sky = mix(mix(surface, reflection, skyReflection), reflection, air);
+    }
+
+    // Plymouth opens to the sea in the south. Low, layered ridges continue
+    // the county behind the playable terrain to the north.
+    float heading = atan(ray.x, -ray.z);
+    float inland = 1.0 - smoothstep(0.88, 1.52, abs(heading));
+    if (inland <= 0.0) return sky;
+    float crests = sin(heading * 8.1 + 0.7) * 0.26 + sin(heading * 19.0 - 1.8) * 0.12
+        + sin(heading * 37.0 + 0.9) * 0.05;
+    float distantRidge = ((96.0 + crests * 86.0) * inland - uMapEye.y) / 6300.0;
+    float nearerRidge = ((68.0 + crests * 68.0) * inland - uMapEye.y) / 3200.0;
+    float farLand = inland * (1.0 - smoothstep(distantRidge - 0.0012, distantRidge + 0.0012, ray.y));
+    float nearLand = inland * (1.0 - smoothstep(nearerRidge - 0.0014, nearerRidge + 0.0014, ray.y));
+    sky = mix(sky, mix(vec3(0.24, 0.31, 0.29), horizonLight(ray), 0.57), farLand);
+    return mix(sky, mix(vec3(0.14, 0.20, 0.16), horizonLight(ray), 0.38), nearLand);
 }
 
 vec3 fireLighting(vec3 normal)
@@ -667,7 +746,7 @@ void main()
     }
 
     if (uSkyPass) {
-        fragColor = vec4(displayColor(skyColor(normalize(vPosition))), 1.0);
+        fragColor = vec4(displayColor(distantLandscape(normalize(vPosition))), 1.0);
         return;
     }
 
@@ -711,6 +790,12 @@ void main()
     }
 
     if (uMapPreview) {
+        if (uMapTextureMode == FOREST_CARD) {
+            vec4 card = texture(uBaseColor, vUV);
+            if (card.a < 0.37) discard;
+            fragColor = outdoorColor(displayColor(card.rgb * (0.82 + 0.18 * cloudSunlight())));
+            return;
+        }
         vec3 tint = vMapColor * uMapTint;
         if (uMapTextureMode == FIRE_AMBER || uMapTextureMode == FIRE_GOLD) {
             vec3 hot = uMapTextureMode == FIRE_GOLD ? vec3(1.0, 0.83, 0.24) : vec3(1.0, 0.24, 0.019);
@@ -736,11 +821,51 @@ void main()
             vec3 albedo = texture(uBaseColor, vUV).rgb;
             vec3 surfaceNormal = normal;
             shadeGround(albedo, surfaceNormal);
+            float slopeRock = (1.0 - smoothstep(0.66, 0.88, normal.y)) * smoothstep(1.3, 4.0, vPosition.y);
+            float strata = sin(vPosition.y * 2.8 + 1.8 * groundNoise(vPosition.xz * 0.14));
+            vec3 bedrock = mix(vec3(0.115, 0.119, 0.101), vec3(0.23, 0.214, 0.18), strata * 0.5 + 0.5);
+            vec2 headlandOffset = (vPosition.xz - vec2(618.0, 1280.0)) / vec2(116.0, 125.0);
+            float headland = 1.0 - smoothstep(0.96, 1.21, length(headlandOffset));
+            if (headland > 0.0) {
+                // Tilt and break the exposed limestone beds across the headland face.
+                float alongCliff = dot(vPosition.xz, vec2(0.26, 0.97));
+                float bedding = vPosition.y + dot(vPosition.xz - vec2(618.0, 1280.0), vec2(0.10, -0.035));
+                bedding += 3.4 * (groundNoise(vPosition.xz * 0.11) - 0.5);
+                vec2 rockPlane = vec2(alongCliff, bedding);
+                float blocks = groundNoise(rockPlane * vec2(0.43, 0.68));
+                float grit = groundNoise(rockPlane * vec2(2.9, 3.8));
+                float joint = abs(fract(bedding * 0.62 + 0.21 * blocks) - 0.5);
+                float crevice = 1.0 - smoothstep(0.03, 0.16, joint);
+                vec3 limestone = mix(vec3(0.18, 0.174, 0.149), vec3(0.34, 0.326, 0.292), blocks);
+                limestone *= (0.88 + 0.19 * grit) * (1.0 - 0.36 * crevice);
+                bedrock = mix(bedrock, limestone, headland);
+                float exposedFace = (1.0 - smoothstep(0.64, 0.87, normal.y)) * smoothstep(1.8, 5.8, vPosition.y);
+                slopeRock = mix(slopeRock, exposedFace, headland);
+            }
+            albedo = mix(albedo, bedrock, slopeRock * 0.91);
             vec3 light = mapLighting(surfaceNormal, max(dot(surfaceNormal, uSunDirection), 0.0), normal);
             fragColor = outdoorColor(displayColor(albedo * tint * light));
             return;
         }
         vec3 light = mapLighting(normal, max(dot(normal, uSunDirection), 0.0), normal) + fireLighting(normal);
+        if (uMapTextureMode == DEVON_BANK) {
+            float along = abs(normal.x) > abs(normal.z) ? vPosition.z : vPosition.x;
+            float height = vPosition.y + 0.09 * groundNoise(vPosition.xz * 1.8);
+            float course = floor(height * 4.0);
+            vec2 stones = vec2(along * 1.9 + 0.54 * mod(course, 2.0)
+                + 0.22 * groundNoise(vec2(along * 0.4, course)), height * 4.0);
+            vec2 seam = min(fract(stones), 1.0 - fract(stones));
+            float joint = 1.0 - smoothstep(0.02, 0.085, min(seam.x, seam.y));
+            float variety = groundNoise(floor(stones) + 0.43);
+            vec3 stone = mix(vec3(0.14, 0.133, 0.111), vec3(0.30, 0.263, 0.204), variety);
+            stone *= 0.73 + 0.49 * groundNoise(vPosition.xz * 7.2 + height * 3.4);
+            stone = mix(stone, vec3(0.072, 0.058, 0.040), joint * 0.82);
+            float coping = smoothstep(0.56, 0.86, normal.y);
+            float pixelWidth = length(fwidth(vPosition.xz * 3.1));
+            if (coping > 0.0) stone = mix(stone, devonCoping(vPosition.xz, pixelWidth), coping);
+            fragColor = outdoorColor(displayColor(stone * light));
+            return;
+        }
         if (uMapTextureMode == UV_TEXTURE || uMapTextureMode == LIMESTONE || uMapTextureMode == TREE_BARK) {
             vec3 albedo = texture(uBaseColor, vUV).rgb * tint;
             fragColor = outdoorColor(displayColor(albedo * light));

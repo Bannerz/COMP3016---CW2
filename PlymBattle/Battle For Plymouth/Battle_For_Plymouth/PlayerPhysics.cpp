@@ -229,6 +229,31 @@ physx::PxBounds3 PlayerPhysics::terrainBounds() const
     return ground ? ground->getWorldBounds(1.0f) : physx::PxBounds3::empty();
 }
 
+bool PlayerPhysics::createWorldBoundary()
+{
+    using namespace physx;
+    const auto bounds = terrainBounds();
+    constexpr float thickness = 0.7f;
+    const auto extent = bounds.getExtents();
+    const PxVec3 inset(std::min(65.0f, extent.x * 0.08f), 0,
+        std::min(65.0f, extent.z * 0.08f));
+    walkBounds = PxBounds3(bounds.minimum + inset, bounds.maximum - inset);
+    const auto centre = walkBounds.getCenter();
+    const auto size = walkBounds.getExtents();
+    const float height = size.y + 45.0f;
+    const auto wall = [&](const PxVec3& position, const PxBoxGeometry& shape) {
+        auto* actor = PxCreateStatic(*physics, PxTransform(position), shape, *material);
+        if (!actor) return false;
+        scene->addActor(*actor);
+        boxActors.push_back(actor);
+        return true;
+    };
+    return wall(centre + PxVec3(size.x + thickness, 0, 0), PxBoxGeometry(thickness, height, size.z + thickness))
+        && wall(centre - PxVec3(size.x + thickness, 0, 0), PxBoxGeometry(thickness, height, size.z + thickness))
+        && wall(centre + PxVec3(0, 0, size.z + thickness), PxBoxGeometry(size.x + thickness, height, thickness))
+        && wall(centre - PxVec3(0, 0, size.z + thickness), PxBoxGeometry(size.x + thickness, height, thickness));
+}
+
 bool PlayerPhysics::sampleTerrain(float x, float z, float& height) const
 {
     if (!ground) return false;
@@ -401,6 +426,7 @@ bool PlayerPhysics::start(const char* terrainPath, const char* collidersPath,
     if (!manager) return false;
 
     if (!loadInteriorColliders(interiorsPath)) return false;
+    if (!createWorldBoundary()) return false;
 
     PxCapsuleControllerDesc capsule;
     capsule.radius = 0.28f;
@@ -422,6 +448,10 @@ bool PlayerPhysics::trySetFeet(const physx::PxVec3& position, float maximumDrop)
     using namespace physx;
 
     if (!controller || !position.isFinite()) return false;
+    constexpr float clearance = 0.4f;
+    if (position.x < walkBounds.minimum.x + clearance || position.x > walkBounds.maximum.x - clearance ||
+        position.z < walkBounds.minimum.z + clearance || position.z > walkBounds.maximum.z - clearance)
+        return false;
 
     const auto* capsule = static_cast<const PxCapsuleController*>(controller);
     const PxCapsuleGeometry geometry(capsule->getRadius(), capsule->getHeight() * 0.5f);
@@ -487,10 +517,19 @@ void PlayerPhysics::update(float vx, float vz, bool jump, float dt)
         // minimum distance. Keep testing the ground while we have support.
         if (grounded && verticalSpeed <= 0.0f)
             verticalMove = std::min(verticalMove, -2.0f * minimumMove);
+        const PxVec3 travel(vx * step, verticalMove, vz * step);
+        const bool followingGround = grounded && verticalSpeed <= 0.0f && !jump;
         PxControllerCollisionFlags hit = controller->move(
-            PxVec3(vx * step, verticalMove, vz * step),
+            travel,
             minimumMove, step, PxControllerFilters());
 
+        // Gravity alone drops less than a sprinting capsule travels down a slope.
+        const float horizontal = std::sqrt(travel.x * travel.x + travel.z * travel.z);
+        if (followingGround && horizontal > minimumMove &&
+            !hit.isSet(PxControllerCollisionFlag::eCOLLISION_DOWN)) {
+            const float snap = std::min(0.16f, horizontal * 0.85f + 0.015f);
+            hit |= controller->move(PxVec3(0, -snap, 0), minimumMove, step, PxControllerFilters());
+        }
         grounded = hit.isSet(PxControllerCollisionFlag::eCOLLISION_DOWN);
         if (grounded && verticalSpeed < 0.0f) verticalSpeed = 0.0f;
         if (hit.isSet(PxControllerCollisionFlag::eCOLLISION_UP) &&

@@ -162,18 +162,24 @@ void GrassRenderer::populate(const PlayerPhysics& player, int chunkX, int chunkZ
     if (originX > planted.maximum.x || originX + chunkSize < planted.minimum.x ||
         originZ > planted.maximum.z || originZ + chunkSize < planted.minimum.z) return;
 
-    constexpr float spacing = chunkSize / cellsPerSide;
-    for (int row = 0; row < cellsPerSide; ++row) {
-        for (int column = 0; column < cellsPerSide; ++column) {
+    const float townDistance = std::hypot(originX + chunkSize * 0.5f + 77.0f,
+        originZ + chunkSize * 0.5f - 141.0f);
+    const int samples = townDistance < 230.0f ? 144 : cellsPerSide;
+    const float spacing = chunkSize / samples;
+    for (int row = 0; row < samples; ++row) {
+        for (int column = 0; column < samples; ++column) {
             // Seed each cell independently so density edits keep the surviving tufts in place.
             std::uint32_t seed = std::uint32_t(chunkX) * 0x85ebca6bu ^
-                std::uint32_t(chunkZ) * 0xc2b2ae35u ^ std::uint32_t(row * cellsPerSide + column);
+                std::uint32_t(chunkZ) * 0xc2b2ae35u ^ std::uint32_t(row * samples + column);
             const float x = originX + (column + randomUnit(seed)) * spacing;
             const float z = originZ + (row + randomUnit(seed)) * spacing;
-            const float painted = density(x, z, mask);
+            const float painted = density(x, z, mask) * (1.0f - density(x, z, pathMask));
             if (painted <= 0.0f) continue;
             const float shaded = density(x, z, woodlandMask) * std::min(painted * 5.0f, 1.0f);
-            const float coverage = std::max(painted, shaded * 0.96f);
+            // The grass mask still controls paths, yards and footprints in town.
+            const float town = std::max(0.0f, std::min(1.0f,
+                (350.0f - std::hypot(x + 77.0f, z - 141.0f)) / 220.0f));
+            const float coverage = std::min(1.0f, std::max(painted * (1.0f + 0.52f * town), shaded * 0.96f));
             if (randomUnit(seed) >= coverage) continue;
 
             float y, heightX, heightZ;
@@ -185,7 +191,8 @@ void GrassRenderer::populate(const PlayerPhysics& player, int chunkX, int chunkZ
             if (riseX * riseX + riseZ * riseZ > 0.65f * 0.65f) continue;
 
             const float yaw = tau * randomUnit(seed);
-            const float scale = (0.64f + 0.64f * randomUnit(seed)) * (0.84f + 0.22f * coverage);
+            const float scale = (0.64f + 0.64f * randomUnit(seed)) * (0.84f + 0.22f * coverage)
+                * (1.0f + 0.32f * town);
             constexpr float edgeDistance = 1.6f;
             const float nearby = std::min({density(x - edgeDistance, z, mask), density(x + edgeDistance, z, mask),
                 density(x, z - edgeDistance, mask), density(x, z + edgeDistance, mask)});
@@ -197,7 +204,7 @@ void GrassRenderer::populate(const PlayerPhysics& player, int chunkX, int chunkZ
             if (choice < broadLeaves) growth = WoodlandLeaves;
             else if (remaining < 0.035f + verge * 0.10f) growth = SeedHeads;
             else if (remaining < 0.15f + verge * 0.23f) growth = BentGrasses;
-            else if (remaining < 0.44f + verge * 0.20f) growth = Meadow;
+            else if (remaining < 0.44f + verge * 0.20f + town * 0.20f) growth = Meadow;
             tufts.push_back({{x, y - 0.025f, z, scale, std::cos(yaw), std::sin(yaw),
                 randomUnit(seed), randomUnit(seed), riseX, riseZ},
                 randomUnit(seed), 12.0f + 6.0f * randomUnit(seed), growth});
@@ -210,13 +217,15 @@ int GrassRenderer::chunkAt(float coordinate)
     return static_cast<int>(std::floor(coordinate / chunkSize));
 }
 
-void GrassRenderer::load(const wchar_t* path, const PlayerPhysics& player, const wchar_t* woodlandPath)
+void GrassRenderer::load(const wchar_t* path, const PlayerPhysics& player, const wchar_t* woodlandPath,
+    const wchar_t* paths)
 {
     terrain = player.terrainBounds();
     if (terrain.isEmpty()) return;
     mask = MapTextures{}.loadDensityPng(path);
     if (mask.pixels.empty()) return;
     if (woodlandPath) woodlandMask = MapTextures{}.loadDensityPng(woodlandPath);
+    if (paths && std::ifstream(paths).good()) pathMask = MapTextures{}.loadDensityPng(paths);
     const float pixelWidth = (terrain.maximum.x - terrain.minimum.x) / mask.width;
     const float pixelDepth = (terrain.maximum.z - terrain.minimum.z) / mask.height;
     for (unsigned row = 0; row < mask.height; ++row) {
@@ -245,7 +254,7 @@ void GrassRenderer::load(const wchar_t* path, const PlayerPhysics& player, const
 }
 
 void GrassRenderer::draw(const PlayerPhysics& player, const physx::PxVec3& eye,
-    float yaw, float pitch, float aspect, GLint passLocation, GLint timeLocation, float time)
+    float yaw, float pitch, float aspect, GLint passLocation, GLint timeLocation, float time, float drawDistance)
 {
     const physx::PxVec3 range(drawDistance);
     const physx::PxBounds3 view(eye - range, eye + range);
@@ -276,7 +285,7 @@ void GrassRenderer::draw(const PlayerPhysics& player, const physx::PxVec3& eye,
     const float verticalSlope = std::tan(tau / 12.0f); // Half of the map's 60-degree vertical FOV.
     const float horizontalSlope = verticalSlope * aspect;
     // Allow for the tallest seed heads and wind movement at the edge of the viewport.
-    constexpr float tuftRadius = 0.86f;
+    constexpr float tuftRadius = 1.14f;
     const float horizontalPadding = tuftRadius * std::sqrt(1.0f + horizontalSlope * horizontalSlope);
     const float verticalPadding = tuftRadius * std::sqrt(1.0f + verticalSlope * verticalSlope);
     for (auto& model : models) {

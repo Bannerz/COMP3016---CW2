@@ -140,7 +140,7 @@ int main(int argc, char* argv[])
 
     SDL_Window* window = SDL_CreateWindow(
         "Battle for Plymouth", 960, 540,
-        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE
+        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
     );
     if (!window) {
         std::fprintf(stderr, "Window creation failed: %s\n", SDL_GetError());
@@ -424,6 +424,7 @@ int main(int argc, char* argv[])
             fire.load(shaderProgram, map, "assets/world/Interior_Fire.glb");
             map.loadWoodland("assets/terrain/Woodland_Cover.glb");
             map.loadWaterDepth("assets/world/terrain.bin");
+            map.loadForestCard(L"assets/terrain/Forest_Impostor.png");
         }
         sunShadows.create(shaderProgram);
         float groundRegion[4]{};
@@ -481,7 +482,8 @@ int main(int argc, char* argv[])
     if (canWalk && loading.update(0.92f, true)) {
         doors.load("assets/world/world.json", map, player);
         if (loading.update(0.96f, true)) {
-            grass.load(L"assets/terrain/Grass_Density.png", player, L"assets/terrain/Woodland_Cover.png");
+            grass.load(L"assets/terrain/Grass_Density.png", player, L"assets/terrain/Woodland_Cover.png",
+                L"assets/world/Access_Paths.png");
         }
         if (loading.update(0.98f, true)) {
             loadPeasants(map, player);
@@ -772,13 +774,13 @@ int main(int argc, char* argv[])
                 mapZ - std::cos(mapYaw) * lead);
             if (lead > 0.0f) player.sampleTerrain(shadowFocus.x, shadowFocus.z, shadowFocus.y);
             map.animate(worldSeconds);
-            sunShadows.render(map, modelLocation, shadowFocus, altitude);
+            sunShadows.render(map, modelLocation, shadowFocus, altitude, ui.shadows());
 
             fire.apply(aiVector3D(bobbedEyeX, bobbedEyeY, bobbedEyeZ));
             map.draw(modelLocation, mapTintLocation, mapTextureModeLocation,
-                aiVector3D(mapX, mapY, mapZ), mapYaw, mapPitch, aspect);
+                aiVector3D(mapX, mapY, mapZ), mapYaw, mapPitch, aspect, ui.viewDistance());
             grass.draw(player, physx::PxVec3(mapX, mapY, mapZ),
-                mapYaw, mapPitch, aspect, grassPassLocation, grassTimeLocation, seconds);
+                mapYaw, mapPitch, aspect, grassPassLocation, grassTimeLocation, seconds, ui.grassDistance());
 
             // Draw at the far plane so the depth test keeps the sky behind the world.
             glBindVertexArray(vao);
@@ -795,9 +797,10 @@ int main(int argc, char* argv[])
         }
 
         if (active && !flying && staminaFrame != 0 && pixelWidth > 0 && pixelHeight > 0) {
-            const float width = std::min(360.0f, pixelWidth * 0.8f);
+            const float hudScale = UiCanvas::scaleForViewport(float(pixelWidth), float(pixelHeight));
+            const float width = 360.0f * hudScale;
             const float height = width * 119.0f / 1000.0f;
-            const float margin = 16.0f;
+            const float margin = 16.0f * hudScale;
 
             glDisable(GL_DEPTH_TEST);
             glEnable(GL_BLEND);

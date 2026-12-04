@@ -24,14 +24,19 @@ class UiCanvas {
     GLint oldProgram = 0, oldVao = 0, oldUnit = 0, oldTexture = 0;
     bool depth = false, blend = false, cull = false;
     float width = 0, height = 0;
-    std::unordered_map<std::string, Label> labels;
+    std::unordered_map<int, std::unordered_map<std::string, Label>> labels;
     Label changingLabel;
     std::string changingText;
+    int changingHeight = 0;
 
-    static Label makeLabel(const std::string& text);
+    static Label makeLabel(const std::string& text, int pixelHeight);
+    void clearLabels();
     void quad(UiRect rect, UiColour colour, int style, GLuint texture = 0, float rotation = 0.0f);
 
 public:
+    static constexpr float designWidth = 960.0f;
+    static constexpr float designHeight = 540.0f;
+    static float scaleForViewport(float width, float height);
     bool create();
     void release();
     void begin(float viewportWidth, float viewportHeight);

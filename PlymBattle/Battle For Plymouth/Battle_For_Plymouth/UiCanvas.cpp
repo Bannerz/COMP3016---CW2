@@ -4,6 +4,7 @@
 #include "MapTextures.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -11,8 +12,6 @@
 #pragma comment(lib, "gdi32.lib")
 
 namespace {
-constexpr int labelHeight = 32;
-
 GLuint compile(GLenum kind, const char* source)
 {
     const GLuint shader = glCreateShader(kind);
@@ -32,6 +31,11 @@ GLuint compile(GLenum kind, const char* source)
 bool UiRect::contains(float px, float py) const
 {
     return px >= x && px < x + w && py >= y && py < y + h;
+}
+
+float UiCanvas::scaleForViewport(float width, float height)
+{
+    return std::min(width / designWidth, height / designHeight);
 }
 
 bool UiCanvas::create()
@@ -126,21 +130,23 @@ bool UiCanvas::create()
     return true;
 }
 
-UiCanvas::Label UiCanvas::makeLabel(const std::string& text)
+UiCanvas::Label UiCanvas::makeLabel(const std::string& text, int pixelHeight)
 {
     const HDC dc = CreateCompatibleDC(nullptr);
     if (!dc) return {};
-    const HFONT font = CreateFontW(-24, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+    const int fontHeight = std::max(1, static_cast<int>(std::lround(pixelHeight * 0.75f)));
+    const HFONT font = CreateFontW(-fontHeight, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
         DEFAULT_PITCH, L"Georgia");
     const auto oldFont = font ? SelectObject(dc, font) : nullptr;
     SIZE size{};
     GetTextExtentPoint32A(dc, text.c_str(), static_cast<int>(text.size()), &size);
-    const int width = (std::max(1L, size.cx) + 7) & ~3;
+    const int padding = std::max(2, pixelHeight / 8);
+    const int width = (std::max(1L, size.cx) + padding + 3) & ~3;
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth = width;
-    info.bmiHeader.biHeight = -labelHeight;
+    info.bmiHeader.biHeight = -pixelHeight;
     info.bmiHeader.biPlanes = 1;
     info.bmiHeader.biBitCount = 32;
     void* pixels = nullptr;
@@ -148,18 +154,18 @@ UiCanvas::Label UiCanvas::makeLabel(const std::string& text)
     GLuint texture = 0;
     if (bitmap) {
         const auto oldBitmap = SelectObject(dc, bitmap);
-        std::memset(pixels, 0, width * labelHeight * 4);
+        std::memset(pixels, 0, static_cast<std::size_t>(width) * pixelHeight * 4);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(255, 255, 255));
-        RECT rect{0, 0, width, labelHeight};
+        RECT rect{0, 0, width, pixelHeight};
         DrawTextA(dc, text.c_str(), -1, &rect, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
         GdiFlush();
         const auto* bgra = static_cast<const unsigned char*>(pixels);
-        std::vector<unsigned char> coverage(width * labelHeight);
+        std::vector<unsigned char> coverage(static_cast<std::size_t>(width) * pixelHeight);
         for (std::size_t i = 0; i < coverage.size(); ++i) coverage[i] = bgra[4 * i + 1];
         glGenTextures(1, &texture);
         glBindTexture(GL_TEXTURE_2D, texture);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, labelHeight, 0, GL_RED, GL_UNSIGNED_BYTE,
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, pixelHeight, 0, GL_RED, GL_UNSIGNED_BYTE,
             coverage.data());
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -178,6 +184,7 @@ UiCanvas::Label UiCanvas::makeLabel(const std::string& text)
 
 void UiCanvas::begin(float viewportWidth, float viewportHeight)
 {
+    if (width != viewportWidth || height != viewportHeight) clearLabels();
     width = viewportWidth;
     height = viewportHeight;
     glGetIntegerv(GL_CURRENT_PROGRAM, &oldProgram);
@@ -258,32 +265,43 @@ void UiCanvas::progressRing(UiRect rect, float progress, float revolution, UiCol
 void UiCanvas::text(const std::string& value, float centreX, float centreY, float size,
     UiColour colour, bool changing)
 {
-    if (value.empty()) return;
+    if (value.empty() || size <= 0) return;
+    const int pixelHeight = std::max(1, static_cast<int>(std::lround(size)));
     Label label;
     if (changing) {
-        if (changingText != value) {
+        if (changingText != value || changingHeight != pixelHeight) {
             glDeleteTextures(1, &changingLabel.texture);
-            changingLabel = makeLabel(value);
+            changingLabel = makeLabel(value, pixelHeight);
             changingText = value;
+            changingHeight = pixelHeight;
         }
         label = changingLabel;
     } else {
-        auto result = labels.emplace(value, Label{});
-        if (result.second) result.first->second = makeLabel(value);
+        auto result = labels[pixelHeight].try_emplace(value);
+        if (result.second) result.first->second = makeLabel(value, pixelHeight);
         label = result.first->second;
     }
     if (!label.texture) return;
-    const float w = size * label.width / labelHeight;
-    quad({centreX - w * 0.5f, centreY - size * 0.5f, w, size}, colour, 2, label.texture);
+    const float w = static_cast<float>(label.width);
+    const float h = static_cast<float>(pixelHeight);
+    quad({std::round(centreX - w * 0.5f), std::round(centreY - h * 0.5f), w, h},
+        colour, 2, label.texture);
 }
 
-void UiCanvas::release()
+void UiCanvas::clearLabels()
 {
-    for (const auto& item : labels) glDeleteTextures(1, &item.second.texture);
+    for (const auto& size : labels)
+        for (const auto& item : size.second) glDeleteTextures(1, &item.second.texture);
     labels.clear();
     glDeleteTextures(1, &changingLabel.texture);
     changingLabel = {};
     changingText.clear();
+    changingHeight = 0;
+}
+
+void UiCanvas::release()
+{
+    clearLabels();
     glDeleteVertexArrays(1, &vao);
     glDeleteProgram(program);
     program = vao = 0;

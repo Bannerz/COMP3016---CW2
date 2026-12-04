@@ -93,9 +93,15 @@ public:
         glActiveTexture(GL_TEXTURE0);
     }
 
-    void render(const MapPreview& map, GLint modelLocation, const aiVector3D& focus, float altitude)
+    void render(const MapPreview& map, GLint modelLocation, const aiVector3D& focus, float altitude,
+        bool shadows = true)
     {
-        if (!staticDepth.framebuffer) return;
+        if (!shadows || !staticDepth.framebuffer) {
+            glUniform1i(enabledLocation, 0);
+            glUniform1i(farEnabledLocation, 0);
+            glUniform1f(skyStrengthLocation, 0.0f);
+            return;
+        }
 
         // Open up coverage at flight height while preserving ground-level shadow detail.
         const float halfWidth = altitude < 35.0f ? 72.0f : (altitude < 95.0f ? 128.0f : 230.0f);

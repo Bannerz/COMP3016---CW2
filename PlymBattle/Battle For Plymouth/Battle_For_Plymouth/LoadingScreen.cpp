@@ -112,7 +112,7 @@ bool LoadingScreen::update(float progress, bool force)
     const Uint64 elapsed = now - startedAt;
     drawArtwork(float(width), float(height), elapsed);
 
-    const float scale = std::min(width / 960.0f, height / 540.0f);
+    const float scale = UiCanvas::scaleForViewport(float(width), float(height));
     const float diameter = 40 * scale;
     const float margin = 22 * scale;
     const float target = std::max(shownProgress, std::min(1.0f, progress));

@@ -19,6 +19,7 @@ private:
     struct Picture {
         GLuint texture = 0;
         float aspect = 1;
+        int pixelWidth = 0;
     };
     enum Art { Logo, Play, Resume, Options, Quit, QuitToMenu, Back, MapButton, ArtCount };
 
@@ -33,12 +34,14 @@ private:
     bool verticalSync = true;
     bool fpsEnabled = false;
     int sensitivity = 100;
+    int viewSetting = 2;
+    int grassSetting = 2;
+    bool shadowsEnabled = true;
     int selected = 0;
     float fps = 0;
     float seconds = 0;
     unsigned frames = 0;
     std::string settingsPath;
-    Picture doorTooltip;
     bool doorInRange = false;
     GLuint compassMarkerTexture = 0;
     GLuint mapTexture = 0;
@@ -77,6 +80,9 @@ public:
     bool titleVisible() const { return screen == Screen::Title || (screen == Screen::Options && optionsParent == Screen::Title); }
     bool wantsQuit() const { return quit; }
     float lookMultiplier() const { return sensitivity / 100.0f; }
+    float viewDistance() const;
+    float grassDistance() const;
+    bool shadows() const { return shadowsEnabled; }
     void worldReady(bool canShowMap = false, bool canTravel = false);
     const TravelPoint* takeTravelRequest();
     void finishTravel(bool arrived);

@@ -26,7 +26,7 @@ class MapPreview {
     // Values match the map material modes in basic.frag.
     enum TextureMode {
         ColourOnly, AuthoredUV, Projected, Canvas, Thatch, PaintedGround, Limestone, CoastalFoliage,
-        TreeLeaves, TreeBark, FireAmber, FireGold, Ocean, Stream
+        TreeLeaves, TreeBark, FireAmber, FireGold, Ocean, Stream, ForestCard, DevonBank
     };
 
     struct Surface {
@@ -48,6 +48,8 @@ class MapPreview {
         Surface surface;
         Bounds bounds;
         bool castsShadow = true;
+        bool tree = false;
+        bool foliageDetail = false;
         float woodlandDrawDistance = 190.0f;
         std::vector<GroundTile> groundTiles;
         std::unique_ptr<SkeletalAnimation> skin;
@@ -96,11 +98,18 @@ class MapPreview {
     std::vector<GLuint> textures;
     std::vector<Placement> placements;
     std::vector<AnimatedPlacement> animatedPlacements;
+    struct MillRotor {
+        std::size_t placement;
+        bool water;
+    };
+    std::vector<MillRotor> millRotors;
     std::vector<std::unique_ptr<Assimp::Importer>> modelImporters;
     std::vector<WoodlandBatch> woodlandBatches;
     GLuint woodlandBuffer = 0;
     GLuint shaderProgram = 0;
     GLuint waterDepthTexture = 0;
+    Mesh forestCard;
+    std::vector<Bounds> forestGroups;
     static constexpr GLint waterDepthUnit = 8;
     GLint mapModeLocation = -1;
     GLint skinnedLocation = -1, jointLocation = -1, woodlandLocation = -1;
@@ -125,6 +134,7 @@ class MapPreview {
 public:
     void configureShader(GLuint program);
     void loadWaterDepth(const char* terrainPath);
+    void loadForestCard(const wchar_t* path);
 
     bool loadWoodland(const char* path);
 
@@ -153,7 +163,7 @@ public:
     void drawAnimatedShadows(GLint modelLocation, const aiMatrix4x4& lightClip) const;
 
     void draw(GLint modelLocation, GLint tintLocation, GLint textureModeLocation,
-        const aiVector3D& eye, float yaw, float pitch, float aspect);
+        const aiVector3D& eye, float yaw, float pitch, float aspect, float sceneryDistance = 1400.0f);
 
     void release();
 
