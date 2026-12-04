@@ -106,7 +106,7 @@ void GameUi::startupSplash()
                 canvas.text(value, w * 0.5f, layout.y + y * layout.scale, size * layout.scale, colour);
             };
             line("Built with", 171, 26, {gold[0], gold[1], gold[2], opacity});
-            canvas.fill(layout.rect({83, 208, 794, 116}), {0.91f, 0.90f, 0.87f, opacity});
+            canvas.fillGlow(layout.rect({83, 208, 794, 116}), {0.91f, 0.86f, 0.75f, opacity * 0.18f});
             for (std::size_t i = 0; i < logos.size(); ++i) {
                 const float x = 182.0f + 198.5f * i;
                 const auto& logo = logos[i];
@@ -132,7 +132,7 @@ void GameUi::create()
     const wchar_t* files[ArtCount] = {
         L"assets/ui/battle_for_plymouth_loading_logo.png", L"assets/ui/play.png",
         L"assets/ui/resume.png", L"assets/ui/options.png", L"assets/ui/quit.png",
-        L"assets/ui/quit_to_menu.png", L"assets/ui/back.png"
+        L"assets/ui/quit_to_menu.png", L"assets/ui/back.png", L"assets/ui/Map_Button.png"
     };
     MapTextures loader;
     glActiveTexture(GL_TEXTURE0);
@@ -314,6 +314,7 @@ void GameUi::openMap()
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTexture);
         MapTextures loader;
         mapTexture = loader.loadPng(L"assets/ui/Medieval_Plymouth_Map_4K.png", true);
+        mapFrameTexture = loader.loadPng(L"assets/ui/Illuminated Ivy Border Frame.png");
         glBindTexture(GL_TEXTURE_2D, oldTexture);
         glActiveTexture(oldUnit);
     }
@@ -499,6 +500,11 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ)
     } else {
         text("Map artwork unavailable", 268, 270, 25, muted);
     }
+    if (mapFrameTexture) {
+        const float frameSize = mapView.w * 1.03f;
+        const float inset = (mapView.w - frameSize) * 0.5f;
+        canvas.image(layout.rect({mapView.x + inset, mapView.y + inset, frameSize, frameSize}), mapFrameTexture);
+    }
 
     text("Map of Plymouth", 658, 64, 34, gold);
     fill(closeMap, panel);
@@ -605,7 +611,7 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
             fill({r.x - 15, r.y + r.h * 0.5f - 1, 22, 2}, {gold[0], gold[1], gold[2], hover});
             fill({r.x + r.w - 7, r.y + r.h * 0.5f - 1, 22, 2}, {gold[0], gold[1], gold[2], hover});
         }
-        if (art != MapButton && pictures[art].texture) image(art, r, highlighted ? 1.0f : 0.84f);
+        if (pictures[art].texture) image(art, r, highlighted ? 1.0f : 0.84f);
         else {
             fill(r, panel);
             text(art == MapButton ? "Map" : names[art], r.x + r.w * 0.5f, r.y + r.h * 0.5f, 28,
@@ -622,4 +628,5 @@ void GameUi::release()
 {
     for (auto& picture : pictures) glDeleteTextures(1, &picture.texture);
     glDeleteTextures(1, &mapTexture);
+    glDeleteTextures(1, &mapFrameTexture);
 }

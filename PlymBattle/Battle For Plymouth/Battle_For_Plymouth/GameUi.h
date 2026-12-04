@@ -20,7 +20,7 @@ private:
         GLuint texture = 0;
         float aspect = 1;
     };
-    enum Art { Logo, Play, Resume, Options, Quit, QuitToMenu, Back, ArtCount, MapButton };
+    enum Art { Logo, Play, Resume, Options, Quit, QuitToMenu, Back, MapButton, ArtCount };
 
     SDL_Window* window;
     UiCanvas& canvas;
@@ -39,6 +39,7 @@ private:
     unsigned frames = 0;
     std::string settingsPath;
     GLuint mapTexture = 0;
+    GLuint mapFrameTexture = 0;
     bool mapLoadAttempted = false;
     bool mapAvailable = false;
     bool travelAvailable = false;

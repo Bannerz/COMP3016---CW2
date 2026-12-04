@@ -47,6 +47,7 @@ bool UiCanvas::create()
     )GLSL");
     const GLuint fragment = compile(GL_FRAGMENT_SHADER, R"GLSL(
         #version 410 core
+        uniform vec4 uRect;
         uniform int uStyle;
         uniform vec4 uColour;
         uniform vec2 uRing;
@@ -77,6 +78,10 @@ bool UiCanvas::create()
                 pixel = vec4(uColour.rgb, uColour.a * brightness * stroke);
             } else if (uStyle == 5) {
                 pixel = vec4(0, 0, 0, smoothstep(0.0, 1.0, uv.y) * uColour.a);
+            } else if (uStyle == 6) {
+                vec2 point = (uv - vec2(0.5)) * 2.0;
+                float alpha = exp(-3.5 * dot(point, point));
+                pixel = vec4(uColour.rgb, uColour.a * alpha);
             } else {
                 pixel = uColour;
             }
@@ -204,6 +209,11 @@ void UiCanvas::quad(UiRect rect, UiColour colour, int style, GLuint texture)
 void UiCanvas::fill(UiRect rect, UiColour colour)
 {
     quad(rect, colour, 0);
+}
+
+void UiCanvas::fillGlow(UiRect rect, UiColour colour)
+{
+    quad(rect, colour, 6);
 }
 
 void UiCanvas::backdrop()

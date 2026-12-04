@@ -36,6 +36,7 @@ public:
     void begin(float viewportWidth, float viewportHeight);
     void end();
     void fill(UiRect rect, UiColour colour);
+    void fillGlow(UiRect rect, UiColour colour);
     void backdrop();
     void shadeBottom(UiRect rect, float opacity);
     void image(UiRect rect, GLuint texture, float opacity = 1.0f);
