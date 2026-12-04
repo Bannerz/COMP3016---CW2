@@ -20,6 +20,7 @@ class UiCanvas {
 
     GLuint program = 0, vao = 0;
     GLint rectUniform = -1, styleUniform = -1, colourUniform = -1, ringUniform = -1;
+    GLint rotationUniform = -1, viewportUniform = -1;
     GLint oldProgram = 0, oldVao = 0, oldUnit = 0, oldTexture = 0;
     bool depth = false, blend = false, cull = false;
     float width = 0, height = 0;
@@ -28,7 +29,7 @@ class UiCanvas {
     std::string changingText;
 
     static Label makeLabel(const std::string& text);
-    void quad(UiRect rect, UiColour colour, int style, GLuint texture = 0);
+    void quad(UiRect rect, UiColour colour, int style, GLuint texture = 0, float rotation = 0.0f);
 
 public:
     bool create();
@@ -40,6 +41,7 @@ public:
     void backdrop();
     void shadeBottom(UiRect rect, float opacity);
     void image(UiRect rect, GLuint texture, float opacity = 1.0f);
+    void imageRotated(UiRect rect, GLuint texture, float opacity, float radians);
     void progressRing(UiRect rect, float progress, float revolution, UiColour colour);
     void text(const std::string& value, float centreX, float centreY, float size,
         UiColour colour, bool changing = false);

@@ -3,7 +3,7 @@
 #include "MapPreview.h"
 
 class ShadowMap {
-    static constexpr GLsizei resolution = 2048;
+    static constexpr GLsizei resolution = 3072;
     static constexpr GLsizei farResolution = 1536;
     static constexpr GLsizei skyResolution = 1024;
     static constexpr GLint skyUnit = 6;

@@ -599,6 +599,7 @@ int main(int argc, char* argv[])
         ui.updateFps(frameTime);
 
         if (active) doors.update(deltaTime, map, player);
+        ui.setDoorInRange(active && canWalk && !flying && doors.inRange(player));
 
         if (!active || flying) {
             jumpQueuedUntil = 0;

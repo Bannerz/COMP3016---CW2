@@ -38,6 +38,9 @@ private:
     float seconds = 0;
     unsigned frames = 0;
     std::string settingsPath;
+    Picture doorTooltip;
+    bool doorInRange = false;
+    GLuint compassMarkerTexture = 0;
     GLuint mapTexture = 0;
     GLuint mapFrameTexture = 0;
     bool mapLoadAttempted = false;
@@ -60,7 +63,7 @@ private:
     void openMap();
     void handleMap(const SDL_Event& event);
     void requestTravel();
-    void drawMap(float width, float height, float worldX, float worldZ);
+    void drawMap(float width, float height, float worldX, float worldZ, float yaw);
     UiRect mapImageRect() const;
 
 public:
@@ -78,5 +81,6 @@ public:
     const TravelPoint* takeTravelRequest();
     void finishTravel(bool arrived);
     void updateFps(float elapsed);
+    void setDoorInRange(bool inRange) { doorInRange = inRange; }
     void draw(float yaw, bool showCompass, float worldX = 0.0f, float worldZ = 0.0f);
 };

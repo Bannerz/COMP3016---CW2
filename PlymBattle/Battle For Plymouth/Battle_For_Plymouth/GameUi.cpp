@@ -17,7 +17,6 @@ constexpr UiColour panel{0.045f, 0.048f, 0.053f, 0.96f};
 constexpr UiColour border{0.52f, 0.42f, 0.28f, 0.92f};
 constexpr UiRect mapView{36, 38, 464, 464};
 constexpr UiRect closeMap{826, 47, 94, 32};
-constexpr UiRect travelButton{537, 379, 383, 44};
 
 // X/Z are game metres; U/V are hand-placed on the supplied, illustrated map.
 constexpr std::array<GameUi::TravelPoint, 6> travelPoints{{
@@ -29,11 +28,6 @@ constexpr std::array<GameUi::TravelPoint, 6> travelPoints{{
     {"Eastmeadow Market", "The eastern market road", 1150, 0, -150, 0, 0.852f, 0.433f, true},
 }};
 constexpr int travelCount = static_cast<int>(travelPoints.size());
-
-UiRect travelRow(int index)
-{
-    return {537, 121.0f + index * 38, 383, 34};
-}
 
 std::array<float, 2> mapPosition(float x, float z)
 {
@@ -143,6 +137,14 @@ void GameUi::create()
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
         if (height > 0) pictures[i].aspect = float(width) / height;
+    }
+    doorTooltip.texture = loader.loadPng(L"assets/ui/button_tool_tip.png");
+    compassMarkerTexture = loader.loadPng(L"assets/ui/Compass_Marker.png");
+    if (doorTooltip.texture) {
+        GLint width = 0, height = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
+        if (height > 0) doorTooltip.aspect = float(width) / height;
     }
     glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -357,14 +359,11 @@ void GameUi::handleMap(const SDL_Event& event)
         switch (event.key.scancode) {
         case SDL_SCANCODE_ESCAPE:
         case SDL_SCANCODE_M: change(mapParent); return;
-        case SDL_SCANCODE_UP: mapSelection = mapSelection <= 0 ? travelCount - 1 : mapSelection - 1; break;
-        case SDL_SCANCODE_DOWN: mapSelection = (mapSelection + 1) % travelCount; break;
-        case SDL_SCANCODE_RETURN:
-        case SDL_SCANCODE_KP_ENTER: requestTravel(); return;
+        case SDL_SCANCODE_E:
+            requestTravel();
+            return;
         default: return;
         }
-        travelFailed = false;
-        return;
     }
     if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
         (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_RIGHT)) {
@@ -393,18 +392,18 @@ void GameUi::handleMap(const SDL_Event& event)
         if (event.button.button == SDL_BUTTON_RIGHT) {
             mapDragging = onMap;
         } else if (event.button.button == SDL_BUTTON_LEFT) {
-            if (closeMap.contains(x, y)) change(mapParent);
-            else if (travelButton.contains(x, y)) requestTravel();
-            else {
+            if (closeMap.contains(x, y)) {
+                change(mapParent);
+            } else if (onMap) {
                 const UiRect image = mapImageRect();
                 for (int i = 0; i < travelCount; ++i) {
                     const auto& point = travelPoints[i];
-                    const UiRect pin{image.x + point.u * image.w - 12, image.y + point.v * image.h - 26, 24, 26};
-                    if (travelRow(i).contains(x, y) || (onMap && pin.contains(x, y))) {
-                        mapSelection = i;
-                        travelFailed = false;
-                        break;
-                    }
+                    const UiRect pin{image.x + point.u * image.w - 14, image.y + point.v * image.h - 28, 28, 30};
+                    if (!pin.contains(x, y)) continue;
+                    mapSelection = i;
+                    travelFailed = false;
+                    if (event.button.clicks >= 2) requestTravel();
+                    break;
                 }
             }
         }
@@ -454,7 +453,7 @@ void GameUi::compass(float width, float scale, float yaw)
     canvas.fill({centre - scale, 17 * scale, 2 * scale, 9 * scale}, gold);
 }
 
-void GameUi::drawMap(float width, float height, float worldX, float worldZ)
+void GameUi::drawMap(float width, float height, float worldX, float worldZ, float yaw)
 {
     const Layout layout(width, height);
     const auto fill = [&](UiRect r, UiColour colour) { canvas.fill(layout.rect(r), colour); };
@@ -463,7 +462,6 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ)
             size * layout.scale, colour);
     };
     constexpr UiColour ink{0.11f, 0.085f, 0.06f, 1.0f};
-    constexpr UiColour playerColour{0.56f, 0.94f, 0.97f, 1.0f};
     canvas.backdrop();
     fill({34, 36, 468, 468}, border);
     fill(mapView, panel);
@@ -482,17 +480,18 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ)
         if (position[0] >= 0 && position[0] <= 1 && position[1] >= 0 && position[1] <= 1) {
             const float x = image.x + position[0] * image.w;
             const float y = image.y + position[1] * image.h;
-            fill({x - 6, y - 6, 12, 12}, ink);
-            fill({x - 4, y - 4, 8, 8}, playerColour);
+            if (compassMarkerTexture)
+                canvas.imageRotated(layout.rect({x - 13, y - 13, 26, 26}), compassMarkerTexture, 1, -yaw);
         }
         for (int i = 0; i < travelCount; ++i) {
             const auto& point = travelPoints[i];
             const float x = image.x + point.u * image.w;
             const float y = image.y + point.v * image.h;
+            const float markerSize = i == mapSelection ? 24.0f : 20.0f;
             // Lift the pin above its anchor so the player marker remains visible on arrival.
             fill({x - 1, y - 8, 2, 7}, ink);
-            fill({x - 10, y - 24, 20, 18}, ink);
-            fill({x - 9, y - 23, 18, 16}, i == mapSelection ? gold : border);
+            fill({x - markerSize * 0.5f - 1, y - 25, markerSize + 2, 20}, ink);
+            fill({x - markerSize * 0.5f, y - 24, markerSize, 18}, i == mapSelection ? gold : border);
             text(std::to_string(i + 1), x, y - 15, 15, i == mapSelection ? ink : UiColour{1, 1, 1, 1});
         }
         glScissor(oldScissor[0], oldScissor[1], oldScissor[2], oldScissor[3]);
@@ -510,28 +509,38 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ)
     fill(closeMap, panel);
     text("Close  M", 873, 63, 19, gold);
     fill({537, 92, 383, 1}, border);
-    text("Fast travel destinations", 728, 106, 18, muted);
-    for (int i = 0; i < travelCount; ++i) {
-        const auto row = travelRow(i);
-        const bool selected = i == mapSelection;
-        fill(row, selected ? UiColour{0.22f, 0.18f, 0.11f, 1} : panel);
-        if (selected) fill({row.x, row.y, 2, row.h}, gold);
-        text(std::to_string(i + 1), 558, row.y + row.h * 0.5f, 19, gold);
-        text(travelPoints[i].name, 728, row.y + row.h * 0.5f, 22, selected ? gold : muted);
+    text("Inventory", 728, 112, 25, gold);
+    constexpr float slotSize = 60;
+    constexpr float slotGap = 8;
+    for (int row = 0; row < 3; ++row) {
+        for (int column = 0; column < 5; ++column) {
+            const float x = 558 + column * (slotSize + slotGap);
+            const float y = 140 + row * (slotSize + slotGap);
+            fill({x, y, slotSize, slotSize}, panel);
+            fill({x, y, slotSize, 1}, border);
+            fill({x, y + slotSize - 1, slotSize, 1}, border);
+            fill({x, y, 1, slotSize}, border);
+            fill({x + slotSize - 1, y, 1, slotSize}, border);
+        }
     }
-    const bool enabled = travelAvailable && mapSelection >= 0;
-    text(mapSelection >= 0 ? travelPoints[mapSelection].description : "Select a destination",
-        728, 361, 18, muted);
-    fill(travelButton, enabled ? gold : panel);
-    text("Fast travel   Enter", 728, 401, 22, enabled ? ink : muted);
-    if (!travelAvailable || travelFailed)
-        text(travelFailed ? "Arrival blocked. Try another destination." : "Fast travel unavailable",
-            728, 439, 18, gold);
-    if (mapTexture) {
-        text("Scroll to zoom   Right-drag to pan", 728, 469, 18, muted);
-        fill({619, 488, 8, 8}, playerColour);
-        text("Your position (approx.)", 720, 492, 18, muted);
+    text("No items carried", 728, 350, 17, muted);
+    fill({537, 369, 383, 1}, border);
+    text("Selected destination", 728, 391, 17, muted);
+    if (mapSelection >= 0) {
+        text(travelPoints[mapSelection].name, 728, 420, 22, gold);
+        text(travelPoints[mapSelection].description, 728, 449, 16, muted);
+        if (!travelAvailable || travelFailed)
+            text(travelFailed ? "Arrival blocked. Choose another marker." : "Fast travel unavailable",
+                728, 474, 15, gold);
+        else
+            text("Press E or double-click marker to travel", 728, 474, 15, muted);
+    } else {
+        text("Click a marker, then press E or double-click it", 728, 429, 15, muted);
     }
+    if (compassMarkerTexture)
+        canvas.imageRotated(layout.rect({546, 485, 16, 16}), compassMarkerTexture, 1, -yaw);
+    text("Your position (approx.)", 684, 493, 15, muted);
+    if (mapTexture) text("Scroll to zoom   Right-drag to pan", 728, 517, 15, muted);
 }
 
 void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
@@ -543,12 +552,18 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
     glViewport(0, 0, iw, ih);
     canvas.begin(w, h);
     if (mapVisible()) {
-        drawMap(w, h, worldX, worldZ);
+        drawMap(w, h, worldX, worldZ, yaw);
         canvas.end();
         return;
     }
     if (playing()) {
         if (showCompass) compass(w, layout.scale, yaw);
+        if (doorInRange && doorTooltip.texture) {
+            const float promptWidth = 140 * layout.scale;
+            const float promptHeight = promptWidth / doorTooltip.aspect;
+            canvas.image({(w - promptWidth) * 0.5f, h - promptHeight - 36 * layout.scale,
+                promptWidth, promptHeight}, doorTooltip.texture);
+        }
         if (fpsEnabled && fps > 0) {
             const float scale = layout.scale;
             canvas.fill({w - 103 * scale, 17 * scale, 86 * scale, 27 * scale}, {0.03f, 0.03f, 0.04f, 0.83f});
@@ -627,6 +642,8 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
 void GameUi::release()
 {
     for (auto& picture : pictures) glDeleteTextures(1, &picture.texture);
+    glDeleteTextures(1, &doorTooltip.texture);
+    glDeleteTextures(1, &compassMarkerTexture);
     glDeleteTextures(1, &mapTexture);
     glDeleteTextures(1, &mapFrameTexture);
 }

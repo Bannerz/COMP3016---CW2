@@ -39,10 +39,19 @@ bool UiCanvas::create()
     const GLuint vertex = compile(GL_VERTEX_SHADER, R"GLSL(
         #version 410 core
         uniform vec4 uRect;
+        uniform float uRotation;
+        uniform vec2 uViewport;
         out vec2 uv;
         void main() {
             uv = vec2(float(gl_VertexID / 2), float(gl_VertexID % 2));
-            gl_Position = vec4(uRect.xy + vec2(uv.x, -uv.y) * uRect.zw, 0, 1);
+            vec2 pixelSize = uRect.zw * uViewport * 0.5;
+            vec2 local = vec2((uv.x - 0.5) * pixelSize.x, (0.5 - uv.y) * pixelSize.y);
+            float cosine = cos(uRotation), sine = sin(uRotation);
+            vec2 rotated = vec2(cosine * local.x - sine * local.y,
+                sine * local.x + cosine * local.y);
+            vec2 centre = uRect.xy + vec2(uRect.z * 0.5, -uRect.w * 0.5);
+            gl_Position = vec4(centre + vec2(2.0 * rotated.x / uViewport.x,
+                2.0 * rotated.y / uViewport.y), 0, 1);
         }
     )GLSL");
     const GLuint fragment = compile(GL_FRAGMENT_SHADER, R"GLSL(
@@ -110,6 +119,8 @@ bool UiCanvas::create()
     styleUniform = glGetUniformLocation(program, "uStyle");
     colourUniform = glGetUniformLocation(program, "uColour");
     ringUniform = glGetUniformLocation(program, "uRing");
+    rotationUniform = glGetUniformLocation(program, "uRotation");
+    viewportUniform = glGetUniformLocation(program, "uViewport");
     glProgramUniform1i(program, glGetUniformLocation(program, "uImage"), 0);
     glGenVertexArrays(1, &vao);
     return true;
@@ -196,10 +207,12 @@ void UiCanvas::end()
     glUseProgram(oldProgram);
 }
 
-void UiCanvas::quad(UiRect rect, UiColour colour, int style, GLuint texture)
+void UiCanvas::quad(UiRect rect, UiColour colour, int style, GLuint texture, float rotation)
 {
     glUniform1i(styleUniform, style);
     glUniform4fv(colourUniform, 1, colour.data());
+    glUniform1f(rotationUniform, rotation);
+    glUniform2f(viewportUniform, width, height);
     glUniform4f(rectUniform, 2 * rect.x / width - 1, 1 - 2 * rect.y / height,
         2 * rect.w / width, 2 * rect.h / height);
     if (texture) glBindTexture(GL_TEXTURE_2D, texture);
@@ -229,6 +242,11 @@ void UiCanvas::shadeBottom(UiRect rect, float opacity)
 void UiCanvas::image(UiRect rect, GLuint texture, float opacity)
 {
     if (texture) quad(rect, {1, 1, 1, opacity}, 1, texture);
+}
+
+void UiCanvas::imageRotated(UiRect rect, GLuint texture, float opacity, float radians)
+{
+    if (texture) quad(rect, {1, 1, 1, opacity}, 1, texture, radians);
 }
 
 void UiCanvas::progressRing(UiRect rect, float progress, float revolution, UiColour colour)

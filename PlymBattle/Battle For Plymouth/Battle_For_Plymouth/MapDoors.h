@@ -195,7 +195,26 @@ class MapDoors {
 
     std::vector<Doorway> doorways;
 
-public:
+    Doorway* nearestDoorway(const PlayerPhysics& player)
+    {
+        const auto feet = player.feet();
+        const physx::PxVec3 point(static_cast<float>(feet.x),
+            static_cast<float>(feet.y) + 1.65f, static_cast<float>(feet.z));
+        float nearestDistance = 2.7f * 2.7f;
+        Doorway* nearest = nullptr;
+        for (auto& doorway : doorways) {
+            for (const auto& leaf : doorway.leaves) {
+                const float distance = leaf.reachDistanceSquared(point);
+                if (distance < nearestDistance) {
+                    nearestDistance = distance;
+                    nearest = &doorway;
+                }
+            }
+        }
+        return nearest;
+    }
+
+ public:
     void load(const char* path, const MapPreview& map, PlayerPhysics& player)
     {
         std::ifstream file(path);
@@ -255,22 +274,14 @@ public:
         }
     }
 
+    bool inRange(const PlayerPhysics& player)
+    {
+        return nearestDoorway(player) != nullptr;
+    }
+
     bool toggleNearest(MapPreview& map, PlayerPhysics& player)
     {
-        const auto feet = player.feet();
-        const physx::PxVec3 point(static_cast<float>(feet.x),
-            static_cast<float>(feet.y) + 1.65f, static_cast<float>(feet.z));
-        float nearestDistance = 2.7f * 2.7f;
-        Doorway* nearest = nullptr;
-        for (auto& doorway : doorways) {
-            for (const auto& leaf : doorway.leaves) {
-                const float distance = leaf.reachDistanceSquared(point);
-                if (distance < nearestDistance) {
-                    nearestDistance = distance;
-                    nearest = &doorway;
-                }
-            }
-        }
+        Doorway* nearest = nearestDoorway(player);
         if (!nearest) return false;
 
         // Check every leaf first so a double door either moves together or stays put.
