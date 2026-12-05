@@ -64,8 +64,8 @@ void LoadingScreen::drawArtwork(float width, float height, Uint64 elapsed)
     canvas.fill({0, 0, width, height}, {0, 0, 0, 1});
     if (slides.empty()) return;
 
-    constexpr Uint64 slideMs = 3300;
-    constexpr Uint64 fadeMs = 850;
+    constexpr Uint64 slideMs = 6500;
+    constexpr Uint64 fadeMs = 1400;
     const auto current = (elapsed / slideMs) % slides.size();
     const auto draw = [&](std::size_t index, float opacity) {
         const auto& image = slides[index];

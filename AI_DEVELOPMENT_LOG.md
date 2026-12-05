@@ -736,3 +736,17 @@ Debug x64 built successfully with the published map. All six fast-travel spots s
 **AI contribution** — Codex reused the brass-and-iron nine-slice plate for the compass, stamina meter, interaction prompt and FPS counter. The compass has a fixed brass diamond and bearing labels that fade toward the edges. Stamina now draws with the same UI renderer as the other overlays, so the separate stamina pass was removed from the world shaders.
 
 **Verification** — Debug x64 built successfully. Codex inspected walking and flight HUD captures at 960 × 540 and 640 × 360, respectively, with no OpenGL errors. The bundled world shaders compiled and linked in the Windows ARM VM.
+
+### AI-71 — More loading-screen paintings (5 December 2026)
+
+**My contribution** — I asked for more screenshots of interesting places, repainted to match the original three Renaissance-style loading screens. I also asked for a slower rotation.
+
+**AI contribution** — Codex rendered six HUD-free gameplay screenshots and selected Sutton Harbour, Westbrook Mill and the limestone coast seen from the Hoe. It edited each screenshot with built-in ImageGen, using two original loading paintings as style references. The three new slides follow the originals in the numbered sequence. Each slide now lasts 6.5 seconds, with a 1.4-second crossfade.
+
+**Shared ImageGen prompt** — Repaint the first image as a full-bleed 16:9 late Renaissance oil painting on aged linen. Use the other two images as style references for warm amber glazing, blue-grey skies, cream clouds, earthy pigments, fine craquelure and a quiet historical English atmosphere. Keep the screenshot's viewpoint, composition, horizon and landmarks. Keep the lower portion subdued for loading tips.
+
+**Scene directions** — For Sutton Harbour, keep the pier, boat, stone quay, sheds and St Andrew's tower. For Westbrook, keep the timber mill, waterwheel, rocky stream and rising fields. For the Hoe, keep the limestone cliff on the left, open water and wooded island.
+
+**Verification** — The six gameplay captures reported no OpenGL errors. Codex inspected the paintings side by side with the original set and verified that all six PNGs are 1672 × 941. Debug x64 built successfully, and all six bundled PNGs matched their source files.
+
+**References** — [Sutton Harbour](assets/loading/Sutton%20Harbour%20in%20Late%20Light-4.png), [Westbrook Mill](assets/loading/Westbrook%20Mill%20and%20Waterwheel-5.png), [Hoe coast](assets/loading/Limestone%20Coast%20from%20the%20Hoe-6.png).
