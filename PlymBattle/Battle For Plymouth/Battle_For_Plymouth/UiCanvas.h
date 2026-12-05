@@ -21,6 +21,7 @@ class UiCanvas {
     GLuint program = 0, vao = 0;
     GLint rectUniform = -1, styleUniform = -1, colourUniform = -1, ringUniform = -1;
     GLint rotationUniform = -1, viewportUniform = -1;
+    GLint sliceUniform = -1;
     GLint oldProgram = 0, oldVao = 0, oldUnit = 0, oldTexture = 0;
     bool depth = false, blend = false, cull = false;
     float width = 0, height = 0;
@@ -42,10 +43,12 @@ public:
     void begin(float viewportWidth, float viewportHeight);
     void end();
     void fill(UiRect rect, UiColour colour);
+    void diamond(UiRect rect, UiColour colour);
     void fillGlow(UiRect rect, UiColour colour);
     void backdrop();
     void shadeBottom(UiRect rect, float opacity);
     void image(UiRect rect, GLuint texture, float opacity = 1.0f);
+    void nineSlice(UiRect rect, GLuint texture, std::array<float, 2> sourceInset, float borderPixels);
     void imageRotated(UiRect rect, GLuint texture, float opacity, float radians);
     void progressRing(UiRect rect, float progress, float revolution, UiColour colour);
     void text(const std::string& value, float centreX, float centreY, float size,

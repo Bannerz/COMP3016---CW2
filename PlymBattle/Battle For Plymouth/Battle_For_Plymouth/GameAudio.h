@@ -19,6 +19,7 @@ class GameAudio {
     enum class Track { Silence, Menu, Exploration, Church, Battle };
     std::atomic<Track> requested{Track::Silence};
     std::atomic<bool> stopping{false};
+    std::atomic<float> musicGain{1.0f};
     std::thread worker;
     bool insideLastFrame = false;
     bool churchCue = false;
@@ -29,5 +30,6 @@ public:
     ~GameAudio();
     void start();
     void stop();
+    void setMusicGain(float gain) { musicGain.store(gain); }
     void update(bool title, bool insideChurch = false, bool inBattle = false);
 };

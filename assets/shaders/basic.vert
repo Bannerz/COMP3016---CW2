@@ -55,9 +55,6 @@ uniform bool uSkyPass;
 uniform bool uCloudBakePass;
 uniform int uGroundBakePass;
 
-uniform bool uStaminaHud;
-uniform vec4 uStaminaRect;
-
 const float focalScale = 1.0 / tan(radians(60.0) * 0.5);
 
 vec3 rotateYaw(vec3 direction, float angle)
@@ -117,13 +114,6 @@ void main()
             vPosition = rotateYaw(rotatePitch(viewRay, -uMapPitch), -uMapYaw);
         }
         gl_Position = vec4(screen, 1.0, 1.0);
-        return;
-    }
-
-    if (uStaminaHud) {
-        vUV = vec2(float(gl_VertexID / 2), float(gl_VertexID % 2));
-        vec2 position = uStaminaRect.xy + vec2(vUV.x, -vUV.y) * uStaminaRect.zw;
-        gl_Position = vec4(position, 0.0, 1.0);
         return;
     }
 

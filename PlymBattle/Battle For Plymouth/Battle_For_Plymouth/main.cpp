@@ -172,14 +172,14 @@ int main(int argc, char* argv[])
         SDL_Quit();
         return 1;
     }
-    GameUi ui(window, uiCanvas);
     GameAudio audio;
+    GameUi ui(window, uiCanvas, audio);
     ChurchAudioZone church;
     ui.startupSplash();
     if (!ui.wantsQuit()) {
-        audio.start();
-        audio.update(true);
         ui.create();
+        audio.update(true);
+        audio.start();
     }
     while (!ui.playing() && !ui.wantsQuit()) {
         SDL_Event event;
@@ -369,15 +369,6 @@ int main(int argc, char* argv[])
     GLint baseColorLocation = glGetUniformLocation(shaderProgram, "uBaseColor");
     GLint useTextureLocation = glGetUniformLocation(shaderProgram, "uUseTexture");
     GLint mapTextureModeLocation = glGetUniformLocation(shaderProgram, "uMapTextureMode");
-
-    const GLuint staminaFrame = MapTextures{}.loadPng(L"assets/ui/stamina.png");
-    if (staminaFrame != 0) {
-        std::puts("Stamina frame loaded");
-    }
-
-    const GLint staminaHudLocation = glGetUniformLocation(shaderProgram, "uStaminaHud");
-    const GLint staminaRectLocation = glGetUniformLocation(shaderProgram, "uStaminaRect");
-    const GLint staminaFractionLocation = glGetUniformLocation(shaderProgram, "uStaminaFraction");
 
     // Assimp and PhysX prepare data on workers. OpenGL uploads and SDL events stay here.
     MapPreview map;
@@ -796,34 +787,7 @@ int main(int argc, char* argv[])
             glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
         }
 
-        if (active && !flying && staminaFrame != 0 && pixelWidth > 0 && pixelHeight > 0) {
-            const float hudScale = UiCanvas::scaleForViewport(float(pixelWidth), float(pixelHeight));
-            const float width = 360.0f * hudScale;
-            const float height = width * 119.0f / 1000.0f;
-            const float margin = 16.0f * hudScale;
-
-            glDisable(GL_DEPTH_TEST);
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-            glBindVertexArray(vao);
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, staminaFrame);
-            glUniform1i(staminaHudLocation, 1);
-            glUniform1f(staminaFractionLocation, locomotion.staminaFraction());
-            glUniform4f(staminaRectLocation,
-                -1.0f + 2.0f * margin / pixelWidth,
-                -1.0f + 2.0f * (margin + height) / pixelHeight,
-                2.0f * width / pixelWidth,
-                2.0f * height / pixelHeight);
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-
-            glUniform1i(staminaHudLocation, 0);
-            glDisable(GL_BLEND);
-            glEnable(GL_DEPTH_TEST);
-        }
-
-        ui.draw(mapYaw, showMap);
+        ui.draw(mapYaw, showMap, mapX, mapZ, !flying ? locomotion.staminaFraction() : -1.0f);
         SDL_GL_SwapWindow(window);
         if (!active) SDL_Delay(10);
     }
@@ -831,7 +795,6 @@ int main(int argc, char* argv[])
     //release GPU buffers while the OpenGL context is still active.
     glDeleteVertexArrays(1, &vao);
     glDeleteBuffers(1, &vbo);
-    glDeleteTextures(1, &staminaFrame);
     groundDetail.release();
     cloudField.release();
     sunShadows.release();

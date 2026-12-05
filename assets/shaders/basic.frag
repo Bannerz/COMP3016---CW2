@@ -51,9 +51,6 @@ uniform vec4 uFirePositions[12]; // xyz centre, w radius
 uniform vec4 uFireDirections[12]; // xyz inward wall direction in local units, w distance fade
 uniform vec3 uMapEye;
 
-uniform bool uStaminaHud;
-uniform float uStaminaFraction;
-
 const int UV_TEXTURE = 1;
 const int PROJECTED_TEXTURE = 2;
 const int CANVAS = 3;
@@ -433,7 +430,7 @@ vec2 shadowDepthSlope(mat4 clip, vec3 normal, float worldTexel)
         * (worldTexel * depthPerMetre / max(0.20, dot(normal, uSunDirection)));
 }
 
-float farSunVisibility(vec3 normal)
+float farSunVisibility(vec3 normal, vec3 receiverNormal)
 {
     if (!uFarSunShadows) return 1.0;
     vec3 biased = vPosition + normal * (0.28 * uFarShadowWorldTexel);
@@ -446,7 +443,7 @@ float farSunVisibility(vec3 normal)
     vec2 pixel = p.xy * size;
     vec2 base = floor(pixel - 0.5) + 0.5;
     vec2 fraction = pixel - base;
-    vec2 depthSlope = shadowDepthSlope(uFarLightViewProjection, normal, uFarShadowWorldTexel);
+    vec2 depthSlope = shadowDepthSlope(uFarLightViewProjection, receiverNormal, uFarShadowWorldTexel);
     float visibility = 0.0;
     for (int y = 0; y < 2; ++y) {
         for (int x = 0; x < 2; ++x) {
@@ -460,33 +457,36 @@ float farSunVisibility(vec3 normal)
     return mix(visibility, 1.0, fade);
 }
 
-float sunVisibility(vec3 normal)
+float sunVisibility(vec3 normal, vec3 receiverNormal)
 {
     if (!uSunShadows) return 1.0;
     vec3 biased = vPosition + normal * (0.20 * uShadowWorldTexel);
     vec3 p = (uLightViewProjection * vec4(biased, 1.0)).xyz * 0.5 + 0.5;
     vec2 edge = abs(p.xy - 0.5);
     float fade = smoothstep(0.434, 0.499, max(edge.x, edge.y));
-    if (fade >= 1.0 || p.z <= 0.0 || p.z >= 1.0) return farSunVisibility(normal);
+    if (fade >= 1.0 || p.z <= 0.0 || p.z >= 1.0) return farSunVisibility(normal, receiverNormal);
 
     vec2 size = vec2(textureSize(uShadowDepth, 0));
     vec2 pixel = p.xy * size;
-    vec2 centre = floor(pixel) + 0.5;
-    vec2 depthSlope = shadowDepthSlope(uLightViewProjection, normal, uShadowWorldTexel);
+    vec2 base = floor(pixel - 0.5) + 0.5;
+    vec2 depthSlope = shadowDepthSlope(uLightViewProjection, receiverNormal, uShadowWorldTexel);
 
     // Compare at texel centres using the depth of the receiver's plane at each tap.
-    // A single depth for every tap makes a sloped sunlit surface shadow itself.
+    // Tent weights follow the receiver between texels. New taps enter at zero weight.
     float visibility = 0.0;
-    for (int y = -1; y <= 1; ++y) {
-        for (int x = -1; x <= 1; ++x) {
-            vec2 tap = centre + vec2(x, y);
-            float receiver = p.z + dot(depthSlope, tap - pixel) - 0.000045;
-            visibility += texture(uShadowDepth, vec3(tap / size, receiver));
+    for (int y = -1; y <= 2; ++y) {
+        for (int x = -1; x <= 2; ++x) {
+            vec2 tap = base + vec2(x, y);
+            vec2 offset = tap - pixel;
+            vec2 weight = max(vec2(0.0), 2.0 - abs(offset));
+            float receiver = p.z + dot(depthSlope, offset) - 0.000045;
+            visibility += texture(uShadowDepth, vec3(tap / size, receiver)) * weight.x * weight.y;
         }
     }
-    float nearVisibility = visibility / 9.0;
+    // A tent of radius two sums to four per axis at any sub-texel position.
+    float nearVisibility = visibility / 16.0;
     if (fade <= 0.0) return nearVisibility;
-    return mix(nearVisibility, farSunVisibility(normal), fade);
+    return mix(nearVisibility, farSunVisibility(normal, receiverNormal), fade);
 }
 
 float skyVisibility()
@@ -527,16 +527,21 @@ float cloudSunlight()
     return 1.0;
 }
 
-vec3 sunlight(vec3 shadowNormal)
+vec3 sunlight(vec3 shadowNormal, vec3 receiverNormal)
 {
-    return vec3(1.39, 1.02, 0.65) * (sunVisibility(shadowNormal) * cloudSunlight());
+    return vec3(1.39, 1.02, 0.65) * (sunVisibility(shadowNormal, receiverNormal) * cloudSunlight());
+}
+
+vec3 mapLighting(vec3 normal, float diffuse, vec3 shadowNormal, vec3 receiverNormal)
+{
+    vec3 ambient = skyLighting(normal);
+    if (diffuse <= 0.0) return ambient;
+    return ambient + diffuse * sunlight(shadowNormal, receiverNormal);
 }
 
 vec3 mapLighting(vec3 normal, float diffuse, vec3 shadowNormal)
 {
-    vec3 ambient = skyLighting(normal);
-    if (diffuse <= 0.0) return ambient;
-    return ambient + diffuse * sunlight(shadowNormal);
+    return mapLighting(normal, diffuse, shadowNormal, shadowNormal);
 }
 
 vec3 leafLighting(vec3 normal, vec3 pigment, float diffuseFloor)
@@ -555,7 +560,7 @@ vec3 leafLighting(vec3 normal, vec3 pigment, float diffuseFloor)
     float alignment = max(dot(-toEye, uSunDirection), 0.0);
     float transmitted = leaf * max(-facing, 0.0) * (0.32 + 0.88 * alignment * alignment);
     vec3 response = vec3(reflected) + vec3(0.82, 1.0, 0.30) * transmitted;
-    return skyLighting(sunNormal) + sunlight(sunNormal) * response;
+    return skyLighting(sunNormal) + sunlight(sunNormal, sunNormal) * response;
 }
 
 vec3 waterWave(vec2 point, vec2 frequency, float phase, float amplitude)
@@ -657,7 +662,7 @@ vec4 waterColor(bool stream)
     vec3 sky = reflectedSky(reflect(-toEye, normal));
     float exposure = cloudSunlight();
     if (stream || (depth < 2.5 && length(vPosition - uMapEye) < 110.0))
-        exposure *= sunVisibility(vec3(0.0, 1.0, 0.0));
+        exposure *= sunVisibility(vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0));
     vec3 halfVector = normalize(uSunDirection + toEye);
     float glint = pow(max(0.0, dot(normal, halfVector)), stream ? 74.0 : 110.0);
     vec3 colour = mix(body * (0.72 + 0.28 * exposure), sky, fresnel);
@@ -750,33 +755,14 @@ void main()
         return;
     }
 
-    if (uStaminaHud) {
-        vec4 frame = texture(uBaseColor, vUV);
-        vec2 pixel = vUV * vec2(1000.0, 119.0);
-        float rightEdge = 884.0 - 0.7 * abs(pixel.y - 56.0);
-        bool inside = pixel.x >= 155.0 && pixel.x <= rightEdge
-                   && pixel.y >= 40.0 && pixel.y < 73.0;
-
-        vec3 gold = displayColor(frame.rgb);
-        if (inside) {
-            float fillEdge = mix(155.0, 884.0, uStaminaFraction);
-            vec3 green = vec3(0.24, 0.72, 0.28);
-            vec3 empty = vec3(0.07, 0.10, 0.07);
-            vec3 track = pixel.x < fillEdge ? green : empty;
-            fragColor = vec4(mix(track, gold, frame.a), 1.0);
-        } else {
-            fragColor = vec4(gold, frame.a);
-        }
-        return;
-    }
-
     if (uMapPreview && !uGrassPass && (uMapTextureMode == OCEAN || uMapTextureMode == STREAM)) {
         fragColor = waterColor(uMapTextureMode == STREAM);
         return;
     }
 
     // Cross the position gradients to estimate a flat surface normal.
-    vec3 normal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
+    vec3 geometricNormal = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
+    vec3 normal = geometricNormal;
     if (dot(vSurfaceNormal, vSurfaceNormal) > 0.0001) {
         normal = normalize(vSurfaceNormal);
     }
@@ -843,7 +829,9 @@ void main()
                 slopeRock = mix(slopeRock, exposedFace, headland);
             }
             albedo = mix(albedo, bedrock, slopeRock * 0.91);
-            vec3 light = mapLighting(surfaceNormal, max(dot(surfaceNormal, uSunDirection), 0.0), normal);
+            // Receiver depth follows the triangle plane while lighting and bias stay smooth.
+            vec3 receiverNormal = dot(geometricNormal, normal) < 0.0 ? -geometricNormal : geometricNormal;
+            vec3 light = mapLighting(surfaceNormal, max(dot(surfaceNormal, uSunDirection), 0.0), normal, receiverNormal);
             fragColor = outdoorColor(displayColor(albedo * tint * light));
             return;
         }

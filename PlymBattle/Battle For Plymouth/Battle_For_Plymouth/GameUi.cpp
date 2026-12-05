@@ -1,6 +1,7 @@
 #define GLEW_STATIC
 
 #include "GameUi.h"
+#include "GameAudio.h"
 #include "MapTextures.h"
 
 #include <algorithm>
@@ -15,6 +16,9 @@ constexpr UiColour panel{0.045f, 0.048f, 0.053f, 0.96f};
 constexpr UiColour border{0.52f, 0.42f, 0.28f, 0.92f};
 constexpr UiRect mapView{36, 38, 464, 464};
 constexpr UiRect closeMap{826, 47, 94, 32};
+constexpr int musicVolumeRow = 6;
+constexpr int musicMuteRow = 7;
+constexpr int optionsBackRow = 8;
 
 // X/Z are game metres; U/V are hand-placed on the supplied, illustrated map.
 constexpr std::array<GameUi::TravelPoint, 6> travelPoints{{
@@ -122,22 +126,18 @@ void GameUi::startupSplash()
 
 void GameUi::create()
 {
-    const wchar_t* files[ArtCount] = {
-        L"assets/ui/battle_for_plymouth_loading_logo.png", L"assets/ui/play.png",
-        L"assets/ui/resume.png", L"assets/ui/options.png", L"assets/ui/quit.png",
-        L"assets/ui/quit_to_menu.png", L"assets/ui/back.png", L"assets/ui/Map_Button.png"
-    };
     MapTextures loader;
     glActiveTexture(GL_TEXTURE0);
-    for (int i = 0; i < ArtCount; ++i) {
-        pictures[i].texture = loader.loadPng(files[i]);
-        if (!pictures[i].texture) continue;
+    titleLogo.texture = loader.loadPng(L"assets/ui/battle_for_plymouth_loading_logo.png");
+    if (titleLogo.texture) {
         GLint width = 0, height = 0;
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
-        pictures[i].pixelWidth = width;
-        if (height > 0) pictures[i].aspect = float(width) / height;
+        titleLogo.pixelWidth = width;
+        if (height > 0) titleLogo.aspect = float(width) / height;
     }
+    menuButtonTexture = loader.loadPng(L"assets/ui/menu_button.png");
+    menuPlateTexture = loader.loadPng(L"assets/ui/menu_plate.png");
     compassMarkerTexture = loader.loadPng(L"assets/ui/Compass_Marker.png");
     glBindTexture(GL_TEXTURE_2D, 0);
 
@@ -156,21 +156,33 @@ void GameUi::create()
                     viewSetting = std::max(0, std::min(3, view));
                     grassSetting = std::max(0, std::min(3, grass));
                     shadowsEnabled = shadow != 0;
+                    int volume = 100, mute = 0;
+                    if (options >> volume >> mute) {
+                        musicVolume = std::max(0, std::min(100, volume));
+                        musicMuted = mute != 0;
+                    }
                 }
             }
             SDL_free(data);
         }
     }
+    applyAudio();
 }
 
 void GameUi::save() const
 {
     if (settingsPath.empty()) return;
     char data[40];
-    const int size = std::snprintf(data, sizeof(data), "%d %d %d %d %d %d\n",
-        verticalSync, fpsEnabled, sensitivity, viewSetting, grassSetting, shadowsEnabled);
+    const int size = std::snprintf(data, sizeof(data), "%d %d %d %d %d %d %d %d\n",
+        verticalSync, fpsEnabled, sensitivity, viewSetting, grassSetting, shadowsEnabled,
+        musicVolume, musicMuted);
     if (size > 0 && !SDL_SaveFile(settingsPath.c_str(), data, size))
         std::fprintf(stderr, "Could not save game options: %s\n", SDL_GetError());
+}
+
+void GameUi::applyAudio()
+{
+    audio.setMusicGain(musicMuted ? 0.0f : musicVolume / 100.0f);
 }
 
 void GameUi::applySync()
@@ -214,14 +226,14 @@ float GameUi::grassDistance() const
 int GameUi::rowCount() const
 {
     if (screen == Screen::Pause && mapAvailable) return 5;
-    if (screen == Screen::Options) return 7;
+    if (screen == Screen::Options) return optionsBackRow + 1;
     return screen == Screen::Pause ? 4 : 3;
 }
 
 UiRect GameUi::itemRect(int index) const
 {
     if (screen == Screen::Options)
-        return index == 6 ? UiRect{370, 420, 220, 39} : UiRect{267, 151.0f + 44 * index, 426, 40};
+        return index == optionsBackRow ? UiRect{370, 443, 220, 39} : UiRect{267, 151.0f + 36 * index, 426, 32};
     if (screen == Screen::Title) return {337, 240.0f + 66 * index, 286, 59};
     if (screen == Screen::Pause && mapAvailable) return {337, 158.0f + 57 * index, 286, 50};
     return {337, 177.0f + 63 * index, 286, 56};
@@ -230,7 +242,7 @@ UiRect GameUi::itemRect(int index) const
 void GameUi::activate(int direction)
 {
     if (screen == Screen::Options) {
-        if (selected == 6) {
+        if (selected == optionsBackRow) {
             change(optionsParent);
             return;
         }
@@ -243,6 +255,10 @@ void GameUi::activate(int direction)
         if (selected == 3) viewSetting = (viewSetting + direction + 4) % 4;
         if (selected == 4) grassSetting = (grassSetting + direction + 4) % 4;
         if (selected == 5) shadowsEnabled = !shadowsEnabled;
+        if (selected == musicVolumeRow)
+            musicVolume = std::max(0, std::min(100, musicVolume + 10 * direction));
+        if (selected == musicMuteRow) musicMuted = !musicMuted;
+        applyAudio();
         save();
         return;
     }
@@ -291,7 +307,7 @@ bool GameUi::handle(const SDL_Event& event)
         case SDL_SCANCODE_DOWN: selected = (selected + 1) % rowCount(); break;
         case SDL_SCANCODE_LEFT:
         case SDL_SCANCODE_RIGHT:
-            if (screen == Screen::Options && selected < 6)
+            if (screen == Screen::Options && selected < optionsBackRow)
                 activate(event.key.scancode == SDL_SCANCODE_LEFT ? -1 : 1);
             break;
         case SDL_SCANCODE_RETURN:
@@ -450,23 +466,36 @@ void GameUi::compass(float width, float scale, float yaw)
     constexpr float toDegrees = 57.2957795f;
     const float centre = width * 0.5f;
     const float heading = std::fmod(yaw * toDegrees, 360.0f);
-    canvas.fill({centre - 167 * scale, 17 * scale, 334 * scale, 42 * scale}, {0.026f, 0.029f, 0.033f, 0.78f});
-    canvas.fill({centre - 167 * scale, 58 * scale, 334 * scale, scale}, border);
+    drawMenuPlate({centre - 172 * scale, 15 * scale, 344 * scale, 51 * scale}, scale, 22);
+    canvas.fill({centre - 146 * scale, 54 * scale, 292 * scale, scale}, border);
     const char* directions[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
     const int nearest = static_cast<int>(std::floor(heading / 15.0f));
-    for (int tick = nearest - 4; tick <= nearest + 5; ++tick) {
+    for (int tick = nearest - 4; tick <= nearest + 4; ++tick) {
         const float offset = (tick * 15.0f - heading) * 2.6f;
-        if (std::abs(offset) > 146) continue;
+        const float distance = std::abs(offset);
+        if (distance >= 146) continue;
         const float x = centre + offset * scale;
         const int wrapped = (tick % 24 + 24) % 24;
         const bool labelled = wrapped % 3 == 0;
+        const float opacity = std::min(1.0f, (146.0f - distance) / 24.0f);
+        const UiColour colour = distance < 26 ? gold : muted;
+        const UiColour mark{colour[0], colour[1], colour[2], opacity};
         if (labelled)
-            canvas.text(directions[wrapped / 3], x, 33 * scale, 19 * scale, gold);
-        canvas.fill({x - 0.5f * scale, (labelled ? 44 : 47) * scale, scale,
-            (labelled ? 9 : 5) * scale}, muted);
+            canvas.text(directions[wrapped / 3], x, 40 * scale, 21 * scale, mark);
+        canvas.fill({x - 0.5f * scale, (labelled ? 49 : 51) * scale, scale,
+            (labelled ? 5 : 3) * scale}, mark);
     }
-    canvas.fill({centre - 7 * scale, 17 * scale, 14 * scale, 2 * scale}, gold);
-    canvas.fill({centre - scale, 17 * scale, 2 * scale, 9 * scale}, gold);
+    canvas.diamond({centre - 5 * scale, 19 * scale, 10 * scale, 11 * scale}, gold);
+}
+
+void GameUi::drawMenuPlate(UiRect rect, float scale, float borderSize)
+{
+    if (menuPlateTexture) {
+        canvas.nineSlice(rect, menuPlateTexture, {0.19f, 0.19f}, borderSize * scale);
+    } else {
+        canvas.fill(rect, border);
+        canvas.fill({rect.x + scale, rect.y + scale, rect.w - 2 * scale, rect.h - 2 * scale}, panel);
+    }
 }
 
 void GameUi::drawMap(float width, float height, float worldX, float worldZ, float yaw)
@@ -479,6 +508,7 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
     };
     constexpr UiColour ink{0.11f, 0.085f, 0.06f, 1.0f};
     canvas.backdrop();
+    drawMenuPlate(layout.rect({516, 25, 424, 506}), layout.scale);
     fill({34, 36, 468, 468}, border);
     fill(mapView, panel);
     if (mapTexture) {
@@ -522,7 +552,8 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
     }
 
     text("Map of Plymouth", 658, 64, 34, gold);
-    fill(closeMap, panel);
+    if (menuButtonTexture) canvas.image(layout.rect(closeMap), menuButtonTexture);
+    else fill(closeMap, panel);
     text("Close  M", 873, 63, 19, gold);
     fill({537, 92, 383, 1}, border);
     text("Inventory", 728, 112, 25, gold);
@@ -559,7 +590,7 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
     if (mapTexture) text("Scroll to zoom   Right-drag to pan", 728, 517, 15, muted);
 }
 
-void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
+void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float staminaFraction)
 {
     int iw = 0, ih = 0;
     if (!SDL_GetWindowSizeInPixels(window, &iw, &ih) || iw <= 0 || ih <= 0) return;
@@ -575,19 +606,30 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
     if (playing()) {
         const float scale = layout.scale;
         if (showCompass) compass(w, scale, yaw);
+        if (staminaFraction >= 0.0f) {
+            const float x = 16 * scale;
+            const float y = h - 49 * scale;
+            drawMenuPlate({x, y, 205 * scale, 33 * scale}, scale, 15);
+            canvas.text("Stamina", x + 45 * scale, y + 16.5f * scale, 16 * scale, gold);
+            canvas.fill({x + 84 * scale, y + 11 * scale, 110 * scale, 11 * scale}, border);
+            canvas.fill({x + 85 * scale, y + 12 * scale, 108 * scale, 9 * scale}, panel);
+            const float fillWidth = 108 * std::min(1.0f, staminaFraction) * scale;
+            if (fillWidth > 0)
+                canvas.fill({x + 85 * scale, y + 12 * scale, fillWidth, 9 * scale}, gold);
+        }
         if (doorInRange) {
-            constexpr float promptWidth = 106;
-            constexpr float promptHeight = 30;
+            constexpr float promptWidth = 126;
+            constexpr float promptHeight = 34;
             const float x = (w - promptWidth * scale) * 0.5f;
             const float y = h - (promptHeight + 34) * scale;
-            canvas.fill({x, y, promptWidth * scale, promptHeight * scale}, border);
-            canvas.fill({x + scale, y + scale, (promptWidth - 2) * scale, (promptHeight - 2) * scale}, panel);
-            canvas.fill({x + 6 * scale, y + 5 * scale, 20 * scale, 20 * scale}, gold);
-            canvas.text("E", x + 16 * scale, y + 15 * scale, 19 * scale, panel);
-            canvas.text("Interact", x + 64 * scale, y + 15 * scale, 21 * scale, gold);
+            drawMenuPlate({x, y, promptWidth * scale, promptHeight * scale}, scale, 16);
+            canvas.fill({x + 12 * scale, y + 7 * scale, 20 * scale, 20 * scale}, border);
+            canvas.fill({x + 13 * scale, y + 8 * scale, 18 * scale, 18 * scale}, panel);
+            canvas.text("E", x + 22 * scale, y + 17 * scale, 17 * scale, gold);
+            canvas.text("Interact", x + 76 * scale, y + 17 * scale, 20 * scale, gold);
         }
         if (fpsEnabled && fps > 0) {
-            canvas.fill({w - 103 * scale, 17 * scale, 86 * scale, 27 * scale}, {0.03f, 0.03f, 0.04f, 0.83f});
+            drawMenuPlate({w - 103 * scale, 15 * scale, 86 * scale, 30 * scale}, scale, 14);
             canvas.text(std::to_string(static_cast<int>(fps + 0.5f)) + " FPS",
                 w - 60 * scale, 30 * scale, 19 * scale, muted, true);
         }
@@ -602,68 +644,66 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ)
         canvas.text(label, layout.x + x * layout.scale, layout.y + y * layout.scale,
             size * layout.scale, colour);
     };
-    const auto image = [&](Art art, UiRect box, float opacity) {
-        const Picture& picture = pictures[art];
-        box = layout.rect(box);
-        // Menu artwork contains baked lettering, so keep it at or below its native resolution.
-        const float width = std::min({box.w, box.h * picture.aspect, float(picture.pixelWidth)});
-        const float height = width / picture.aspect;
-        canvas.image({box.x + (box.w - width) * 0.5f, box.y + (box.h - height) * 0.5f,
-            width, height}, picture.texture, opacity);
-    };
-
     if (screen == Screen::Title) {
-        image(Logo, {181, 49, 598, 168}, 1);
-        if (!pictures[Logo].texture) text("Battle for Plymouth", 480, 135, 50, gold);
+        drawMenuPlate(layout.rect({232, 25, 496, 437}), layout.scale);
+        if (titleLogo.texture) {
+            const UiRect box = layout.rect({181, 49, 598, 168});
+            const float width = std::min({box.w, box.h * titleLogo.aspect, float(titleLogo.pixelWidth)});
+            const float height = width / titleLogo.aspect;
+            canvas.image({box.x + (box.w - width) * 0.5f, box.y + (box.h - height) * 0.5f,
+                width, height}, titleLogo.texture);
+        } else {
+            text("Battle for Plymouth", 480, 135, 50, gold);
+        }
         fill({300, 219, 360, 1}, border);
     } else {
-        fill({244, 83, 472, 382}, border);
-        fill({245, 84, 470, 380}, panel);
+        const float panelHeight = screen == Screen::Options ? 428.0f : 399.0f;
+        drawMenuPlate(layout.rect({232, 70, 496, panelHeight}), layout.scale);
         text(screen == Screen::Pause ? "Paused" : "Options", 480, 119, 39, gold);
         fill({267, 146, 426, 1}, border);
     }
 
     const float hover = 0.87f + 0.08f * std::sin(SDL_GetTicks() * 0.005f);
+    const char* titleButtons[] = {ready ? "Resume" : "Play", "Options", "Quit"};
+    const char* pauseButtons[] = {"Resume", "Map", "Options", "Quit to menu", "Quit"};
     for (int i = 0; i < rowCount(); ++i) {
         const UiRect r = itemRect(i);
         const bool highlighted = i == selected;
-        if (screen == Screen::Options && i < 6) {
+        if (screen == Screen::Options && i < optionsBackRow) {
             fill(r, highlighted ? UiColour{0.18f, 0.145f, 0.095f, 1} : UiColour{0.09f, 0.095f, 0.10f, 1});
             const char* labels[] = {"Mouse sensitivity", "Vertical sync", "FPS counter",
-                "Scenery distance", "Grass distance", "Shadows"};
+                "Scenery distance", "Grass distance", "Shadows", "Music volume", "Mute music"};
             const std::string values[] = {"< " + std::to_string(sensitivity) + "% >",
                 verticalSync ? "On" : "Off", fpsEnabled ? "On" : "Off",
                 "< " + std::to_string(int(viewDistance())) + " m >",
-                "< " + std::to_string(int(grassDistance())) + " m >", shadowsEnabled ? "On" : "Off"};
+                "< " + std::to_string(int(grassDistance())) + " m >", shadowsEnabled ? "On" : "Off",
+                "< " + std::to_string(musicVolume) + "% >", musicMuted ? "On" : "Off"};
             text(labels[i], 392, r.y + r.h * 0.5f, 22, highlighted ? gold : muted);
             text(values[i], 602, r.y + r.h * 0.5f, 22, gold);
             continue;
         }
-        const Art titleButtons[] = {ready ? Resume : Play, Options, Quit};
-        const Art pauseButtons[] = {Resume, MapButton, Options, QuitToMenu, Quit};
         const int pauseIndex = mapAvailable || i == 0 ? i : i + 1;
-        const Art art = screen == Screen::Title ? titleButtons[i] : screen == Screen::Pause ? pauseButtons[pauseIndex] : Back;
-        const char* names[] = {"", "Play", "Resume", "Options", "Quit", "Quit to menu", "Back"};
+        const char* label = screen == Screen::Title ? titleButtons[i]
+            : screen == Screen::Pause ? pauseButtons[pauseIndex] : "Back";
         if (highlighted) {
             fill({r.x - 15, r.y + r.h * 0.5f - 1, 22, 2}, {gold[0], gold[1], gold[2], hover});
             fill({r.x + r.w - 7, r.y + r.h * 0.5f - 1, 22, 2}, {gold[0], gold[1], gold[2], hover});
         }
-        if (pictures[art].texture) image(art, r, highlighted ? 1.0f : 0.84f);
-        else {
-            fill(r, panel);
-            text(art == MapButton ? "Map" : names[art], r.x + r.w * 0.5f, r.y + r.h * 0.5f, 28,
-                highlighted ? gold : muted);
-        }
+        if (menuButtonTexture) canvas.image(layout.rect(r), menuButtonTexture, highlighted ? 1.0f : 0.82f);
+        else fill(r, panel);
+        text(label, r.x + r.w * 0.5f, r.y + r.h * 0.5f, 26, highlighted ? gold : muted);
     }
     if (screen == Screen::Options) {
-        text("WASD  Move    Space  Jump    Shift  Sprint    E  Interact    F2  Walk / Fly    M  Map", 480, 491, 20, muted);
+        text("WASD  Move    Space  Jump    Shift  Sprint    E  Interact    F2  Walk / Fly    M  Map", 480, 512, 20, muted);
     }
     canvas.end();
 }
 
 void GameUi::release()
 {
-    for (auto& picture : pictures) glDeleteTextures(1, &picture.texture);
+    glDeleteTextures(1, &titleLogo.texture);
+    glDeleteTextures(1, &menuButtonTexture);
+    glDeleteTextures(1, &menuPlateTexture);
     glDeleteTextures(1, &compassMarkerTexture);
     glDeleteTextures(1, &mapTexture);
     glDeleteTextures(1, &mapFrameTexture);

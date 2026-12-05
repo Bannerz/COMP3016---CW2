@@ -4,6 +4,8 @@
 
 #include <SDL3/SDL.h>
 
+class GameAudio;
+
 class GameUi {
 public:
     struct TravelPoint {
@@ -21,11 +23,12 @@ private:
         float aspect = 1;
         int pixelWidth = 0;
     };
-    enum Art { Logo, Play, Resume, Options, Quit, QuitToMenu, Back, MapButton, ArtCount };
-
     SDL_Window* window;
     UiCanvas& canvas;
-    std::array<Picture, ArtCount> pictures{};
+    GameAudio& audio;
+    Picture titleLogo;
+    GLuint menuButtonTexture = 0;
+    GLuint menuPlateTexture = 0;
     Screen screen = Screen::Title;
     Screen optionsParent = Screen::Title;
     Screen mapParent = Screen::Play;
@@ -37,6 +40,8 @@ private:
     int viewSetting = 2;
     int grassSetting = 2;
     bool shadowsEnabled = true;
+    int musicVolume = 100;
+    bool musicMuted = false;
     int selected = 0;
     float fps = 0;
     float seconds = 0;
@@ -59,6 +64,7 @@ private:
     void change(Screen next);
     void activate(int direction = 1);
     void applySync();
+    void applyAudio();
     void save() const;
     int rowCount() const;
     UiRect itemRect(int index) const;
@@ -67,10 +73,12 @@ private:
     void handleMap(const SDL_Event& event);
     void requestTravel();
     void drawMap(float width, float height, float worldX, float worldZ, float yaw);
+    void drawMenuPlate(UiRect rect, float scale, float borderSize = 30.0f);
     UiRect mapImageRect() const;
 
 public:
-    GameUi(SDL_Window* window, UiCanvas& canvas) : window(window), canvas(canvas) {}
+    GameUi(SDL_Window* window, UiCanvas& canvas, GameAudio& audio)
+        : window(window), canvas(canvas), audio(audio) {}
     void startupSplash();
     void create();
     void release();
@@ -88,5 +96,6 @@ public:
     void finishTravel(bool arrived);
     void updateFps(float elapsed);
     void setDoorInRange(bool inRange) { doorInRange = inRange; }
-    void draw(float yaw, bool showCompass, float worldX = 0.0f, float worldZ = 0.0f);
+    void draw(float yaw, bool showCompass, float worldX = 0.0f, float worldZ = 0.0f,
+        float staminaFraction = -1.0f);
 };

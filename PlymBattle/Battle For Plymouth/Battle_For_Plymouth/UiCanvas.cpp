@@ -64,12 +64,27 @@ bool UiCanvas::create()
         uniform int uStyle;
         uniform vec4 uColour;
         uniform vec2 uRing;
+        uniform vec4 uSlice;
         uniform sampler2D uImage;
         in vec2 uv;
         out vec4 pixel;
+        // Remap each axis into two fixed borders and a stretchable centre.
+        float sliceAxis(float position, float sourceInset, float destinationInset) {
+            float distanceFromCentre = abs(position - 0.5);
+            float centreEnd = 0.5 - destinationInset;
+            float mapped = distanceFromCentre < centreEnd
+                ? distanceFromCentre * (0.5 - sourceInset) / centreEnd
+                : 0.5 - (0.5 - distanceFromCentre) * sourceInset / destinationInset;
+            return 0.5 + sign(position - 0.5) * mapped;
+        }
         void main() {
-            if (uStyle == 1) {
-                vec4 colour = texture(uImage, uv);
+            if (uStyle == 1 || uStyle == 7) {
+                vec2 imageUv = uv;
+                if (uStyle == 7) {
+                    imageUv = vec2(sliceAxis(uv.x, uSlice.x, uSlice.z),
+                        sliceAxis(uv.y, uSlice.y, uSlice.w));
+                }
+                vec4 colour = texture(uImage, imageUv);
                 vec3 srgb = mix(1.055 * pow(colour.rgb, vec3(1.0 / 2.4)) - 0.055,
                     12.92 * colour.rgb, lessThanEqual(colour.rgb, vec3(0.0031308)));
                 pixel = vec4(srgb, colour.a * uColour.a);
@@ -95,6 +110,11 @@ bool UiCanvas::create()
                 vec2 point = (uv - vec2(0.5)) * 2.0;
                 float alpha = exp(-3.5 * dot(point, point));
                 pixel = vec4(uColour.rgb, uColour.a * alpha);
+            } else if (uStyle == 8) {
+                vec2 point = abs(uv * 2.0 - 1.0);
+                float distance = point.x + point.y;
+                float aa = fwidth(distance);
+                pixel = vec4(uColour.rgb, uColour.a * (1.0 - smoothstep(1.0 - aa, 1.0, distance)));
             } else {
                 pixel = uColour;
             }
@@ -124,6 +144,7 @@ bool UiCanvas::create()
     colourUniform = glGetUniformLocation(program, "uColour");
     ringUniform = glGetUniformLocation(program, "uRing");
     rotationUniform = glGetUniformLocation(program, "uRotation");
+    sliceUniform = glGetUniformLocation(program, "uSlice");
     viewportUniform = glGetUniformLocation(program, "uViewport");
     glProgramUniform1i(program, glGetUniformLocation(program, "uImage"), 0);
     glGenVertexArrays(1, &vao);
@@ -231,6 +252,11 @@ void UiCanvas::fill(UiRect rect, UiColour colour)
     quad(rect, colour, 0);
 }
 
+void UiCanvas::diamond(UiRect rect, UiColour colour)
+{
+    quad(rect, colour, 8);
+}
+
 void UiCanvas::fillGlow(UiRect rect, UiColour colour)
 {
     quad(rect, colour, 6);
@@ -249,6 +275,14 @@ void UiCanvas::shadeBottom(UiRect rect, float opacity)
 void UiCanvas::image(UiRect rect, GLuint texture, float opacity)
 {
     if (texture) quad(rect, {1, 1, 1, opacity}, 1, texture);
+}
+
+void UiCanvas::nineSlice(UiRect rect, GLuint texture, std::array<float, 2> sourceInset, float borderPixels)
+{
+    if (!texture || rect.w <= 0 || rect.h <= 0 || borderPixels <= 0) return;
+    const float inset = std::min(borderPixels, 0.49f * std::min(rect.w, rect.h));
+    glUniform4f(sliceUniform, sourceInset[0], sourceInset[1], inset / rect.w, inset / rect.h);
+    quad(rect, {1, 1, 1, 1}, 7, texture);
 }
 
 void UiCanvas::imageRotated(UiRect rect, GLuint texture, float opacity, float radians)

@@ -212,7 +212,7 @@ void GameAudio::streamMusic()
     bool churchEnded = false;
     Uint64 fadeStart = 0;
     float fadeDurationMs = 1100.0f;
-    constexpr float volume = 0.36f;
+    constexpr float baseVolume = 0.36f;
 
     while (device && !stopping.load()) {
         const Track next = requested.load();
@@ -246,6 +246,7 @@ void GameAudio::streamMusic()
         }
         const float t = std::min(1.0f, float(SDL_GetTicks() - fadeStart) / fadeDurationMs);
         const float eased = t * t * (3.0f - 2.0f * t);
+        const float volume = baseVolume * musicGain.load();
         for (std::size_t i = 1; i < voices.size(); ++i) {
             auto& voice = voices[i];
             if (!voice.stream) continue;

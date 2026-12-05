@@ -696,3 +696,43 @@ Debug x64 built successfully with the published map. All six fast-travel spots s
 **AI contribution** — AI aligned my drawing with the Blender layout and used its blue lines to place dry-stone walls and hedgerows. The fitter reserved space for existing routes, gates, streams and bridge approaches. AI built stone arch bridges at Westbrook and Millbay, replaced the old Westbrook footbridge, and raised and steepened the seaward side of Mount Batten in the editable terrain. AI adjusted the GLSL terrain material locally to show broken limestone layers on the cliff.
 
 **Automated checks** — The saved Blender layout contains 43 wall runs, two closed bridge meshes and 5,110 editable hedge sections whose placements match the runtime export. The GLB has no obsolete inferred-boundary or timber-footbridge nodes. PhysX walked across each bridge in both directions. The game heightfield puts Mount Batten’s peak at 41 m, up from 21 m, and the steepest sampled seaward slope increased from 43 to 60 degrees. Debug x64 built successfully and the bundled map and collision files matched the published export. OpenGL rendered five viewpoints covering the two bridges, the hedges and the cliff without errors.
+
+### AI-67 — Cohesive menu button artwork (5 December 2026)
+
+**My contribution** — I pointed out the inconsistent styles and colours across the existing buttons and requested a matching set.
+
+**AI contribution** — Codex used the built-in ImageGen tool to create a transparent, text-free button plate, cropped its transparent margins, and integrated the PNG into the C++ UI. The title, pause, options and map screens share the plate for their action buttons. The game draws the labels in Georgia and highlights the selected action.
+
+**ImageGen prompt** — Create exactly one game UI button background sprite, a wide horizontal plaque for a grounded 15th-century English medieval game menu. Transparent background. Front-on orthographic view. Approximately 5:1 width to height, centered, filling 92% of canvas width. Slim double-line aged brass bevel, subtly clipped corners, tiny restrained engraved diamond accents at the far ends, inset flat very dark warm charcoal brown panel with extremely subtle worn iron texture. Balanced and symmetrical, crisp silhouette, readable behind pale gold UI text at small sizes. Muted antique brass and almost-black brown palette. No text or letters, no icons, no flourishes outside the plaque, no cast shadow outside silhouette, no scene, no other objects. Landscape canvas.
+
+**Verification** — Codex inspected the cropped PNG, built Debug x64, and confirmed that the bundled PNG matches the source asset. In-game visual review is pending.
+
+**Reference** — [Menu button plate](assets/ui/menu_button.png).
+
+### AI-68 — Smoother sun shadows on slopes (5 December 2026)
+
+**My contribution** — I reported pixelated shadow edges and visible terrain triangles on steep slopes and asked for a smoothing pass.
+
+**AI contribution** — Codex added sub-texel weighting to the near-shadow filter and used the terrain triangle's geometric normal for shadow depth correction. Terrain lighting and shadow bias keep their smooth normals. Both shadow-map sizes stayed the same.
+
+**Verification** — Codex verified that the updated shader was bundled and that the game shaders compiled and linked on the VM's OpenGL driver. A before-and-after gameplay comparison is pending.
+
+### AI-69 — Nine-slice menu backgrounds (5 December 2026)
+
+**My contribution** — I requested background plates for the menus and asked that they use nine segments.
+
+**AI contribution** — Codex used built-in ImageGen to create a dark iron plate with brass trim and trefoil corners to match the buttons. The title, pause and Options menus and the map's inventory panel share the PNG. The UI shader maps the nine regions in one draw call per panel and keeps the corners proportional at each panel size.
+
+**ImageGen prompt** — Create ONE production-ready 2D game UI background panel sprite for a grounded 15th-century English medieval game. Square composition, one absolutely front-on rectangular plate, symmetrically centered and nearly filling the square with about 3% transparent clearance on all sides. Transparent exterior. The frame is an elegant dark aged-brass double rule with straight parallel top/bottom/left/right edges, restrained engraved trefoil corner ornaments within only the outer 13% of the plate, with modest bevel and clipped outer corners. The center is an opaque very dark warm charcoal-brown, extremely subtle and even worn iron texture that stays quiet behind pale gold text. Same medieval dark iron and antique brass palette as a slim brass-trimmed button, with a slightly finer contrast. Designed for nine-slice scaling: all distinctive decorations contained in the four corners, straight edges with a consistent cross section along their entire length, evenly toned uninterrupted center, no central decoration, no emblems, no text, no labels, no handles, no drop shadow around the plate, no perspective. Crisp clean silhouette.
+
+**Verification** — Debug x64 built and bundled the PNG. Codex rendered and inspected all four screens using OpenGL in the Windows ARM VM. The captures reported no OpenGL errors.
+
+**Reference** — [Menu background plate](assets/ui/menu_plate.png).
+
+### AI-70 — Compass and gameplay HUD styling (5 December 2026)
+
+**My contribution** — I asked for the compass and other overlays to match the new menus.
+
+**AI contribution** — Codex reused the brass-and-iron nine-slice plate for the compass, stamina meter, interaction prompt and FPS counter. The compass has a fixed brass diamond and bearing labels that fade toward the edges. Stamina now draws with the same UI renderer as the other overlays, so the separate stamina pass was removed from the world shaders.
+
+**Verification** — Debug x64 built successfully. Codex inspected walking and flight HUD captures at 960 × 540 and 640 × 360, respectively, with no OpenGL errors. The bundled world shaders compiled and linked in the Windows ARM VM.
