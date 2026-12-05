@@ -88,7 +88,7 @@ def add_bridge(collection, material, name, start, end, height, millbay):
             'deck_heights':[entrance,exit]}
 
 
-def apply_boundaries(scene, collection, material, guides, image, height, bridge_boxes):
+def apply_boundaries(scene, collection, material, guides, image, height, bridge_boxes, wall_names=None):
     rows,cols=image.shape
     occupied=defaultdict(list)
     def add_shape(shape):
@@ -131,7 +131,8 @@ def apply_boundaries(scene, collection, material, guides, image, height, bridge_
         points=[Vector(p) for p in line]
         length=sum((b-a).length for a,b in zip(points,points[1:]))
         # Use dry-stone walls on selected long runs and leafy hedges on the closer divisions.
-        if length<42 or index%3!=0:
+        stone = name in wall_names if wall_names is not None else length>=42 and index%3==0
+        if not stone:
             hedge_guides[name]=[line]
             continue
         spans=[]

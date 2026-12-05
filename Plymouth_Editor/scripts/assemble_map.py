@@ -15,9 +15,10 @@ from bake_building_atlas import apply_building_atlas
 from building_palette import apply_building_palette
 from masonry import palette,clad_foundations,entry_steps
 from terrain_grading import TerrainGrade
-from landscape_polish import add_greenery, grass_pixels, ground_trees, place_watermills, plant_open_countryside, streams_in
+from landscape_polish import add_greenery, clear_existing_field_lanes, grass_pixels, ground_trees, place_watermills, plant_open_countryside, streams_in
 from paint_access_paths import paint_access_paths
 from field_hedges import add_field_hedges
+from wildflowers import plant_wildflowers
 parser=argparse.ArgumentParser();parser.add_argument('--output',required=True);parser.add_argument('--inspect-only',action='store_true');parser.add_argument('--physics-only',action='store_true');parser.add_argument('--catalog')
 parser.add_argument('--publish-world',type=Path,help='Publish the finished runtime world to this folder')
 parser.add_argument('--fire-only',type=Path,help='Rebuild just the Interior_Fire.glb asset at this path')
@@ -230,9 +231,11 @@ if args.fire_only:
  sys.exit(0)
 terrain_surface=BVHTree.FromObject(fine_terrain,bpy.context.evaluated_depsgraph_get())
 terrain_ray_top=float(terrain_grade.heights.max())+5.0
+cleared_field_lanes=clear_existing_field_lanes(records,templates,layout)
 grounded_trees=ground_trees(records,templates,terrain_surface,terrain_ray_top)
 grass=grass_pixels(Path(ROOT).parent/'assets/terrain/Grass_Density.png')
 greenery=add_greenery(records,templates,terrain_grade,layout,streams,grass)
+greenery['field_lane_vegetation_removed']=cleared_field_lanes
 report_progress(36, 'Placing meshes in the map')
 bpy.context.window.scene=world;placed=collection('Template placements');owners=[];report_placements=[]
 devon_wall=bpy.data.materials.new('Devon field bank | hand-laid stone')
@@ -317,7 +320,6 @@ greenery.update(plant_open_countryside(records,templates,terrain_grade,layout,st
                                        Path(ROOT)/'Planting_Exclusions.json'))
 new_placements=records[existing_placements:]
 greenery['grounded_trees']=grounded_trees+ground_trees(new_placements,templates,terrain_surface,terrain_ray_top)
-del grass
 for r in new_placements:
  place_record(r)
 world.view_layers[0].update()
@@ -340,10 +342,20 @@ masonry_report={'foundations':clad_foundations(world,palettes,fine_height),
                 'entrances':entry_steps(world,owners,palettes,fine_height,{r['name'] for r in records if r['id'] in graded})}
 report_progress(52, 'Fitting field hedgerows')
 world.view_layers[0].update()
+painted_routes=grass_pixels(Path(ROOT)/'Painted_Routes.png')
 hedge_report=add_field_hedges(world,fine_terrain,terrain_grade,terrain_surface,
-                             grass_pixels(Path(ROOT)/'Painted_Routes.png'),approaches,
+                             painted_routes,approaches,
                              owners,Path(ROOT).parent/'assets/terrain/Woodland_Cover.glb',layout)
-del approaches,terrain_surface
+report_progress(54, 'Planting wildflowers and tree-root grass')
+flower_start=len(records)
+greenery['wildflowers'],greenery['root_cover']=plant_wildflowers(records,templates,terrain_grade,layout,streams,grass,
+                                         painted_routes,approaches,hedge_report,Path(ROOT)/'Planting_Exclusions.json')
+for r in records[flower_start:]:
+ place_record(r)
+world.view_layers[0].update()
+del approaches,terrain_surface,grass,painted_routes
+print('WILDFLOWERS',greenery['wildflowers'],flush=True)
+print('TREE_ROOT_COVER',greenery['root_cover'],flush=True)
 print('FIELD_HEDGES',{k:v for k,v in hedge_report.items() if k!='placements'},flush=True)
 report={'schema':1,'layout':bpy.data.filepath,'templates':template_report,'placements':report_placements,'doors':len(owners),'entry_groups':groups,'terrain_deformed':delta_active,'markers':[{'name':name,'position':list(m.translation)} for name,m,v in markers], 'door_positions':[{'id':ob['door_id'],'owner':name,'position':list(ob.matrix_world.translation)} for ob,name,center,asset in owners], 'supports':[{'owner':o['editor_support_owner'],'matrix':matrows(o.matrix_world)} for o in world.objects if o.get('editor_support_owner')]}
 report['masonry']=masonry_report

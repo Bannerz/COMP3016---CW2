@@ -13,6 +13,25 @@ from mathutils import Vector
 from build_grass_mask import write_mask
 
 
+def stamp_route(coverage, points, origin, span, half_width):
+    rows, cols = coverage.shape
+    scale_x, scale_y = cols/span[0], rows/span[1]
+    radius = max(1.4, half_width*scale_x)
+    for a, b in zip(points, points[1:]):
+        length = math.dist(a, b)
+        stations = max(1, math.ceil(length/max(.4, half_width*.5)))
+        for i in range(stations + 1):
+            t = i/stations
+            x = (a[0] + (b[0]-a[0])*t - origin[0])*scale_x
+            y = (a[1] + (b[1]-a[1])*t - origin[1])*scale_y
+            x1, x2 = max(0, int(x-radius)), min(cols, int(x+radius)+2)
+            y1, y2 = max(0, int(y-radius)), min(rows, int(y+radius)+2)
+            distance = np.hypot(np.arange(x1, x2)[None, :] - x, np.arange(y1, y2)[:, None] - y)
+            stamp = np.clip((radius-distance)/(radius*.35), 0, 1)
+            area = coverage[y1:y2, x1:x2]
+            np.maximum(area, stamp, out=area)
+
+
 def paint_access_paths(terrain_mesh, terrain, records, templates, owners, mask_path, layout):
     material = terrain_mesh.data.materials[0]
     texture = next(node for node in material.node_tree.nodes if node.type == 'TEX_IMAGE' and node.image)
@@ -91,6 +110,11 @@ def paint_access_paths(terrain_mesh, terrain, records, templates, owners, mask_p
         if owner in footprint:
             doors.setdefault(owner, door)
     coverage = np.zeros((height, width), dtype=np.float32)
+    lanes = [ob for ob in layout.objects if ob.get('editor_field_lane') and ob.get('editor_enabled', True)]
+    for lane in lanes:
+        spline, = lane.data.splines
+        points = [(lane.matrix_world @ Vector(p.co[:3])).xy for p in spline.points]
+        stamp_route(coverage, points, (x0, y0), (span_x, span_y), lane['editor_field_lane_width']*.5)
     joined, detached, missing = 0, [], []
     route = None
 
@@ -221,7 +245,7 @@ def paint_access_paths(terrain_mesh, terrain, records, templates, owners, mask_p
             area = coverage[y1:y2, x1:x2]
             np.maximum(area, stamp, out=area)
 
-    report = {'connected': joined, 'local_approaches': detached, 'unresolved': missing}
+    report = {'connected': joined, 'local_approaches': detached, 'unresolved': missing, 'field_lanes': len(lanes)}
     if mask_path is None:
         return report, coverage
 

@@ -66,6 +66,7 @@ const int OCEAN = 12;
 const int STREAM = 13;
 const int FOREST_CARD = 14;
 const int DEVON_BANK = 15;
+const int GRASS_CLUMP = 16;
 const float TREE_ALPHA_CUTOFF = 0.32;
 const float CLOUD_HEIGHT = 1500.0;
 const float CLOUD_PERIOD = 24.0;
@@ -857,6 +858,14 @@ void main()
         if (uMapTextureMode == UV_TEXTURE || uMapTextureMode == LIMESTONE || uMapTextureMode == TREE_BARK) {
             vec3 albedo = texture(uBaseColor, vUV).rgb * tint;
             fragColor = outdoorColor(displayColor(albedo * light));
+            return;
+        }
+        if (uMapTextureMode == GRASS_CLUMP) {
+            float sun = dot(normal, uSunDirection);
+            vec3 sunNormal = sun < 0.0 ? -normal : normal;
+            vec3 bladeLight = mapLighting(sunNormal, 0.36 + 0.64 * abs(sun), sunNormal);
+            vec3 pigment = mix(tint, vec3(0.19, 0.235, 0.075), 0.18);
+            fragColor = outdoorColor(displayColor(pigment * (bladeLight + vec3(0.06))));
             return;
         }
         if (uMapTextureMode == COASTAL_FOLIAGE) {

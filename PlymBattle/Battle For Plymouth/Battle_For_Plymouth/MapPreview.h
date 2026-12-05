@@ -26,7 +26,7 @@ class MapPreview {
     // Values match the map material modes in basic.frag.
     enum TextureMode {
         ColourOnly, AuthoredUV, Projected, Canvas, Thatch, PaintedGround, Limestone, CoastalFoliage,
-        TreeLeaves, TreeBark, FireAmber, FireGold, Ocean, Stream, ForestCard, DevonBank
+        TreeLeaves, TreeBark, FireAmber, FireGold, Ocean, Stream, ForestCard, DevonBank, GrassClump
     };
 
     struct Surface {
@@ -49,7 +49,7 @@ class MapPreview {
         Bounds bounds;
         bool castsShadow = true;
         bool tree = false;
-        bool foliageDetail = false;
+        float detailDrawDistance = 0.0f;
         float woodlandDrawDistance = 190.0f;
         std::vector<GroundTile> groundTiles;
         std::unique_ptr<SkeletalAnimation> skin;

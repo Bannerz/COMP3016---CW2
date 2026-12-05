@@ -12,6 +12,48 @@ from mathutils import Matrix, Quaternion, Vector
 from editor_common import identity, tree_growth
 
 
+def clear_existing_field_lanes(records, templates, layout):
+    """Clear existing trees and tall shrubs whose stems land on the new farm tracks."""
+    cell_size = 12.
+    segments = defaultdict(list)
+    for lane in layout.objects:
+        if not lane.get('editor_field_lane') or not lane.get('editor_enabled',True):
+            continue
+        spline, = lane.data.splines
+        points = [(lane.matrix_world @ Vector(point.co[:3])).xy for point in spline.points]
+        half_width = lane['editor_field_lane_width']*.5
+        for a,b in zip(points,points[1:]):
+            direction = b-a
+            length_sq = direction.length_squared
+            if length_sq < .001:
+                continue
+            x0,x1 = sorted((a.x,b.x))
+            y0,y1 = sorted((a.y,b.y))
+            margin = half_width+2.5
+            for x in range(math.floor((x0-margin)/cell_size),math.floor((x1+margin)/cell_size)+1):
+                for y in range(math.floor((y0-margin)/cell_size),math.floor((y1+margin)/cell_size)+1):
+                    segments[x,y].append((a,direction,length_sq,half_width))
+    kept, moved = [], []
+    for record in records:
+        template = templates[record['template']]
+        key = record['template']
+        if template['entry']['kind'] == 'tree' or key.startswith('Shrub_'):
+            p = record['matrix'].translation.xy
+            cell = math.floor(p.x/cell_size),math.floor(p.y/cell_size)
+            margin = 1.2 if key.startswith('Shrub_') else .85
+            for a,direction,length_sq,width in segments.get(cell,()):
+                t = max(0.,min(1.,(p-a).dot(direction)/length_sq))
+                if (p-a-direction*t).length < width+margin:
+                    moved.append(record['name'])
+                    break
+            else:
+                kept.append(record)
+            continue
+        kept.append(record)
+    records[:] = kept
+    return moved
+
+
 def streams_in(layout):
     streams = []
     for obj in layout.objects:
@@ -108,7 +150,7 @@ def ground_trees(records, templates, surface, ray_top):
     return grounded
 
 
-def planting_exclusions(zones, buildings, streams, layout):
+def planting_exclusions(zones, buildings, streams, layout, field_margin=12, building_margin=68, stream_margin=17):
     # A four-metre grid keeps the large set of field and settlement tests cheap.
     axis = np.arange(-1500, 1501, 4)
     blocked = np.zeros((axis.size, axis.size), dtype=bool)
@@ -125,7 +167,7 @@ def planting_exclusions(zones, buildings, streams, layout):
     for zone in zones:
         polygon = zone['polygon']
         xs, ys = zip(*polygon)
-        margin = 12
+        margin = field_margin
         mask, gx, gy = area(min(xs), min(ys), max(xs), max(ys), margin)
         inside = np.zeros(mask.shape, dtype=bool)
         for (ax, ay), (bx, by) in zip(polygon, polygon[1:] + polygon[:1]):
@@ -137,10 +179,10 @@ def planting_exclusions(zones, buildings, streams, layout):
         mask |= inside
 
     for centre in buildings:
-        circle(centre.x, centre.y, 68)
+        circle(centre.x, centre.y, building_margin)
     for stream in streams:
         for centre in stream:
-            circle(centre.x, centre.y, 17)
+            circle(centre.x, centre.y, stream_margin)
     for obj in layout.objects:
         if obj.type == 'MESH' and 'west and north enclosure' in obj.name.lower():
             corners = [obj.matrix_world @ Vector(point) for point in obj.bound_box]

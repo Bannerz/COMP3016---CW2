@@ -101,6 +101,8 @@ MapPreview::Surface MapPreview::fallbackSurface(const aiScene& scene, const aiMa
     const auto has = [&](const char* part) { return name.find(part) != std::string::npos; };
 
     if (has("Devon field bank |")) return {0, DevonBank};
+    if (has("Detail foliage | supplied Grass patch shared ") ||
+        has("Detail foliage | supplied Maritime grass | blades and seed heads")) return {0, GrassClump};
     if (has("Detail foliage | supplied Maritime grass |") ||
         has("Detail foliage | supplied Sea thrift |") ||
         has("Detail foliage | supplied Fern |") ||
@@ -362,21 +364,23 @@ bool MapPreview::upload(const aiScene* scene,
         material.Get(AI_MATKEY_NAME, materialName);
         const std::string name = materialName.C_Str();
         const std::string meshName = source->mName.C_Str();
+        const bool wildflower = name.find("Wildflower cutout |") == 0;
         mesh.tree = name.find("Tree leaves |") == 0 || name.find("Tree bark |") == 0 ||
             name.find("Woodland | supplied ") == 0;
-        mesh.foliageDetail = name.find("Detail foliage | supplied ") == 0;
+        if (wildflower) mesh.detailDrawDistance = 118.0f;
+        else if (name.find("Detail foliage | supplied ") == 0) mesh.detailDrawDistance = 245.0f;
         if (meshName.find("Canopy leaves") == 0) mesh.woodlandDrawDistance = 560.0f;
         if (meshName.find("Woodland ground leaves") == 0) mesh.woodlandDrawDistance = 100.0f;
         const bool ocean = name.find("Muted estuarine water") == 0;
         const bool stream = name.find("Freshwater stream") == 0;
-        mesh.castsShadow = !ocean && !stream;
+        mesh.castsShadow = !ocean && !stream && !wildflower;
         unsigned uvChannel = 0;
         const auto texture = ocean || stream ? 0 : textureLoader.authored(*scene, *source, uvChannel, textures);
         if (ocean || stream) {
             mesh.surface = {0, ocean ? Ocean : Stream};
         } else if (texture) {
             auto mode = AuthoredUV;
-            if (name.find("Tree leaves |") == 0) mode = TreeLeaves;
+            if (wildflower || name.find("Tree leaves |") == 0) mode = TreeLeaves;
             if (name.find("Tree bark |") == 0) mode = TreeBark;
             if (name.find("Plymouth terrain | painted ground") == 0) mode = PaintedGround;
             if (name.find("Hoe limestone |") == 0) mode = Limestone;
@@ -635,7 +639,7 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
     const bool forestLod = forestCard.indexCount != 0 && !forestGroups.empty();
     const float treeDistance = std::max(175.0f, std::min(330.0f, sceneryDistance * 0.25f));
     const auto meshDistance = [&](const Mesh& mesh) {
-        if (mesh.foliageDetail) return std::min(245.0f, sceneryDistance);
+        if (mesh.detailDrawDistance > 0.0f) return std::min(mesh.detailDrawDistance, sceneryDistance);
         return forestLod && mesh.tree ? treeDistance : sceneryDistance;
     };
 

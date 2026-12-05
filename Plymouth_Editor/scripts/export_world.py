@@ -149,7 +149,8 @@ def export_graphics():
     simplified.validate()
     simplified.update()
    temp.modifiers.clear();temp.data=simplified;bpy.data.meshes.remove(mesh);mesh=simplified
-  if role!='detail' and mesh.uv_layers.active and any(m and m.use_nodes and any(n.type=='TEX_IMAGE' and n.image for n in m.node_tree.nodes) for m in mesh.materials):
+  image_detail=any(m and m.name.startswith('Wildflower cutout |') for m in mesh.materials)
+  if (role!='detail' or image_detail) and mesh.uv_layers.active and any(m and m.use_nodes and any(n.type=='TEX_IMAGE' and n.image for n in m.node_tree.nodes) for m in mesh.materials):
    # Templates carry duplicate copies of the same packed images. Share them by content.
    for material in mesh.materials:
     if not material or not material.use_nodes or material in image_materials:continue

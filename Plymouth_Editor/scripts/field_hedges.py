@@ -147,11 +147,11 @@ def index_woodland(path, clearance):
         clearance.add(bounds((p.x, -p.z, p.y) for p in points), None, 'woodland foliage')
 
 
-def guide_stations(points):
+def guide_stations(points, stagger=0.):
     """Sample separate runs by distance, preserving the original breaks."""
     points = [Vector(point) for point in points]
     lengths = [(b-a).length for a,b in zip(points,points[1:])]
-    travelled, station = 0.0, 2.35
+    travelled, station = 0.0, 2.35+stagger
     limit = sum(lengths)-2.35
     for a,b,length in zip(points,points[1:],lengths):
         if length < .001:
@@ -168,6 +168,11 @@ def separated(first, second, axes):
         if max(a)+CLEARANCE <= min(b) or max(b)+CLEARANCE <= min(a):
             return True
     return False
+
+
+def hedge_row(source):
+    boundary, sep, inner = source.rpartition(' | inner row ')
+    return (boundary,int(inner)) if sep and inner in ('2','3') else (source,1)
 
 
 def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, approaches, owners, woodland, layout=None):
@@ -219,14 +224,14 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
     rejected = Counter()
     sections = []
 
-    def add_section(name, boundary, mesh, matrix, box, inferred=False):
+    def add_section(name, boundary, mesh, matrix, box, inferred=False, clearance_owner=None):
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
         obj.matrix_world = matrix
         obj['asset_role'] = 'detail'
         obj['replacement_source'] = 'generated field hedgerow'
         obj['collision_kind'] = 'none'
-        clearance.add(box, boundary, 'other hedge')
+        clearance.add(box, clearance_owner or boundary, 'other hedge')
         sections.append({'name': obj.name, 'guide' if inferred else 'wall': boundary, 'model': mesh.name,
                          'bounds': box, 'matrix': [list(row) for row in matrix]})
 
@@ -342,7 +347,12 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
         if not clear_route(matrix, box):
             rejected['inferred road or yard'] += 1
             return
-        obstruction = clearance.obstruction(box, guide)
+        source, _, run = guide.rpartition('.')
+        boundary, _ = hedge_row(source)
+        # Staggered rows of one boundary share a canopy. Keep all route and
+        # scenery checks, and still check spacing within each individual row.
+        owner = f'{boundary}.{run}' if source else guide
+        obstruction = clearance.obstruction(box, owner)
         if obstruction:
             rejected['inferred '+obstruction] += 1
             return
@@ -351,11 +361,15 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
                for centre,other,other_axes in accepted[guide]):
             rejected['inferred bend spacing'] += 1
             return
-        add_section(name, guide, mesh, matrix, box, inferred=True)
+        add_section(name, guide, mesh, matrix, box, inferred=True, clearance_owner=owner)
         accepted[guide].append((matrix.translation.copy(),corners,axes))
 
     if guides and layout.get('editor_has_inferred_hedgerows'):
-        for marker in sorted(layout.objects, key=lambda obj: obj.get('editor_field_hedge_name', obj.name)):
+        def marker_order(marker):
+            source, _, run = marker['editor_inferred_hedge'].rpartition('.')
+            return (*hedge_row(source), int(run), marker.get('editor_field_hedge_name',marker.name))
+        markers = (obj for obj in layout.objects if obj.get('editor_inferred_hedge'))
+        for marker in sorted(markers, key=marker_order):
             guide = marker.get('editor_inferred_hedge')
             if not guide or not marker.get('editor_enabled',True):
                 continue
@@ -370,10 +384,12 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
                                      if mesh is not None else hedge_mesh(*variant))
         inferred_rng = Random(7753)
         slope_offsets = [Vector(v) for v in ((1,0),(-1,0),(0,1),(0,-1))]
-        for source, runs in sorted(guides.items()):
+        for source, runs in sorted(guides.items(),key=lambda item: hedge_row(item[0])):
+            _, row = hedge_row(source)
+            stagger = (0.,1.2,.6)[row-1]
             for index, points in enumerate(runs):
                 guide = f'{source}.{index+1}'
-                for station,(p,yaw) in enumerate(guide_stations(points)):
+                for station,(p,yaw) in enumerate(guide_stations(points,stagger)):
                     levels = [terrain.height(*(p+offset)) for offset in slope_offsets]
                     if max(levels)-min(levels) > .95:
                         rejected['inferred steep ground'] += 1

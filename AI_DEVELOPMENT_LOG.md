@@ -697,6 +697,44 @@ Debug x64 built successfully with the published map. All six fast-travel spots s
 
 **Automated checks** — The saved Blender layout contains 43 wall runs, two closed bridge meshes and 5,110 editable hedge sections whose placements match the runtime export. The GLB has no obsolete inferred-boundary or timber-footbridge nodes. PhysX walked across each bridge in both directions. The game heightfield puts Mount Batten’s peak at 41 m, up from 21 m, and the steepest sampled seaward slope increased from 43 to 60 degrees. Debug x64 built successfully and the bundled map and collision files matched the published export. OpenGL rendered five viewpoints covering the two bridges, the hedges and the cliff without errors.
 
+### AI-67 — Farm boundaries and access lanes based on the painted fields (5 December 2026)
+
+**My contribution** — I clarified that my blue marks identified the areas with missing boundaries. I asked for walls, hedges, gate entrances and paths laid out around the field shapes visible in the ground texture, then asked to triple up the new hedgerows.
+
+**AI contribution** — AI refitted the boundaries to the source outlines used to paint the 74 fields. AI built stone gateposts and open oak gates, and routed farm lanes from the gates through the gaps between plots to the existing tracks. The lane curves are editable in Blender. The new hedges have two staggered rows behind the boundary row. The export paints the lanes on the terrain and checks the lane and gate clearance for hedges, grass and existing vegetation.
+
+**Automated checks** — PhysX passed all 148 gate approaches. The saved Blender layout matched all 19,540 exported hedge transforms. The exported lane mask covered 6,930 centreline samples across the 74 tracks. Forty-two tracks join existing roads directly and 32 connect through another field track. OpenGL rendered five viewpoints without errors. Debug x64 built and started successfully, and the six bundled map assets matched the export.
+
+### AI-68 — Closing the gaps between the hedge rows (5 December 2026)
+
+**My contribution** — I asked to bring the three hedge rows closer together so that they look thicker and fuller.
+
+**AI contribution** — AI reduced the spacing between adjacent rows from 1.45 m to 0.66 m and kept the planting staggered. The foliage from rows of the same boundary can overlap, while the exporter still checks the lanes, gates, walls and other scenery for clearance.
+
+**Automated checks** — All 25,808 hedge transforms matched the saved Blender layout. The updated terrain, collision and lane mask files matched the previous export, and PhysX passed all 148 gate approaches. The number of boundaries with sections in all three rows rose from 149 to 185. OpenGL rendered the same five viewpoints before and after the change without errors. Debug x64 built successfully and the bundled map matched the published export.
+
+### AI-69 — Wildflower texture cutouts and wider planting (5 December 2026)
+
+**My contribution** — I asked for recognisable flower species, suggested crossed image planes for performance and asked for flowers to be seeded across the wider map. I asked to generate the textures in the same way as the tree leaves.
+
+**AI contribution** — The built-in ImageGen tool supplied transparent cutouts for oxeye daisy, meadow buttercup, common poppy, foxglove and sea thrift. AI packed them into a shared RGBA atlas and replaced the five existing flower template meshes with crossed planes. The existing tree cutout shader lights the flowers, and the renderer limits their draw distance. AI added repeatable planting for grassy countryside, field-lane verges and suitable coastal ground.
+
+**ImageGen prompts**
+
+> Create a square 2×2 texture atlas for an OpenGL game's crossed-plane British wildflower vegetation, on genuinely transparent alpha (transparent gaps between individual stems and leaves). Exactly four detached botanical cutouts, one per equal quadrant with wide empty gutters. Top left: oxeye daisy with several white ray-petal heads and mustard-gold centres, upright green stalks and natural toothed leaves. Top right: meadow buttercup with several small glossy five-petal yellow cups and deeply divided foliage. Bottom left: common field poppy with two to four scarlet paper petals, charcoal centres and a bud on vivid fine stems. Bottom right: foxglove with multiple tiers of rose-purple bell flowers, spotted interiors and lance-shaped leaves at the base. Render realistic botanical photography quality, from a near-level side view with the full plant visible, each at similar scale within its own quadrant, neutral diffuse daylight, no strong shadows, elegant asymmetrical growth. All stems and leaves are clear of the quadrant boundaries, and each plant has a common root baseline within its own cell. Absolutely no floor, soil, pot, scenery, checkerboard pixels, lines, grid, labels or text. Keep all background transparent. Output a square RGBA design.
+
+> Generate a single photorealistic botanical texture cutout of sea thrift (Armeria maritima) as a coastal vegetation card for an OpenGL game. One isolated tuft, with four to six small softly pink rounded flower clusters made of many tiny five-petal florets, on thin upright green stems, and a compact dark-green tuft of needle-like leaves at the roots. A low, spread-out natural specimen, full plant silhouette, near-level side view, subtle diffuse neutral daylight, very sharp individual pink florets and convincing colours. All components detached from any scene, with ample transparent padding around the plant and genuine alpha between stems. No background, soil, rocky surface, ground shadow, pot, text, border or labels. Square RGBA game texture.
+
+**Automated checks** — The five templates exported as two-sided, alpha-textured meshes at 8–12 triangles per patch. The map assembly added 8,283 patches across 76 map areas, including 241 beside field lanes, and reproduced all 25,808 existing hedge placements. The game GLB contains 10,667 flower patches sharing a single alpha atlas. OpenGL rendered all five species without errors. Debug x64 built successfully, and the bundled map and collision files matched the published export. The source texture is `Plymouth_Editor/Templates/Flowers/Wildflowers.png`.
+
+### AI-70 — Grass and flower clumps around tree roots (5 December 2026)
+
+**My contribution** — I asked for grass clumps and occasional flowers around existing trees to soften the exposed roots.
+
+**AI contribution** — AI reused the grass and wildflower templates and planted them in uneven groups around selected trunks. Larger trunks are more likely to receive grass, and on sloping ground the fitter favours the downhill side. The planting uses the terrain and route masks and keeps clear of neighbouring trees, hedges and existing flower patches.
+
+**Automated checks** — The map pass placed 3,259 clumps of grass and 721 flower patches around 1,272 existing trees. All 10,581 tree positions matched the previous export. The terrain, collision files and lane mask also matched.
+
 ### AI-67 — Cohesive menu button artwork (5 December 2026)
 
 **My contribution** — I pointed out the inconsistent styles and colours across the existing buttons and requested a matching set.
