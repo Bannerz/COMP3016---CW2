@@ -53,6 +53,11 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64' and !Exists('$(VCLibPackagePath).props') and Exists('$(VCInstallDir)vcpkg\scripts\buildsystems\msbuild\vcpkg.props')">
+    <VCLibPackagePath>$(VCInstallDir)vcpkg\scripts\buildsystems\msbuild\vcpkg</VCLibPackagePath>
+    <UseBundledVcpkg>true</UseBundledVcpkg>
+  </PropertyGroup>
+  <Import Project="$(VCLibPackagePath).props" Condition="'$(UseBundledVcpkg)' == 'true'" />
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>
   <ImportGroup Label="Shared">
@@ -70,6 +75,10 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Label="Vcpkg" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <VcpkgEnableManifest>true</VcpkgEnableManifest>
+    <VcpkgManifestInstalledBaseDir>$(MSBuildProjectDirectory)\..\..\..\build\vcpkg_installed\</VcpkgManifestInstalledBaseDir>
+  </PropertyGroup>
   <PropertyGroup>
     <GameRepositoryRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..\..\..'))</GameRepositoryRoot>
     <GameAssetsRoot>$(GameRepositoryRoot)assets\</GameAssetsRoot>
@@ -114,8 +123,8 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>$(ProjectDir)..\third_party\glew-2.2.0\lib\Release\x64\glew32s.lib;$(ProjectDir)..\assimp-local\lib\assimp-vc143-mtd.lib;PhysX_static.lib;PhysXCommon_static.lib;PhysXFoundation_static.lib;PhysXCooking_static.lib;PhysXExtensions_static.lib;PhysXCharacterKinematic_static.lib;PhysXPvdSDK_static.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>$(ProjectDir)..\assimp-local\lib;$(ProjectDir)..\build-physx\output\bin\win.x86_64.vc143.md\debug</AdditionalLibraryDirectories>
+      <AdditionalDependencies>$(ProjectDir)..\third_party\glew-2.2.0\lib\Release\x64\glew32s.lib;$(ProjectDir)..\assimp-local\lib\assimp-plymouthd.lib;PhysX_static.lib;PhysXCommon_static.lib;PhysXFoundation_static.lib;PhysXCooking_static.lib;PhysXExtensions_static.lib;PhysXCharacterKinematic_static.lib;PhysXPvdSDK_static.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(ProjectDir)..\build-physx\output\bin\win.x86_64.vc143.md\debug;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -175,6 +184,6 @@
       <GameAsset Include="$(GameAssetsRoot)**\*" Exclude="$(GameAssetsRoot)**\*~;$(GameAssetsRoot).world-export-*\**\*;$(GameAssetsRoot)people\fbx\**\*;$(GameAssetsRoot)people\texture\**\*" />
     </ItemGroup>
     <Copy SourceFiles="@(GameAsset)" DestinationFiles="@(GameAsset->'$(OutDir)assets\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="$(ProjectDir)..\assimp-local\bin\assimp-vc143-mtd.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'" />
+    <Copy SourceFiles="$(ProjectDir)..\assimp-local\bin\assimp-plymouthd.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'" />
   </Target>
 </Project>

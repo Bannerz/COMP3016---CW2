@@ -2,9 +2,23 @@
 
 ## Game assets and build
 
+For a fresh Windows checkout, install Visual Studio 2026 with **Desktop development with C++**, the MSVC x64 target tools, CMake tools, and vcpkg. From a Visual Studio Developer PowerShell, run the following from the repository root to build the bundled Assimp and PhysX libraries.
+
+```powershell
+$game = "PlymBattle/Battle For Plymouth"
+cmake -S "$game/third_party/assimp-5.4.3" -B "$game/build-assimp" -G "Visual Studio 18 2026" -A x64 -DBUILD_SHARED_LIBS=ON -DASSIMP_BUILD_ZLIB=ON -DASSIMP_BUILD_TESTS=OFF -DASSIMP_BUILD_ASSIMP_TOOLS=OFF -DLIBRARY_SUFFIX=-plymouth
+cmake --build "$game/build-assimp" --config Debug --target assimp --parallel
+cmake --install "$game/build-assimp" --config Debug --prefix "$game/assimp-local"
+
+cmake -S "$game/physics" -B "$game/build-physx" -G "Visual Studio 18 2026" -A x64
+cmake --build "$game/build-physx" --config Debug --target build_physx --parallel
+```
+
+Open the solution and build **Debug | x64**. Visual Studio uses the project's vcpkg manifest to restore SDL3. The first build needs internet access for that restore. Windows 11 on ARM can run the x64 bundle through emulation.
+
 Edit the files in the repository's `assets` folder. It contains `ui` for menus and HUD art, `weapons` for the sword preview, `people` for character models, `shaders` for GLSL, `terrain` for the grass mask, and `world` for the generated map, collision, metadata and ambience.
 
-Build **Debug x64** in Visual Studio. The game and its DLLs are written to `build/x64/Debug`, and the build copies new and changed assets into `build/x64/Debug/assets`. Run `Battle_For_Plymouth.exe` from that bundle. It resolves assets beside the executable, including when launched from another folder.
+The build writes the game and its DLLs to `build/x64/Debug` and copies new and changed assets into `build/x64/Debug/assets`. Run `Battle_For_Plymouth.exe` from that bundle. It resolves assets beside the executable, including when launched from another folder.
 
 For a game-and-source submission, use the `assets` folder from the build output. Put it, the executable and its DLLs at the root of the submitted project so the executable and Visual Studio project share the same copy.
 
