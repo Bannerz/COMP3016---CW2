@@ -314,7 +314,8 @@ bool MapPreview::loadWoodland(const char* path)
     return true;
 }
 
-bool MapPreview::loadInstances(const char* path, const std::vector<aiMatrix4x4>& transforms)
+bool MapPreview::loadInstances(const char* path, const std::vector<aiMatrix4x4>& transforms,
+    std::vector<AnimatedActor>* actors)
 {
     if (transforms.empty()) return false;
     auto importer = std::make_unique<Assimp::Importer>();
@@ -335,14 +336,14 @@ bool MapPreview::loadInstances(const char* path, const std::vector<aiMatrix4x4>&
     std::fprintf(stderr, "Assimp: loaded %s (woodland), %u meshes\n",
         path, scene->mNumMeshes);
     const auto firstAnimated = animatedPlacements.size();
-    const bool loaded = upload(scene, {}, transforms);
+    const bool loaded = upload(scene, {}, transforms, actors);
     if (animatedPlacements.size() > firstAnimated) modelImporters.push_back(std::move(importer));
     return loaded;
 }
 
 bool MapPreview::upload(const aiScene* scene,
     const std::function<bool(unsigned, unsigned)>& progress,
-    const std::vector<aiMatrix4x4>& transforms)
+    const std::vector<aiMatrix4x4>& transforms, std::vector<AnimatedActor>* actors)
 {
     if (!scene || !scene->mRootNode) return false;
     MapTextures textureLoader;
@@ -484,7 +485,12 @@ bool MapPreview::upload(const aiScene* scene,
 
     // Copy the placement data before the local importer releases its scene.
     if (!transforms.empty()) {
-        for (const auto& transform : transforms) collectNodes(scene->mRootNode, transform, meshOffset);
+        for (const auto& transform : transforms) {
+            const auto first = animatedPlacements.size();
+            collectNodes(scene->mRootNode, transform, meshOffset);
+            if (actors) actors->push_back({first, animatedPlacements.size() - first,
+                aiMatrix4x4(transform).Inverse()});
+        }
         return placements.size() > firstPlacement || animatedPlacements.size() > firstAnimated;
     }
     collectNodes(scene->mRootNode, aiMatrix4x4{}, meshOffset);
@@ -508,7 +514,9 @@ std::size_t MapPreview::shadowRevision(bool includeDoors) const
 void MapPreview::animate(double elapsedSeconds)
 {
     for (auto& instance : animatedPlacements) {
-        meshes[instance.model.meshIndex].skin->pose(elapsedSeconds + instance.phase, instance.palette);
+        if (!instance.active) continue;
+        meshes[instance.model.meshIndex].skin->pose(elapsedSeconds + instance.phase, instance.palette,
+            instance.walkSeconds, instance.walkBlend);
     }
     for (const auto& rotor : millRotors) {
         auto& placement = placements[rotor.placement];
@@ -522,8 +530,33 @@ void MapPreview::animate(double elapsedSeconds)
     }
 }
 
+void MapPreview::setActorActive(const AnimatedActor& actor, bool active)
+{
+    if (actor.first > animatedPlacements.size() || actor.count > animatedPlacements.size() - actor.first) return;
+    for (std::size_t i = actor.first; i < actor.first + actor.count; ++i) animatedPlacements[i].active = active;
+}
+
+void MapPreview::setActorPose(const AnimatedActor& actor, const aiMatrix4x4& transform,
+    double walkSeconds, float walkBlend)
+{
+    if (actor.first > animatedPlacements.size() || actor.count > animatedPlacements.size() - actor.first) return;
+    const auto movement = transform * actor.inverseSpawn;
+    for (std::size_t i = actor.first; i < actor.first + actor.count; ++i) {
+        auto& instance = animatedPlacements[i];
+        auto& model = instance.model;
+        model.transform = movement * model.closedTransform;
+        model.bounds = transformBounds(meshes[model.meshIndex].bounds, model.transform);
+        model.bounds.half += aiVector3D(0.25f, 0.15f, 0.25f);
+        instance.walkSeconds = walkSeconds;
+        instance.walkBlend = walkBlend;
+    }
+}
+
 std::size_t MapPreview::animatedCount() const
-{ return animatedPlacements.size(); }
+{
+    return std::count_if(animatedPlacements.begin(), animatedPlacements.end(),
+        [](const auto& instance) { return instance.active; });
+}
 
 void MapPreview::setDoorAngle(const std::string& nodeName, const aiVector3D& hinge, float angle)
 {
@@ -608,7 +641,7 @@ bool MapPreview::hasAnimatedShadows(const aiMatrix4x4& lightClip) const
 {
     return std::any_of(animatedPlacements.begin(), animatedPlacements.end(), [&](const auto& instance) {
         const auto& model = instance.model;
-        return meshes[model.meshIndex].castsShadow && intersectsLightBox(model.bounds, lightClip);
+        return instance.active && meshes[model.meshIndex].castsShadow && intersectsLightBox(model.bounds, lightClip);
     });
 }
 
@@ -616,6 +649,7 @@ void MapPreview::drawAnimatedShadows(GLint modelLocation, const aiMatrix4x4& lig
 {
     glUniform1i(skinnedLocation, 1);
     for (const auto& instance : animatedPlacements) {
+        if (!instance.active) continue;
         const auto& model = instance.model;
         const Mesh& mesh = meshes[model.meshIndex];
         if (!mesh.castsShadow || !intersectsLightBox(model.bounds, lightClip)) continue;
@@ -752,6 +786,7 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
     if (!animatedPlacements.empty()) {
         glUniform1i(skinnedLocation, 1);
         for (const auto& instance : animatedPlacements) {
+            if (!instance.active || !visible(instance.model.bounds, sceneryDistance)) continue;
             const Mesh& mesh = meshes[instance.model.meshIndex];
             uploadPose(instance, mesh);
             drawPlacement(instance.model, mesh);

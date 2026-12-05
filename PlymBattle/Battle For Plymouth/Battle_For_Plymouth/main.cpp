@@ -470,6 +470,7 @@ int main(int argc, char* argv[])
     // Declare doors after player so their colliders are released before the PhysX scene.
     MapDoors doors;
     GrassRenderer grass;
+    Peasants peasants;
     if (canWalk && loading.update(0.92f, true)) {
         doors.load("assets/world/world.json", map, player);
         if (loading.update(0.96f, true)) {
@@ -477,8 +478,7 @@ int main(int argc, char* argv[])
                 L"assets/world/Access_Paths.png");
         }
         if (loading.update(0.98f, true)) {
-            loadPeasants(map, player);
-            std::printf("Animated townsfolk: %zu\n", map.animatedCount());
+            peasants.load(map, player);
         }
     }
 
@@ -669,6 +669,8 @@ int main(int argc, char* argv[])
         if (active) {
             locomotion.updateStamina(sprintHeld, sprintSeconds, jumped, deltaTime);
             locomotion.updateBob(groundSpeed, movementDt);
+            if (showMap && canWalk)
+                peasants.update(movementDt, {mapX, mapY - eyeHeight, mapZ}, !flying, player, map);
         }
 
         audio.update(ui.titleVisible(), !flying && church.contains(mapX, mapY - eyeHeight, mapZ));

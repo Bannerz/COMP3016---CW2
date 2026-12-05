@@ -375,6 +375,7 @@ elif args.publish_world:
   staged=temporary/'world'
   staged.mkdir()
   copy2(path_mask,staged/path_mask.name)
+  copy2(Path(ROOT)/'Boundary_Roads.png',staged/'Boundary_Roads.png')
   os.environ['PLYMOUTH_EXPORT_DIR']=str(staged)
   os.environ['PLYMOUTH_EXPORT_REPORTS']=output
   os.environ['PLYMOUTH_EXPORT_AUDIO']=str(staged/'audio')

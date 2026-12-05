@@ -788,3 +788,27 @@ Debug x64 built successfully with the published map. All six fast-travel spots s
 **Verification** — The six gameplay captures reported no OpenGL errors. Codex inspected the paintings side by side with the original set and verified that all six PNGs are 1672 × 941. Debug x64 built successfully, and all six bundled PNGs matched their source files.
 
 **References** — [Sutton Harbour](assets/loading/Sutton%20Harbour%20in%20Late%20Light-4.png), [Westbrook Mill](assets/loading/Westbrook%20Mill%20and%20Waterwheel-5.png), [Hoe coast](assets/loading/Limestone%20Coast%20from%20the%20Hoe-6.png).
+
+### AI-72 — Basic townsfolk behaviour (5 December 2026)
+
+**My contribution** — I asked for rudimentary AI for the existing NPCs.
+
+**AI contribution** — Codex added a state machine for local wandering, pauses and turning towards a nearby player on foot. PhysX checks ground and obstacles, and townsfolk give each other room. Codex authored in-place walk loops for the six existing CraftPix rigs in Blender and blended them with their existing idle loops. The walk cycle follows distance travelled.
+
+**Verification** — Debug x64 built successfully and the six bundled NPC models matched the exports. The behaviour test checked wandering limits, obstacles, slopes, pausing, player approach and a newly blocked route. All 15 townsfolk wandered on the game’s PhysX scene, a tested actor stopped and faced an approaching player, and the OpenGL capture ran without errors. All six walk clips retained the original upright root orientation and matched their first and last leg poses.
+
+### AI-73 — Settling NPCs into a standing pose (5 December 2026)
+
+**My contribution** — I spotted that peasants still looked mid-stride when they stopped walking.
+
+**AI contribution** — Codex inspected the original idle poses and found roughly 70 cm of front-to-back separation between the feet. It gave each of the six rigs a balanced standing pose, keyed the idle hip height, and eased the walk-to-idle blend over 0.28 seconds. The walk phase resets after the blend finishes.
+
+**Verification** — Blender sampled both clips on all six exported rigs and confirmed that the feet are aligned and grounded throughout the idle. The behaviour test confirmed that stopping at a destination, meeting a blocked route or turning to face the player all settle within 0.30 seconds. The game-map test checked that a walking NPC stopped and settled when approached. Debug x64 built successfully and the OpenGL capture reported no errors.
+
+### AI-74 — Nearby townsfolk across the settlements (5 December 2026)
+
+**My contribution** — I asked to populate the settlements with an appropriate number of people and to spawn them only when the player is near.
+
+**AI contribution** — Codex used the map’s housing, roads and landmarks to distribute 197 resident spots across 34 settlement areas and town districts. Markets and dense streets have more spots than farms and mills. The game reuses up to 36 slots across the six rigs. It activates a spot within 105 m of the player and releases the resident beyond 135 m. Inactive slots skip the behaviour, animation, rendering and shadow passes.
+
+**Verification** — PhysX checked all placement points. The game-map test visited all 34 areas and checked that residents load, leave, return and remain inactive during high flight. It also tested the gap between the activation and unload distances and checked that inactive characters cast no shadows. Debug x64 built successfully and the bundled settlement file matched the source.

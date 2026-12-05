@@ -42,9 +42,9 @@ Arne Claus designed the SDL logo. Jeremy Kratz designed the C++ logo for the Sta
 
 ## Townsfolk
 
-The townsfolk use rigs from the [CraftPix medieval people pack](https://craftpix.net/freebies/free-medieval-3d-people-low-poly-models/). The game loads the textured GLBs in `assets/people/runtime`. `Peasants.h` sets each character's model, X, Z and facing in degrees. PhysX finds the floor height and skips obstructed spots.
+The townsfolk use rigs from the [CraftPix medieval people pack](https://craftpix.net/freebies/free-medieval-3d-people-low-poly-models/). The game loads the six textured GLBs in `assets/people/runtime` and reuses their actor slots. The grouped coordinates in `assets/people/SettlementSpawns.txt` set the population of each settlement and town district. Add one X and Z coordinate pair to add a resident. PhysX checks the floor and clearance when the player comes within 105 m of a spot. Residents unload past 135 m, so crossing the spawn radius repeatedly does not flicker.
 
-The townsfolk loop a standing idle with breathing, slight upper-body sway and head turns. Each placement starts at a different point in the clip. `SkeletalAnimation.h` interpolates the joint poses, and `basic.vert` uses up to four joint weights per vertex to skin both the visible character and its shadow. The shadow pass combines moving character depth with the cached scenery depth.
+The townsfolk follow nearby painted roads, field lanes and building approaches using the masks read by `PaintedPaths.h`. Residents without a reachable route still wander near their spawn. They pause between walks and turn towards a player who approaches on foot. `PeasantBrain.h` controls those states, and PhysX checks ground and obstacles along the routes. `SkeletalAnimation.h` blends the standing idle and walk loops. `basic.vert` skins both the visible character and its shadow with up to four joint weights per vertex.
 
 To change the models or animation, keep your local copy of the pack's `fbx` and `texture` folders inside `assets/people`, edit `Plymouth_Editor/scripts/export_peasants.py`, and run the Blender command below. Build again to copy the GLBs into the game bundle. Keep the original CraftPix downloads local under the [pack's license](https://craftpix.net/file-licenses/).
 

@@ -24,7 +24,14 @@ private:
         aiMatrix4x4 rest;
         aiVector3D scale, position;
         aiQuaternion rotation;
-        const aiNodeAnim* channel = nullptr;
+    };
+
+    struct Clip {
+        std::vector<const aiNodeAnim*> tracks;
+        double ticksPerSecond = 1.0;
+        double duration = 0.0;
+
+        double time(double seconds) const { return std::fmod(seconds * ticksPerSecond, duration); }
     };
 
     struct Joint {
@@ -36,8 +43,7 @@ private:
     std::vector<Joint> joints;
     std::vector<aiMatrix4x4> globals;
     aiMatrix4x4 inverseMesh;
-    double ticksPerSecond = 1.0;
-    double duration = 0.0;
+    Clip idle, walk;
 
     template <typename Key, typename Value, typename Interpolate>
     static Value sample(const Key* keys, unsigned count, double time, const Value& rest, Interpolate interpolate)
@@ -78,18 +84,27 @@ public:
     {
         const aiMesh& mesh = *scene.mMeshes[meshIndex];
         if (!mesh.HasBones() || !scene.HasAnimations() || mesh.mNumBones > maxJoints) return false;
-        const aiAnimation& clip = *scene.mAnimations[0];
-        if (clip.mDuration <= 0.0 || !clip.mNumChannels) return false;
-        duration = clip.mDuration;
-        ticksPerSecond = clip.mTicksPerSecond > 0.0 ? clip.mTicksPerSecond : 1.0;
-
         std::unordered_map<std::string, unsigned> names;
         addNodes(*scene.mRootNode, 0, aiMatrix4x4{}, meshIndex, names);
-        for (unsigned i = 0; i < clip.mNumChannels; ++i) {
-            const aiNodeAnim* channel = clip.mChannels[i];
-            const auto node = names.find(channel->mNodeName.C_Str());
-            if (node != names.end()) nodes[node->second].channel = channel;
+        const auto read = [&](const aiAnimation& source, Clip& clip) {
+            if (source.mDuration <= 0.0 || !source.mNumChannels) return;
+            clip.duration = source.mDuration;
+            clip.ticksPerSecond = source.mTicksPerSecond > 0.0 ? source.mTicksPerSecond : 1.0;
+            clip.tracks.assign(nodes.size(), nullptr);
+            for (unsigned i = 0; i < source.mNumChannels; ++i) {
+                const auto* track = source.mChannels[i];
+                const auto node = names.find(track->mNodeName.C_Str());
+                if (node != names.end()) clip.tracks[node->second] = track;
+            }
+        };
+        read(*scene.mAnimations[0], idle);
+        for (unsigned i = 0; i < scene.mNumAnimations; ++i) {
+            const auto& source = *scene.mAnimations[i];
+            const std::string name = source.mName.C_Str();
+            if (name == "Walk") read(source, walk);
+            if (name == "Standing Idle") read(source, idle);
         }
+        if (idle.duration <= 0.0) return false;
         for (unsigned i = 0; i < mesh.mNumBones; ++i) {
             const aiBone& bone = *mesh.mBones[i];
             const auto node = names.find(bone.mName.C_Str());
@@ -125,9 +140,12 @@ public:
 
     unsigned jointCount() const { return static_cast<unsigned>(joints.size()); }
 
-    void pose(double seconds, Palette& palette)
+    void pose(double seconds, Palette& palette, double walkSeconds = 0.0, float walkBlend = 0.0f)
     {
-        const double time = std::fmod(seconds * ticksPerSecond, duration);
+        walkBlend = walkBlend * walkBlend * (3.0f - 2.0f * walkBlend);
+        const double idleTime = idle.time(seconds);
+        const bool walking = walkBlend > 0.0f && walk.duration > 0.0;
+        const double walkTime = walking ? walk.time(walkSeconds) : 0.0;
         const auto lerp = [](const aiVector3D& a, const aiVector3D& b, float t) { return a + (b - a) * t; };
         const auto slerp = [](const aiQuaternion& a, const aiQuaternion& b, float t) {
             aiQuaternion q;
@@ -138,10 +156,26 @@ public:
         for (unsigned i = 0; i < nodes.size(); ++i) {
             const Node& node = nodes[i];
             aiMatrix4x4 local = node.rest;
-            if (const auto* track = node.channel) {
-                const auto scale = sample(track->mScalingKeys, track->mNumScalingKeys, time, node.scale, lerp);
-                const auto rotation = sample(track->mRotationKeys, track->mNumRotationKeys, time, node.rotation, slerp);
-                const auto position = sample(track->mPositionKeys, track->mNumPositionKeys, time, node.position, lerp);
+            const auto* standing = idle.tracks[i];
+            const auto* moving = walking ? walk.tracks[i] : nullptr;
+            if (standing || moving) {
+                const auto scaleAt = [&](const aiNodeAnim* track, double t) {
+                    return track ? sample(track->mScalingKeys, track->mNumScalingKeys, t, node.scale, lerp) : node.scale;
+                };
+                const auto rotationAt = [&](const aiNodeAnim* track, double t) {
+                    return track ? sample(track->mRotationKeys, track->mNumRotationKeys, t, node.rotation, slerp) : node.rotation;
+                };
+                const auto positionAt = [&](const aiNodeAnim* track, double t) {
+                    return track ? sample(track->mPositionKeys, track->mNumPositionKeys, t, node.position, lerp) : node.position;
+                };
+                auto scale = scaleAt(standing, idleTime);
+                auto rotation = rotationAt(standing, idleTime);
+                auto position = positionAt(standing, idleTime);
+                if (walking) {
+                    scale = lerp(scale, scaleAt(moving, walkTime), walkBlend);
+                    rotation = slerp(rotation, rotationAt(moving, walkTime), walkBlend);
+                    position = lerp(position, positionAt(moving, walkTime), walkBlend);
+                }
                 // Build T * R * S so the imported scale stays in the node's axes.
                 aiMatrix4x4 scaling, translation;
                 aiMatrix4x4::Scaling(scale, scaling);

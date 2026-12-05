@@ -291,7 +291,7 @@ void PlayerPhysics::terrainHeightRange(float x, float z, float span, float& low,
     }
 }
 
-bool PlayerPhysics::sampleStandingGround(float x, float z, float& height) const
+bool PlayerPhysics::sampleStandingGround(float x, float z, float& height, bool movingObstacles) const
 {
     using namespace physx;
     float terrainHeight = 0.0f;
@@ -305,7 +305,9 @@ bool PlayerPhysics::sampleStandingGround(float x, float z, float& height) const
 
     PxOverlapBuffer obstacle;
     const PxTransform body(PxVec3(x, floor.block.position.y + 0.99f, z));
-    const PxQueryFilterData anyObstacle(PxQueryFlag::eSTATIC | PxQueryFlag::eANY_HIT);
+    auto obstacleFlags = PxQueryFlag::eSTATIC | PxQueryFlag::eANY_HIT;
+    if (movingObstacles) obstacleFlags |= PxQueryFlag::eDYNAMIC;
+    const PxQueryFilterData anyObstacle(obstacleFlags);
     if (scene->overlap(PxBoxGeometry(0.52f, 0.86f, 0.42f), body, obstacle, anyObstacle)) return false;
 
     height = floor.block.position.y;

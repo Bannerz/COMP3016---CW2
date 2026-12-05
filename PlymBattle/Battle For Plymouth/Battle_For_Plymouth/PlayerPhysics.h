@@ -51,7 +51,7 @@ public:
     // A heightfield triangle stays between the heights of its three vertices.
     void terrainHeightRange(float x, float z, float span, float& low, float& high) const;
 
-    bool sampleStandingGround(float x, float z, float& height) const;
+    bool sampleStandingGround(float x, float z, float& height, bool movingObstacles = false) const;
 
     // The door system owns the returned actor and releases it before this scene.
     physx::PxRigidDynamic* createDoorCollider(

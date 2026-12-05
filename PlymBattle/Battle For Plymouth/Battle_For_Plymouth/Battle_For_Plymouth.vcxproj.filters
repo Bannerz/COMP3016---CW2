@@ -84,6 +84,12 @@
     <ClInclude Include="Peasants.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="PeasantBrain.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PaintedPaths.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="TerrainData.h">
       <Filter>Header Files</Filter>
     </ClInclude>

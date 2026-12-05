@@ -23,6 +23,13 @@
 #include "SkeletalAnimation.h"
 
 class MapPreview {
+public:
+    struct AnimatedActor {
+        std::size_t first = 0, count = 0;
+        aiMatrix4x4 inverseSpawn;
+    };
+
+private:
     // Values match the map material modes in basic.frag.
     enum TextureMode {
         ColourOnly, AuthoredUV, Projected, Canvas, Thatch, PaintedGround, Limestone, CoastalFoliage,
@@ -67,6 +74,9 @@ class MapPreview {
         Placement model;
         double phase;
         SkeletalAnimation::Palette palette;
+        double walkSeconds = 0.0;
+        float walkBlend = 0.0f;
+        bool active = true;
     };
     struct MapCell {
         Bounds bounds;
@@ -138,17 +148,22 @@ public:
 
     bool loadWoodland(const char* path);
 
-    bool loadInstances(const char* path, const std::vector<aiMatrix4x4>& transforms);
+    bool loadInstances(const char* path, const std::vector<aiMatrix4x4>& transforms,
+        std::vector<AnimatedActor>* actors = nullptr);
 
     bool upload(const aiScene* scene,
         const std::function<bool(unsigned, unsigned)>& progress = {},
-        const std::vector<aiMatrix4x4>& transforms = {});
+        const std::vector<aiMatrix4x4>& transforms = {},
+        std::vector<AnimatedActor>* actors = nullptr);
 
     bool hasDoor(const std::string& nodeName) const;
 
     std::size_t shadowRevision(bool includeDoors = true) const;
 
     void animate(double elapsedSeconds);
+    void setActorActive(const AnimatedActor& actor, bool active);
+    void setActorPose(const AnimatedActor& actor, const aiMatrix4x4& transform,
+        double walkSeconds, float walkBlend);
 
     std::size_t animatedCount() const;
 

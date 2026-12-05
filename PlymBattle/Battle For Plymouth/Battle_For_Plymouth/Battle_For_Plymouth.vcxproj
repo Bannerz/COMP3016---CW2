@@ -171,6 +171,8 @@
     <ClInclude Include="TerrainData.h" />
     <ClInclude Include="MapTextures.h" />
     <ClInclude Include="Peasants.h" />
+    <ClInclude Include="PeasantBrain.h" />
+    <ClInclude Include="PaintedPaths.h" />
     <ClInclude Include="PlayerPhysics.h" />
     <ClInclude Include="PlayerLocomotion.h" />
     <ClInclude Include="ShadowMap.h" />
@@ -184,6 +186,7 @@
       <GameAsset Include="$(GameAssetsRoot)**\*" Exclude="$(GameAssetsRoot)**\*~;$(GameAssetsRoot).world-export-*\**\*;$(GameAssetsRoot)people\fbx\**\*;$(GameAssetsRoot)people\texture\**\*" />
     </ItemGroup>
     <Copy SourceFiles="@(GameAsset)" DestinationFiles="@(GameAsset->'$(OutDir)assets\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(GameRepositoryRoot)Plymouth_Editor\Boundary_Roads.png" DestinationFolder="$(OutDir)assets\world" SkipUnchangedFiles="true" Condition="Exists('$(GameRepositoryRoot)Plymouth_Editor\Boundary_Roads.png')" />
     <Copy SourceFiles="$(ProjectDir)..\assimp-local\bin\assimp-plymouthd.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'" />
   </Target>
 </Project>
