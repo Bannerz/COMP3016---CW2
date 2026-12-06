@@ -23,6 +23,8 @@ uniform sampler2D uCloudField;
 uniform sampler2D uWaterTerrain;
 uniform vec4 uWaterTerrainRegion;
 uniform bool uWaterTerrainReady;
+uniform int uStreamWheelCount;
+uniform vec2 uStreamWheels[4];
 uniform int uGroundBakePass;
 uniform int uGroundMaterial;
 uniform bool uGroundDetailReady;
@@ -67,6 +69,8 @@ const int STREAM = 13;
 const int FOREST_CARD = 14;
 const int DEVON_BANK = 15;
 const int GRASS_CLUMP = 16;
+const int SHRUB_FOLIAGE = 17;
+const int STREAM_BANK = 18;
 const float TREE_ALPHA_CUTOFF = 0.32;
 const float CLOUD_HEIGHT = 1500.0;
 const float CLOUD_PERIOD = 24.0;
@@ -572,12 +576,139 @@ vec3 waterWave(vec2 point, vec2 frequency, float phase, float amplitude)
     return strength * vec3(frequency * cos(angle), sin(angle));
 }
 
+/*
+Ocean wave profile and octave drag adapted from "Very fast procedural ocean"
+https://www.shadertoy.com/view/MdXyzX
+Copyright (c) 2017-2024 afl_ext
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+vec3 oceanWaves(vec2 position, float time)
+{
+    // Directions from the source's rotation sequence, precomputed per octave.
+    const vec2 directions[9] = vec2[9](
+        vec2( 0.000000,  1.000000), vec2( 0.780611,  0.625017),
+        vec2( 0.975791, -0.218707), vec2( 0.439161, -0.898409),
+        vec2(-0.426825, -0.904334), vec2(-0.972706, -0.232041),
+        vec2(-0.789091,  0.614276), vec2(-0.013685,  0.999906),
+        vec2( 0.771984,  0.635642));
+    float pixelSpan = max(length(dFdx(position)), length(dFdy(position)));
+    float phaseOffset = length(position) * 0.034;
+    float frequency = 0.34;
+    float speed = 1.10;
+    float weight = 1.0;
+    vec3 field = vec3(0.0);
+    for (int i = 0; i < directions.length(); ++i) {
+        float phaseSpan = frequency * pixelSpan;
+        if (phaseSpan >= 2.5) break;
+        vec2 direction = directions[i];
+        float angle = dot(direction, position) * frequency - time * speed + phaseOffset;
+        float crest = exp(sin(angle) - 1.0);
+        float derivative = crest * cos(angle);
+        float visibleWeight = weight * (1.0 - smoothstep(0.55, 2.5, phaseSpan));
+        // Accumulate approximate slopes directly to avoid resampling the field.
+        field += visibleWeight * vec3(direction * (frequency * derivative), crest - 0.466);
+        position -= direction * derivative * visibleWeight * (0.38 / 0.34);
+        frequency *= 1.40;
+        speed *= 1.14;
+        weight *= 0.80;
+    }
+    // Keep the full weight sum as octaves fade so distant crests flatten.
+    return field * (1.55 / 4.32891136);
+}
+
+float foamNoiseBands(vec2 position, float pixelSpan)
+{
+    const mat2 octave = mat2(1.6, 1.2, -1.2, 1.6);
+    float noise = 0.46875; // Mean of four bands with weights 1/2, 1/4, 1/8, 1/16.
+    float weight = 0.5;
+    for (int i = 0; i < 4; ++i) {
+        float visible = 1.0 - smoothstep(0.35, 1.2, pixelSpan);
+        if (visible <= 0.0) break;
+        noise += weight * visible * (groundNoise(position) - 0.5);
+        position = octave * position;
+        pixelSpan *= 2.0;
+        weight *= 0.5;
+    }
+    return noise;
+}
+
+// Alex's drifting crest patches and fine foam lace, sampled in game metres.
+float whiteHorseFoam(vec2 position, float waveHeight, float distanceToEye, float time)
+{
+    float pixelSpan = max(length(dFdx(position)), length(dFdy(position)));
+    float crest = smoothstep(0.53, 0.69, waveHeight);
+    if (crest <= 0.0 || distanceToEye >= 220.0) return 0.0;
+    float patches = smoothstep(0.39, 0.60,
+        foamNoiseBands(position * 0.25 - time * 0.15, pixelSpan * 0.25));
+    float lace = foamNoiseBands(position * 2.8 + vec2(time * 0.4, 0.0), pixelSpan * 2.8);
+    float foam = smoothstep(0.15, 0.55, crest * patches * (0.4 + 1.2 * lace));
+    return foam * exp(-distanceToEye * 0.009) * (1.0 - smoothstep(160.0, 220.0, distanceToEye));
+}
+
 float waterDepth(bool stream)
 {
     if (!uWaterTerrainReady) return stream ? 0.55 : 5.0;
     vec2 uv = (vPosition.xz - uWaterTerrainRegion.xy) * uWaterTerrainRegion.zw;
     float bed = texture(uWaterTerrain, uv).r;
     return max(0.0, vPosition.y - bed);
+}
+
+// xy gives the wave slope in world space. z is breaker and swash coverage.
+vec3 shorelineSurf(vec2 position, float depth, float time, float distanceToEye)
+{
+    float pixelSpan = max(length(dFdx(position)), length(dFdy(position)));
+    if (!uWaterTerrainReady || depth >= 2.8 || distanceToEye >= 245.0) return vec3(0.0);
+
+    vec2 uv = (position - uWaterTerrainRegion.xy) * uWaterTerrainRegion.zw;
+    const float sampleDistance = 2.5;
+    vec2 du = vec2(uWaterTerrainRegion.z, 0.0) * sampleDistance;
+    vec2 dv = vec2(0.0, uWaterTerrainRegion.w) * sampleDistance;
+    vec2 depthGradient = vec2(
+        textureLod(uWaterTerrain, uv - du, 0.0).r - textureLod(uWaterTerrain, uv + du, 0.0).r,
+        textureLod(uWaterTerrain, uv - dv, 0.0).r - textureLod(uWaterTerrain, uv + dv, 0.0).r
+    ) / (2.0 * sampleDistance);
+    float gradient = length(depthGradient);
+    float offshore = depth / clamp(gradient, 0.085, 0.72);
+    vec2 offshoreDirection = depthGradient / max(gradient, 0.085);
+
+    // Constant-phase crests travel into shallower water and bunch up near land.
+    float variation = groundNoise(position * 0.125);
+    float cycle = time / 4.6 + offshore * 0.19 + 0.46 * variation
+        + 0.24 * groundNoise(position * 0.36);
+    float phase = cycle * 6.2831853;
+    float antialias = 1.0 - smoothstep(0.32, 2.2, pixelSpan);
+    float inshore = (1.0 - smoothstep(1.6, 2.8, depth))
+        * smoothstep(0.018, 0.12, gradient) * (1.0 - smoothstep(135.0, 245.0, distanceToEye));
+    float steepness = exp((cos(phase) - 1.0) * 2.3);
+    vec2 slope = offshoreDirection * (-0.43 * steepness * sin(phase)) * antialias * inshore;
+
+    float afterCrest = fract(cycle + 0.065);
+    float breaker = smoothstep(0.0, 0.07, afterCrest) * (1.0 - smoothstep(0.08, 0.34, afterCrest));
+    float lacing = groundNoise(position * 1.9 + offshoreDirection * time * 0.24);
+    float breakup = smoothstep(0.22, 0.73, variation * 0.50 + lacing * 0.50);
+    float washLimit = 0.19 + 0.24 * smoothstep(-0.65, 0.85, cos(phase - 0.9)) + 0.16 * variation;
+    float wash = (1.0 - smoothstep(washLimit * 0.32, washLimit, depth)) * breakup;
+    float retreat = groundNoise(position * 0.83 - offshoreDirection * time * 0.39);
+    wash *= 0.42 + 0.58 * retreat;
+    float foam = (0.95 * breaker * (0.12 + 0.88 * breakup) * antialias + 0.72 * wash) * inshore;
+    return vec3(slope, clamp(foam, 0.0, 1.0));
 }
 
 vec3 reflectedSky(vec3 ray)
@@ -590,12 +721,26 @@ vec3 reflectedSky(vec3 ray)
     return sky;
 }
 
+vec3 streamGravel(vec2 position, float distanceToEye)
+{
+    float silt = groundNoise(position * 0.56);
+    vec3 bed = mix(vec3(0.115, 0.092, 0.056), vec3(0.21, 0.187, 0.136), silt);
+    if (distanceToEye < 115.0) {
+        vec2 pebbles = gravelPebble(position * 0.42);
+        float visible = 1.0 - smoothstep(55.0, 115.0, distanceToEye);
+        vec3 stone = mix(vec3(0.121, 0.112, 0.089), vec3(0.29, 0.264, 0.211), pebbles.y);
+        bed = mix(bed, stone, pebbles.x * visible * 0.78);
+    }
+    return bed;
+}
+
 vec4 waterColor(bool stream)
 {
     vec2 position = vPosition.xz;
     vec2 along = vec2(0.0, 1.0);
     vec2 across = vec2(1.0, 0.0);
     vec2 current = vec2(position.y, position.x);
+    float streamWidth = 3.45;
     bool flowUV = stream && vUV.y >= 0.0;
     if (flowUV) {
         // Differentiate the ribbon UVs to find the downstream axis at each bend.
@@ -605,61 +750,74 @@ vec4 waterColor(bool stream)
         if (abs(det) > 1e-8 && dot(tangent, tangent) > 1e-12) {
             along = normalize(tangent * sign(det));
             across = vec2(along.y, -along.x);
+            vec2 channelSpan = (dFdy(position) * uvX.x - dFdx(position) * uvY.x) / det;
+            streamWidth = clamp(length(channelSpan), 1.4, 6.5);
         }
         current = vec2(vUV.x, vUV.y * 4.0);
     }
 
     float t = uSkyTime;
+    float distanceToEye = length(vPosition - uMapEye);
     float depth = waterDepth(stream);
     vec3 normal;
     float foam;
+    float whiteHorses = 0.0;
     float bank = 0.0;
     vec3 body;
     if (stream) {
-        vec2 flowing = current - vec2(t * 0.90, 0.0);
-        vec3 ripples = waterWave(flowing, vec2(2.6, 0.9), 0.0, 0.033)
-                     + waterWave(flowing, vec2(4.4, -2.1), t * 0.32, 0.018)
-                     + waterWave(flowing, vec2(1.25, 2.9), -t * 0.39, 0.023)
-                     + waterWave(flowing, vec2(11.4, 3.2), t * 0.87, 0.007)
-                     + waterWave(flowing, vec2(17.1, -6.8), t * 0.48, 0.004);
-        vec2 slope = along * ripples.x + across * ripples.y;
-        normal = normalize(vec3(-slope.x, 1.0, -slope.y));
-        float flecks = groundNoise(flowing * vec2(0.95, 1.7));
-        float brightWater = 1.0 - smoothstep(0.05, 0.85, depth);
-        body = mix(vec3(0.027, 0.069, 0.065), vec3(0.108, 0.149, 0.088), brightWater);
-        body *= 0.88 + 0.27 * flecks;
-        if (flowUV) {
-            float edge = min(vUV.y, 1.0 - vUV.y);
-            float edgeWidth = 0.13 + 0.08 * groundNoise(current * 0.42);
-            bank = 1.0 - smoothstep(0.0, edgeWidth, edge);
-            body = mix(body, vec3(0.047, 0.070, 0.042), bank * 0.64);
+        vec2 flowing = current - vec2(t * 0.77, 0.0);
+        float edge = flowUV ? min(vUV.y, 1.0 - vUV.y) : 0.5;
+        float centre = smoothstep(0.035, 0.39, edge);
+        float pool = smoothstep(2.85, 4.1, streamWidth) * smoothstep(0.04, 0.42, depth);
+        float riffle = (1.0 - pool) * smoothstep(0.28, 0.74, groundNoise(position * 0.35));
+        float wheelWash = 0.0;
+        for (int i = 0; i < uStreamWheelCount; ++i) {
+            vec2 fromWheel = position - uStreamWheels[i];
+            float downstream = dot(fromWheel, along);
+            float sideways = abs(dot(fromWheel, across));
+            float wake = smoothstep(-1.1, 0.35, downstream) * (1.0 - smoothstep(2.0, 7.5, downstream));
+            wheelWash = max(wheelWash, wake * (1.0 - smoothstep(0.65, 2.0, sideways)));
         }
-        foam = smoothstep(0.73, 0.96, flecks + 1.8 * ripples.z)
-            * (0.10 + 0.34 * brightWater) * (1.0 - smoothstep(70.0, 160.0, length(vPosition - uMapEye)));
+        vec3 ripples = waterWave(flowing, vec2(2.25, 1.10), 0.0, 0.027)
+                     + waterWave(flowing, vec2(4.9, -2.4), t * 0.23, 0.014)
+                     + waterWave(flowing, vec2(1.25, 4.9), -t * 0.16, 0.010)
+                     + max(riffle, wheelWash) * waterWave(flowing, vec2(10.3, 4.9), t * 0.81, 0.009);
+        vec2 slope = along * ripples.x + across * ripples.y;
+        slope *= mix(1.0, 0.46, pool) * mix(0.46, 1.0, centre);
+        normal = normalize(vec3(-slope.x, 1.0, -slope.y));
+        // The collision height grid is coarse relative to the channel width.
+        // The bank profile supplies the missing shallow-to-deep cross-section.
+        float opticalDepth = mix(0.035, min(depth + 0.12 * pool, 0.84), centre);
+        vec3 gravel = streamGravel(position + slope * opticalDepth * 0.56, distanceToEye);
+        vec3 clearWater = vec3(0.033, 0.089, 0.075);
+        body = mix(gravel * vec3(0.70, 0.82, 0.72), clearWater, 1.0 - exp(-2.8 * opticalDepth));
+        bank = 1.0 - smoothstep(0.0, 0.18, edge);
+        body *= 1.0 - 0.21 * bank;
+        float streaks = groundNoise(flowing * vec2(0.79, 3.65));
+        float froth = smoothstep(0.75, 0.95, streaks + 1.7 * ripples.z);
+        foam = froth * (0.026 + 0.45 * riffle * centre + 0.11 * bank * riffle + 0.66 * wheelWash)
+            * (1.0 - smoothstep(42.0, 130.0, distanceToEye));
     } else {
-        float chop = 0.78 + 0.46 * groundNoise(position * 0.062 + t * vec2(0.021, -0.017));
-        vec2 warp = vec2(groundNoise(position * 0.032 + vec2(8.0, t * 0.03)),
-            groundNoise(position * 0.039 - vec2(t * 0.025, 15.0))) - 0.5;
-        vec2 surge = position + 14.0 * warp;
-        vec3 swell = waterWave(surge, vec2(0.37, 0.14), t * 0.91, 0.18)
-                   + waterWave(surge, vec2(-0.42, 0.59), t * 1.34, 0.122)
-                   + chop * (waterWave(surge, vec2(1.22, 0.82), t * 1.98, 0.064)
-                   + waterWave(surge, vec2(-1.42, 2.56), t * 2.78, 0.031)
-                   + waterWave(surge, vec2(6.2, -4.3), t * 4.4, 0.013)
-                   + waterWave(surge, vec2(-11.3, -7.7), t * 6.5, 0.006));
-        swell *= 1.0 - 0.96 * smoothstep(115.0, 460.0, length(vPosition - uMapEye));
+        float distanceFade = 1.0 - smoothstep(115.0, 460.0, distanceToEye);
+        vec3 waves = oceanWaves(position, t);
+        vec3 swell = waves * distanceFade;
+        vec3 shore = shorelineSurf(position, depth, t, distanceToEye);
+        swell.xy *= mix(0.45, 1.0, smoothstep(0.10, 3.0, depth));
+        swell.xy += shore.xy;
         normal = normalize(vec3(-swell.x, 1.0, -swell.y));
         float shallows = 1.0 - smoothstep(0.12, 5.4, depth);
         body = mix(vec3(0.016, 0.061, 0.091), vec3(0.070, 0.167, 0.147), shallows);
         body *= 0.95 + 0.28 * swell.z;
-        float wash = sin(depth * 4.8 + swell.z * 6.0 + t * 1.50);
-        float surf = (1.0 - smoothstep(0.10, 1.75, depth)) * smoothstep(0.48, 0.94, wash);
-        foam = 0.52 * surf + 0.18 * smoothstep(0.23, 0.35, swell.z);
+        // Undo the wave field's centering and amplitude to recover crest height.
+        whiteHorses = whiteHorseFoam(position, 0.466 + waves.z / 1.55, distanceToEye, t)
+            * smoothstep(0.35, 1.60, depth);
+        foam = shore.z;
     }
 
     vec3 toEye = normalize(uMapEye - vPosition);
     float grazing = 1.0 - clamp(dot(normal, toEye), 0.0, 1.0);
     float fresnel = (0.026 + 0.80 * pow(grazing, 5.0)) * (1.0 - 0.44 * bank);
+    if (stream) fresnel *= 0.70;
     vec3 sky = reflectedSky(reflect(-toEye, normal));
     float exposure = cloudSunlight();
     if (stream || (depth < 2.5 && length(vPosition - uMapEye) < 110.0))
@@ -669,6 +827,10 @@ vec4 waterColor(bool stream)
     vec3 colour = mix(body * (0.72 + 0.28 * exposure), sky, fresnel);
     colour += vec3(0.95, 0.67, 0.32) * glint * exposure * (0.32 + 0.55 * grazing);
     colour = mix(colour, vec3(0.61, 0.67, 0.63) * (0.61 + 0.39 * exposure), clamp(foam, 0.0, 1.0));
+    if (!stream) {
+        float foamLight = 0.36 + 0.44 * max(dot(normal, uSunDirection), 0.0) * exposure;
+        colour = mix(colour, vec3(0.9, 0.95, 1.0) * foamLight, whiteHorses);
+    }
     return outdoorColor(displayColor(colour));
 }
 
@@ -870,6 +1032,22 @@ void main()
         }
         if (uMapTextureMode == COASTAL_FOLIAGE) {
             fragColor = outdoorColor(displayColor(tint * light));
+            return;
+        }
+        if (uMapTextureMode == SHRUB_FOLIAGE) {
+            float leaves = smoothstep(0.0, 0.055, tint.g - tint.r);
+            vec3 pigment = mix(tint, max(tint, vec3(0.067, 0.107, 0.027)), leaves * 0.55);
+            vec3 shrubLight = leafLighting(normal, pigment, 0.42) + vec3(0.06, 0.08, 0.04);
+            fragColor = outdoorColor(displayColor(pigment * mix(light, shrubLight, leaves)));
+            return;
+        }
+        if (uMapTextureMode == STREAM_BANK) {
+            float wet = clamp(vMapColor.r, 0.0, 1.0);
+            vec3 mud = mix(vec3(0.095, 0.107, 0.039), vec3(0.15, 0.125, 0.069),
+                groundNoise(vPosition.xz * 2.0));
+            vec3 gravel = streamGravel(vPosition.xz, length(vPosition - uMapEye));
+            vec3 bankColour = mix(mud, gravel * 0.65, smoothstep(0.02, 0.91, wet));
+            fragColor = outdoorColor(displayColor(bankColour * light));
             return;
         }
 

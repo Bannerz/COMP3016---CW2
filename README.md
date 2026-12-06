@@ -92,13 +92,13 @@ The four construction plots use `House_Merchant_House_Under_Construction.blend`.
 
 ## Building plots
 
-**Export Map** grades dry building plots from the current template footprints. The exporter cuts or fills a level pad, blends the edges into the surrounding terrain and seats each building on the pad. The same heights feed the visible terrain and PhysX. Generated foundations and stairs are omitted where the ground and doorway can meet directly. The existing supports remain at waterfront structures, steep slopes and neighbouring sites that need different levels within the same terrain cells.
+**Export Map** grades dry building plots from the current template footprints. The exporter cuts or fills a level pad, blends the edges into the surrounding terrain and seats the building on the pad. The same heights feed the visible terrain and PhysX. On steep or waterfront sites, the exporter fits a stone footing to the rotated building footprint where the support surface falls away. Sutton's shops and sheds use the quay deck, and moored boats use the tide level. The generated entry stairs stop short of the painted road lane.
 
 The graded pads are generated on export. Edit the original terrain and placement markers in `Map_Layout.blend` as usual. To preserve the support at a particular building, set the Boolean custom property `editor_keep_foundation` on its placement marker, then export again. Regenerate the woodland cover with the new terrain heights after making changes that affect the ground.
 
 ## Water
 
-The ocean and streams use separate material modes in `basic.frag`. The ocean combines moving waves, sky reflections and foam in the shallows. The stream shader moves ripples and flecks down the distance measured along each ribbon. **Export Map** writes those flow coordinates for Westbrook and Eastburn. Both shaders sample the exported terrain heights for shallow-water colour, and `uSkyTime` drives their animation.
+The ocean and streams use separate material modes in `basic.frag`. The ocean combines moving waves, sky reflections and foam in the shallows. **Export Map** fits the banks along Westbrook and Eastburn and writes flow coordinates that speed up the current through narrows. The stream shader uses those coordinates and the terrain depth to show gravel in the shallows, calmer pools and foam below the waterwheels. The authored ribbons in Blender still set the route and water elevation.
 
 ## Interior fire
 
@@ -118,7 +118,7 @@ The map export also plants groves and scrub on eligible countryside grass. [Plan
 
 [Woodland_Lanes.json](Plymouth_Editor/Woodland_Lanes.json) records selected country lanes for roadside planting. Each point gives Blender world X, Y and the half-width of the painted track in metres. Rebuild the woodland assets after editing a route. The bake samples grassy shoulders and leaves space around gates, buildings and painted building approaches.
 
-Field walls and open gates are in **FARM FIELDS | walls and gates**. Their edges follow the source polygons used to bake the fields into `Terrain_Paint.png`. The curves in **FARM FIELDS | painted access lanes** control where dirt tracks are painted on the ground during export. Edit a curve to adjust its route, or change its `editor_field_lane_width` property to set its width in metres. The hedges are in **Inferred hedgerows | editable**, and the stone crossings are in **MAP MARKUP | stone bridges**. The new hedge lines use three staggered rows on the field side where space allows. Export after editing these collections. The exporter seats hedges on the terrain and checks their clearance from walls, gates, lanes and scenery.
+Field walls and open gates are in **FARM FIELDS | walls and gates**. Their edges follow the source polygons used to bake the fields into `Terrain_Paint.png`. The curves in **FARM FIELDS | painted access lanes** control where dirt tracks are painted on the ground during export. Edit a curve to adjust its route, or change its `editor_field_lane_width` property to set its width in metres. The hedges are in **Inferred hedgerows | editable**, and the stone crossings are in **MAP MARKUP | stone bridges**. The hedge lines use three staggered rows on the field side where space allows. Export after editing these collections. The exporter seats hedges on the terrain and uses shorter hedge sections to join breaks between field wall ends and within the outer hedge row. It checks gates, lanes and scenery for clearance before adding those sections.
 
 After changing tree or shrub placements or the terrain, export the map and regenerate the grass mask first. Rebuild the woodland assets from the same layout, then build the game to copy them into the bundle.
 

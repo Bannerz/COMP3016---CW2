@@ -49,12 +49,12 @@ class Clearance:
             if cell in self.active:
                 self.cells[cell].append(entry)
 
-    def obstruction(self, box, own_wall):
+    def obstruction(self, box, own_wall, joining_wall=None):
         lo, hi = box
         padded = (tuple(x - CLEARANCE for x in lo), tuple(x + CLEARANCE for x in hi))
         for cell in self.cells_for(padded):
             for (other_lo, other_hi), owner, kind in self.cells.get(cell, ()):
-                if owner != own_wall and all(
+                if owner != own_wall and (joining_wall is None or owner != joining_wall) and all(
                     lo[i] < other_hi[i] + CLEARANCE and hi[i] > other_lo[i] - CLEARANCE for i in range(3)
                 ):
                     return kind
@@ -175,9 +175,49 @@ def hedge_row(source):
     return (boundary,int(inner)) if sep and inner in ('2','3') else (source,1)
 
 
+def wall_gaps(walls):
+    """Find breaks bounded by real wall ends, including joins between meshes."""
+    ends = []
+    gaps = []
+    for wall in sorted(walls, key=lambda obj: obj.name):
+        spans = [(wall.matrix_world @ Vector(a), wall.matrix_world @ Vector(b))
+                 for a, b, *_ in json.loads(wall.get('editor_boundary_spans', '[]'))]
+        if not spans:
+            continue
+        start, finish = spans[0]
+        ends.append((start, (start-finish).xy.normalized(), wall.name))
+        for (a, b), (c, d) in zip(spans, spans[1:]):
+            delta = (c-b).xy
+            if .32 < delta.length <= 16. and delta.normalized().dot((b-a).xy.normalized()) > .55:
+                gaps.append((b, c, wall.name, wall.name))
+            elif delta.length > .32:
+                ends.extend(((b, (b-a).xy.normalized(), wall.name), (c, (c-d).xy.normalized(), wall.name)))
+        start, finish = spans[-1]
+        ends.append((finish, (finish-start).xy.normalized(), wall.name))
+    pairs = []
+    for i, (a, out, first) in enumerate(ends):
+        for j in range(i+1, len(ends)):
+            b, back, second = ends[j]
+            distance = (b-a).xy.length
+            if first == second or not .32 < distance <= 9:
+                continue
+            direction = (b-a).xy / distance
+            if direction.dot(out) > .68 and -direction.dot(back) > .68:
+                pairs.append((distance, i, j))
+    joined = set()
+    for _, i, j in sorted(pairs):
+        if i not in joined and j not in joined:
+            a, _, first = ends[i]
+            b, _, second = ends[j]
+            gaps.append((a, b, first, second))
+            joined.update((i, j))
+    return gaps
+
+
 def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, approaches, owners, woodland, layout=None):
     clearance = Clearance()
-    walls = [obj for obj in world.objects if obj.type == 'MESH' and 'dry stone field wall' in obj.name.lower()]
+    walls = [obj for obj in world.objects if obj.type == 'MESH' and obj.get('editor_boundary_spans')]
+    gaps = wall_gaps(walls)
     guides = {} if layout is None else json.loads(layout.get('editor_inferred_hedge_guides','{}'))
     for runs in guides.values():
         for run in runs:
@@ -187,6 +227,9 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
     for wall in walls:
         lo, hi = bounds(wall.matrix_world @ Vector(p) for p in wall.bound_box)
         clearance.active.update(clearance.cells_for(((lo[0]-4, lo[1]-4), (hi[0]+4, hi[1]+4))))
+    for a, b, _, _ in gaps:
+        lo, hi = bounds((a,b))
+        clearance.active.update(clearance.cells_for(((lo[0]-2,lo[1]-2),(hi[0]+2,hi[1]+2))))
     for obj in world.objects:
         if obj == terrain_mesh or obj.type not in ('MESH', 'CURVE', 'FONT'):
             continue
@@ -337,7 +380,7 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
 
     accepted = defaultdict(list)
 
-    def place_inferred(name, guide, mesh, local_corners, matrix):
+    def place_inferred(name, guide, mesh, local_corners, matrix, joining=False):
         if not seat(matrix):
             rejected['inferred terrain'] += 1
             return
@@ -356,7 +399,7 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
         if obstruction:
             rejected['inferred '+obstruction] += 1
             return
-        if any((matrix.translation-centre).xy.length_squared < 16
+        if not joining and any((matrix.translation-centre).xy.length_squared < 16
                and not separated(corners, other, axes+other_axes)
                for centre,other,other_axes in accepted[guide]):
             rejected['inferred bend spacing'] += 1
@@ -399,7 +442,60 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
                     matrix = Matrix.LocRotScale(Vector((p.x,p.y,0)),Quaternion((0,0,1),yaw),scale)
                     place_inferred(f'Field hedge | Inferred {guide} | {station:03}',guide,mesh,corners,matrix)
 
+    # Use a shared module for small links. Allow its canopy to overlap the
+    # boundary it joins, with all road, gate and scenery checks still active.
+    mesh, local_corners = hedge_mesh(*HEDGE_VARIANTS[1])
+    length = max(c.x for c in local_corners) - min(c.x for c in local_corners)
+    closed = wall_links = guide_links = 0
+    for index, (a, b, first, second) in enumerate(gaps):
+        distance = (b-a).xy.length
+        samples = max(1, math.ceil(distance/1.85))
+        yaw = math.atan2(b.y-a.y, b.x-a.x)
+        pending = []
+        for i in range(samples):
+            p = a.lerp(b, (i+.5)/samples)
+            scale = Vector(((distance/samples+.24)/length, .87, .97))
+            matrix = Matrix.LocRotScale(p, Quaternion((0,0,1), yaw), scale)
+            if not seat(matrix):
+                rejected['wall link terrain'] += 1
+                break
+            box = bounds(matrix @ c for c in local_corners)
+            if not clear_route(matrix, box) or clearance.obstruction(box, first, second):
+                rejected['wall link protected opening'] += 1
+                break
+            pending.append((matrix, box))
+        if len(pending) == samples:
+            for i, (matrix, box) in enumerate(pending):
+                add_section(f'Field hedge | Wall link {index:03} {i:02}', first, mesh, matrix, box)
+                wall_links += 1
+            closed += 1
+
+    for guide, row in sorted(accepted.items()):
+        if hedge_row(guide.rpartition('.')[0])[1] != 1:
+            continue
+        # The outer row ties the run together. Measure the gap between
+        # canopies so the normal spacing does not get a duplicate module.
+        for i, ((a, first, _), (b, second, _)) in enumerate(zip(row, row[1:])):
+            distance = (b-a).xy.length
+            if not 2.35 < distance < 6.8:
+                continue
+            axis = (b-a).xy / distance
+            end = max((p-a).xy.dot(axis) for p in first)
+            start = min((p-a).xy.dot(axis) for p in second)
+            gap = start-end
+            if gap < .64:
+                continue
+            p = a.lerp(b,(start+end)/(2*distance))
+            yaw = math.atan2(b.y-a.y, b.x-a.x)
+            scale = Vector(((gap+.24)/length, .73, .89))
+            matrix = Matrix.LocRotScale(p, Quaternion((0,0,1),yaw), scale)
+            before = len(sections)
+            place_inferred(f'Field hedge | Link {guide} {i:03}',guide,mesh,local_corners,matrix,joining=True)
+            guide_links += len(sections)-before
+
     return {'sections': len(sections), 'walls': len({s['wall'] for s in sections if 'wall' in s}),
+            'wall_breaks_assessed': len(gaps), 'wall_breaks_linked': closed, 'wall_link_sections': wall_links,
+            'guide_link_sections': guide_links,
             'inferred_sections': sum('guide' in s for s in sections),
             'inferred_runs': len({s['guide'] for s in sections if 'guide' in s}),
             'models': sorted({s['model'] for s in sections}), 'rejected': dict(rejected), 'placements': sections}

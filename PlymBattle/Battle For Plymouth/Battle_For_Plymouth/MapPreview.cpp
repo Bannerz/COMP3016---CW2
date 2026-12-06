@@ -3,6 +3,34 @@
 #include "MapPreview.h"
 #include "TerrainData.h"
 
+namespace {
+float mooringWave(float x, float z, float seconds)
+{
+    // Match the four broadest bands in oceanWaves in basic.frag. The hull
+    // averages the short ripples instead of rocking with each one.
+    constexpr float directions[][2] = {
+        {0.0f, 1.0f}, {0.780611f, 0.625017f}, {0.975791f, -0.218707f}, {0.439161f, -0.898409f}
+    };
+    const float phaseOffset = std::hypot(x, z) * 0.034f;
+    float frequency = 0.34f;
+    float speed = 1.10f;
+    float weight = 1.0f;
+    float height = 0.0f;
+    for (const auto& direction : directions) {
+        const float angle = (direction[0] * x + direction[1] * z) * frequency - seconds * speed + phaseOffset;
+        const float crest = std::exp(std::sin(angle) - 1.0f);
+        const float drag = crest * std::cos(angle) * weight * (0.38f / 0.34f);
+        height += weight * (crest - 0.466f);
+        x -= direction[0] * drag;
+        z -= direction[1] * drag;
+        frequency *= 1.40f;
+        speed *= 1.14f;
+        weight *= 0.80f;
+    }
+    return height * (1.55f / 4.32891136f);
+}
+}
+
 template<class Visible, class Draw>
 void MapPreview::visitPlacements(Visible visible, Draw draw) const
 {
@@ -101,16 +129,18 @@ MapPreview::Surface MapPreview::fallbackSurface(const aiScene& scene, const aiMa
     const auto has = [&](const char* part) { return name.find(part) != std::string::npos; };
 
     if (has("Devon field bank |")) return {0, DevonBank};
+    if (name.find("Stream bank | ") == 0) return {0, StreamBank};
     if (has("Detail foliage | supplied Grass patch shared ") ||
         has("Detail foliage | supplied Maritime grass | blades and seed heads")) return {0, GrassClump};
     if (has("Detail foliage | supplied Maritime grass |") ||
         has("Detail foliage | supplied Sea thrift |") ||
-        has("Detail foliage | supplied Fern |") ||
-        has("Detail foliage | supplied Low laid hawthorn") ||
-        has("Detail foliage | supplied Tall hawthorn") ||
-        has("Detail foliage | supplied Blackthorn hedge") ||
-        has("Detail foliage | supplied Mixed Devon hedge")) {
+        has("Detail foliage | supplied Fern |")) {
         return {0, CoastalFoliage};
+    }
+    if (name.find("Detail foliage | supplied ") == 0 &&
+        (has("hawthorn") || has("Hawthorn") || has("Blackthorn hedge") || has("Mixed Devon hedge") ||
+         has("Gorse scrub") || has("Bramble bank"))) {
+        return {0, ShrubFoliage};
     }
 
     const char* tile = nullptr;
@@ -144,6 +174,7 @@ void MapPreview::collectNodes(const aiNode* node, const aiMatrix4x4& parent, uns
     aiMatrix4x4 world = parent * node->mTransformation;
 
     const std::string nodeName = node->mName.C_Str();
+    const bool moored = nodeName.find(" | moored fishing boat ") != std::string::npos;
     for (unsigned i = 0; i < node->mNumMeshes; ++i) {
         const unsigned meshIndex = meshOffset + node->mMeshes[i];
         const Mesh& mesh = meshes[meshIndex];
@@ -162,6 +193,17 @@ void MapPreview::collectNodes(const aiNode* node, const aiMatrix4x4& parent, uns
         if (waterwheel || nodeName.find("Wind_Sails_and_shaft") != std::string::npos) {
             millRotors.push_back({placements.size(), waterwheel});
             meshes[meshIndex].castsShadow = false;
+        }
+        if (moored) {
+            // The exporter flattens the boat hierarchy. Its hull and fittings
+            // still share the same origin on the waterline.
+            const aiVector3D anchor(world.a4, world.b4, world.c4);
+            const auto boat = std::find_if(mooredBoats.begin(), mooredBoats.end(), [&](const MooredBoat& entry) {
+                return (entry.anchor - anchor).SquareLength() < 1e-4f;
+            });
+            if (boat == mooredBoats.end()) mooredBoats.push_back({anchor, {placements.size()}});
+            else boat->parts.push_back(placements.size());
+            placement.moored = true;
         }
         placements.push_back(placement);
     }
@@ -400,7 +442,7 @@ bool MapPreview::upload(const aiScene* scene,
         // Preserve the normals on terrain, natural rock and standalone models.
         const bool useSurfaceNormals = source->HasNormals() &&
             (!transforms.empty() || mesh.surface.mode == PaintedGround || mesh.surface.mode == Limestone ||
-                mesh.surface.mode == TreeBark);
+                mesh.surface.mode == TreeBark || mesh.surface.mode == StreamBank);
         const int components = useSurfaceNormals ? 11 : 8;
         std::vector<float> vertices;
         vertices.reserve(source->mNumVertices * components);
@@ -494,6 +536,28 @@ bool MapPreview::upload(const aiScene* scene,
         return placements.size() > firstPlacement || animatedPlacements.size() > firstAnimated;
     }
     collectNodes(scene->mRootNode, aiMatrix4x4{}, meshOffset);
+    if (shaderProgram) {
+        std::array<float, 8> anchors{};
+        GLsizei count = 0;
+        for (const auto& rotor : millRotors) {
+            if (!rotor.water || count == static_cast<GLsizei>(anchors.size() / 2)) continue;
+            const auto& axle = placements[rotor.placement].closedTransform;
+            // Assimp splits a wheel into one mesh per material.
+            bool alreadyAdded = false;
+            for (GLsizei i = 0; i < count; ++i) {
+                if (anchors[2 * i] == axle.a4 && anchors[2 * i + 1] == axle.c4) {
+                    alreadyAdded = true;
+                    break;
+                }
+            }
+            if (alreadyAdded) continue;
+            anchors[2 * count] = axle.a4;
+            anchors[2 * count + 1] = axle.c4;
+            ++count;
+        }
+        glProgramUniform1i(shaderProgram, glGetUniformLocation(shaderProgram, "uStreamWheelCount"), count);
+        glProgramUniform2fv(shaderProgram, glGetUniformLocation(shaderProgram, "uStreamWheels[0]"), count, anchors.data());
+    }
     indexMap();
     if (progress && !progress(scene->mNumMeshes, scene->mNumMeshes)) return false;
     std::printf("Map loaded: %zu meshes, %zu placements\n",
@@ -527,6 +591,24 @@ void MapPreview::animate(double elapsedSeconds)
         else aiMatrix4x4::RotationZ(angle, turn);
         placement.transform = placement.closedTransform * turn;
         placement.bounds = transformBounds(meshes[placement.meshIndex].bounds, placement.transform);
+    }
+    const float seconds = static_cast<float>(elapsedSeconds);
+    for (const auto& boat : mooredBoats) {
+        const auto& p = boat.anchor;
+        const float heave = std::max(-0.18f, std::min(0.18f, mooringWave(p.x, p.z, seconds) * 0.56f));
+        const float slopeX = (mooringWave(p.x + 2.0f, p.z, seconds) - mooringWave(p.x - 2.0f, p.z, seconds)) / 4.0f;
+        const float slopeZ = (mooringWave(p.x, p.z + 2.0f, seconds) - mooringWave(p.x, p.z - 2.0f, seconds)) / 4.0f;
+        aiMatrix4x4 toWaterline, fromAnchor, tiltX, tiltZ;
+        aiMatrix4x4::Translation(p + aiVector3D(0.0f, heave, 0.0f), toWaterline);
+        aiMatrix4x4::Translation(-p, fromAnchor);
+        aiMatrix4x4::RotationX(std::max(-0.04f, std::min(0.04f, -slopeZ * 0.55f)), tiltX);
+        aiMatrix4x4::RotationZ(std::max(-0.04f, std::min(0.04f, slopeX * 0.55f)), tiltZ);
+        const auto motion = toWaterline * tiltZ * tiltX * fromAnchor;
+        for (const auto index : boat.parts) {
+            auto& part = placements[index];
+            part.transform = motion * part.closedTransform;
+            part.bounds = transformBounds(meshes[part.meshIndex].bounds, part.transform);
+        }
     }
 }
 
@@ -602,6 +684,7 @@ void MapPreview::drawShadows(GLint modelLocation, const aiMatrix4x4& lightClip, 
     GLuint leafTexture = 0;
     glUniform1i(mapModeLocation, ColourOnly);
     const auto drawCaster = [&](const Placement& placement) {
+        if (placement.moored) return;
         if (!includeDoors && placement.doorLeaf) return;
         const Mesh& mesh = meshes[placement.meshIndex];
         if (!mesh.indexCount || !mesh.castsShadow || !intersectsLightBox(placement.bounds, lightClip)) return;
@@ -639,6 +722,12 @@ void MapPreview::drawShadows(GLint modelLocation, const aiMatrix4x4& lightClip, 
 
 bool MapPreview::hasAnimatedShadows(const aiMatrix4x4& lightClip) const
 {
+    for (const auto& boat : mooredBoats) {
+        for (const auto index : boat.parts) {
+            const auto& part = placements[index];
+            if (meshes[part.meshIndex].castsShadow && intersectsLightBox(part.bounds, lightClip)) return true;
+        }
+    }
     return std::any_of(animatedPlacements.begin(), animatedPlacements.end(), [&](const auto& instance) {
         const auto& model = instance.model;
         return instance.active && meshes[model.meshIndex].castsShadow && intersectsLightBox(model.bounds, lightClip);
@@ -647,6 +736,16 @@ bool MapPreview::hasAnimatedShadows(const aiMatrix4x4& lightClip) const
 
 void MapPreview::drawAnimatedShadows(GLint modelLocation, const aiMatrix4x4& lightClip) const
 {
+    for (const auto& boat : mooredBoats) {
+        for (const auto index : boat.parts) {
+            const auto& part = placements[index];
+            const auto& mesh = meshes[part.meshIndex];
+            if (!mesh.indexCount || !mesh.castsShadow || !intersectsLightBox(part.bounds, lightClip)) continue;
+            uploadModel(modelLocation, part.transform);
+            glBindVertexArray(mesh.vao);
+            glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+        }
+    }
     glUniform1i(skinnedLocation, 1);
     for (const auto& instance : animatedPlacements) {
         if (!instance.active) continue;
@@ -874,7 +973,7 @@ void MapPreview::indexMap()
             continue;
         }
         const auto& b = placements[i].bounds;
-        if (moving[i] || std::max(b.half.x, b.half.z) > cellSize) {
+        if (moving[i] || placements[i].moored || std::max(b.half.x, b.half.z) > cellSize) {
             loosePlacements.push_back(i);
             continue;
         }

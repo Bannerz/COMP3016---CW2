@@ -6,11 +6,12 @@ import numpy as np
 from mathutils import Vector
 
 
-LAND_TRADES = {
-    'Trade_Barn', 'Trade_Stable', 'Trade_Byre', 'Trade_Pigsty', 'Trade_Windmill',
-    'Trade_Blacksmith_Workshop', 'Trade_Market_Alehouse', 'Trade_Courtyard_Inn',
-    'Trade_Fishery_Shed', 'Trade_Fish_Packing_Shelter',
-}
+NON_BUILDING_TRADES = {'Trade_Harbour_Defence_Wall', 'Trade_Fish_Drying_Rack', 'Trade_Farm_Stall_Fittings'}
+WATERFRONT_STRUCTURES = {'Trade_Watermill', 'Trade_Harbour_Landing_Stage'}
+
+
+def is_building(key, template):
+    return template['entry']['kind'] in ('house', 'church', 'trade') and key not in NON_BUILDING_TRADES
 
 # The narrow north/south lane between Middle Cross Lane and Southside.
 # Stations are Blender Y, lane centre X and walking height in metres.
@@ -153,16 +154,17 @@ class TerrainGrade:
         return {'record': record, 'window': window, 'core': core, 'cells': cells,
                 'distance': distance, 'target': target, 'base': centre.z}
 
-    def apply(self, records, templates):
+    def apply(self, records, templates, deck_sites):
         plots = []
         skipped = []
         for record in records:
             template = templates.get(record['template'])
             if not template:
                 continue
-            if template['entry']['kind'] not in ('house', 'church') and record['template'] not in LAND_TRADES:
+            if not is_building(record['template'], template):
                 continue
-            if record['props'].get('editor_keep_foundation'):
+            if (record['props'].get('editor_keep_foundation') or record['id'] in deck_sites
+                    or record['template'] in WATERFRONT_STRUCTURES):
                 skipped.append(record['name'])
                 continue
             plot = self._plot(record, template['footprint'])

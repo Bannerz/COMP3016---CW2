@@ -2,7 +2,7 @@
 
 **Project** — Battle for Plymouth, COMP3016 Coursework 2  
 **Log created** — 21 November 2026  
-**Tool** — ChatGPT/Codex, including Blender Python for scene and mesh editing  
+**Tool** — AI (ChatGPT), including Blender Python for scene and mesh editing\
 **Approach** — Iterative map development, with AI assistance for implementation, asset integration and verification
 
 ## Development approach
@@ -242,7 +242,23 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [main.cpp](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/main.cpp>), [PlayerPhysics.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/PlayerPhysics.h>).
 
-### AI-20 — Procedural grass and distance-based detail (28 November 2026)
+### AI-20 — Suno menu, exploration and battle music (26 November 2026)
+
+**My contribution** — I supplied the Suno tracks and later assigned the two Stone-Hall Resonance versions to the menu and exploration and The Charge at Dawn to battle music.
+
+**Representative prompt** — Generate two atmospheric medieval tracks for a first-person game set in Plymouth, one for the title screen and one for exploring, plus a more energetic track for a battle at dawn.
+
+**AI contribution** — Suno generated the three tracks. The representative prompt is reconstructed from the track titles and their intended use.
+
+| File | Suno creation time (GMT) | Local file creation time (GMT) | Game use |
+| --- | --- | --- | --- |
+| `Stone-Hall Resonance 1.mp3` | 26 November 2026, 20:07 | 26 November 2026, 20:23:46 | Title screen and initial loading |
+| `Stone-Hall Resonance 2.mp3` | 26 November 2026, 20:07 | 26 November 2026, 20:24:09 | Exploration |
+| `The Charge at Dawn.mp3` | 26 November 2026, 20:24 | 26 November 2026, 20:25:37 | Battle state |
+
+**Verification** — Both embedded MP3 comment fields identify Suno as the generator and agree on the creation date for each track. The Suno times are shown to the minute. Git first recorded these files in commit `de33c27` on 3 December 2026. [Music files](assets/audio/music/)
+
+### AI-21 — Procedural grass and distance-based detail (28 November 2026)
 
 **Objective** — Give the ground more depth and variation with procedural grass that uses less geometry as the camera moves away.
 
@@ -254,7 +270,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [GrassRenderer.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GrassRenderer.h>), [grass density mask](assets/terrain/Grass_Density.png), [vertex shader](assets/shaders/basic.vert), [fragment shader](assets/shaders/basic.frag).
 
-### AI-21 — Map-wide procedural grass (28 November 2026)
+### AI-22 — Map-wide procedural grass (28 November 2026)
 
 **Objective** — Expand the Brookfield grass pilot to suitable ground across the whole map.
 
@@ -266,7 +282,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [Grass mask generator](Plymouth_Editor/scripts/build_grass_mask.py), [grass density mask](assets/terrain/Grass_Density.png), [editor instructions](README.md).
 
-### AI-22 — Denser grass and varied blade curvature (28 November 2026)
+### AI-23 — Denser grass and varied blade curvature (28 November 2026)
 
 **Objective** — Fill gaps between procedural tufts and give each tuft a mix of upright and outward-curving blades.
 
@@ -278,7 +294,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [GrassRenderer.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GrassRenderer.h>).
 
-### AI-23 — Sun shadows and interior ambient light (28 November 2026)
+### AI-24 — Sun shadows and interior ambient light (28 November 2026)
 
 **Objective** — Add directional sunlight and shadows throughout the playable map and keep roofed rooms readable.
 
@@ -290,7 +306,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [ShadowMap.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/ShadowMap.h>), [MapPreview.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/MapPreview.h>), [fragment shader](assets/shaders/basic.frag).
 
-### AI-24 — Procedural sky, visible sun and drifting clouds (28 November 2026)
+### AI-25 — Procedural sky, visible sun and drifting clouds (28 November 2026)
 
 **Objective** — Give Plymouth a daylight sky with a sun that lines up with the directional shadows and clouds that move over time.
 
@@ -302,7 +318,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [Render loop](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/main.cpp>), [vertex shader](assets/shaders/basic.vert), [fragment shader](assets/shaders/basic.frag).
 
-### AI-25 — Cloud shadows across Plymouth (28 November 2026)
+### AI-26 — Cloud shadows across Plymouth (28 November 2026)
 
 **Objective** — Let the visible clouds cast moving shadows across the map while keeping existing building shadows and ambient light.
 
@@ -314,7 +330,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [CloudField.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/CloudField.h>), [fragment shader](assets/shaders/basic.frag).
 
-### AI-26 — Denser grass and four mesh profiles (28 November 2026)
+### AI-27 — Denser grass and four mesh profiles (28 November 2026)
 
 **Objective** — Fill grassy areas more densely and give the grass a varied silhouette at walking height.
 
@@ -326,7 +342,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [GrassRenderer.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GrassRenderer.h>), [vertex shader](assets/shaders/basic.vert).
 
-### AI-27 — Fuller grass in town greens (28 November 2026)
+### AI-28 — Fuller grass in town greens (28 November 2026)
 
 **Objective** — Increase the grass in the planted areas between town buildings and keep streets and hard surfaces clear.
 
@@ -338,7 +354,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [Grass mask generator](Plymouth_Editor/scripts/build_grass_mask.py), [density mask](assets/terrain/Grass_Density.png).
 
-### AI-28 — High-resolution ground tiles and close-up materials (28 November 2026)
+### AI-29 — High-resolution ground tiles and close-up materials (28 November 2026)
 
 **Objective** — Make the ground sharper at walking distance across Plymouth.
 
@@ -352,7 +368,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [GroundDetail.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/GroundDetail.h>), [ground material shader](assets/shaders/basic.frag), [editor notes](README.md).
 
-### AI-29 — Placeholder logo and startup progress (28 November 2026)
+### AI-30 — Placeholder logo and startup progress (28 November 2026)
 
 **Objective** — Show a branded loading screen as Plymouth starts and display progress while the map is prepared.
 
@@ -366,7 +382,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [LoadingScreen.h](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/LoadingScreen.h>), [startup code](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/main.cpp>), [placeholder logo](assets/ui/battle_for_plymouth_loading_logo.png).
 
-### AI-30 — Shared assets and build bundling (28 November 2026)
+### AI-31 — Shared assets and build bundling (28 November 2026)
 
 **Objective** — Make runtime assets easy to find and automatically bundle them with the executable.
 
@@ -378,7 +394,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [Build instructions](README.md), [Visual Studio project](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/Battle_For_Plymouth.vcxproj>), [map exporter](Plymouth_Editor/scripts/assemble_map.py).
 
-### AI-31 — Standing peasants in the world (28 November 2026)
+### AI-32 — Standing peasants in the world (28 November 2026)
 
 **Objective** — Populate Plymouth's settlements with the peasant models I supplied.
 
@@ -390,7 +406,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [Peasant placements](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/Peasants.h>), [Blender export script](Plymouth_Editor/scripts/export_peasants.py), [CraftPix medieval people pack](https://craftpix.net/freebies/free-medieval-3d-people-low-poly-models/).
 
-### AI-32 — Layered planting at Brookfield (30 November 2026)
+### AI-33 — Layered planting at Brookfield (30 November 2026)
 
 **Objective** — Test whether shrubs and clumped planting make the landscape feel fuller at walking height.
 
@@ -404,7 +420,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [Pilot collection](Plymouth_Editor/Brookfield_Foliage_Pilot.blend), [shrubs](Plymouth_Editor/Templates/Shrubs/), [grass template](Plymouth_Editor/Templates/Grass/Detail_Verge_Tussock.blend), [editor instructions](README.md).
 
-### AI-33 — Peasant idle animation (30 November 2026)
+### AI-34 — Peasant idle animation (30 November 2026)
 
 **Objective** — Give the standing townsfolk visible movement through a looping skeletal animation.
 
@@ -416,7 +432,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [Idle export](Plymouth_Editor/scripts/export_peasants.py), [skeletal animation](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/SkeletalAnimation.h>), [vertex shader](assets/shaders/basic.vert), [shadow pass](<PlymBattle/Battle For Plymouth/Battle_For_Plymouth/ShadowMap.h>).
 
-### AI-34 — Closing gaps in woodland planting (30 November 2026)
+### AI-35 — Closing gaps in woodland planting (30 November 2026)
 
 **Objective** — Cover exposed sky and bare ground within planted areas, while retaining open routes and the harbour.
 
@@ -430,7 +446,7 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [Woodland cover generator](Plymouth_Editor/scripts/build_woodland_cover.py), [vertex shader](assets/shaders/basic.vert), [fragment shader](assets/shaders/basic.frag), [regeneration instructions](README.md).
 
-### AI-35 — Reworking the woodland silhouettes (30 November 2026)
+### AI-36 — Reworking the woodland silhouettes (30 November 2026)
 
 **Representative prompt** — The foliage still looks bad in the game.
 
@@ -442,15 +458,19 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [Branch image](Plymouth_Editor/Templates/Shrubs/Hazel_Branch.png), [plant geometry](Plymouth_Editor/scripts/build_woodland_cover.py), [leaf and shadow shading](assets/shaders/basic.frag).
 
-### AI-36 — Map-wide foliage coverage (30 November 2026)
+### AI-37 — Map-wide foliage coverage (30 November 2026)
 
 **My contribution** — I approved the textured branch appearance and asked for it across the entire map.
 
+**Representative prompt** — The textured foliage looks better. Can you apply it across the entire map?
+
 **AI contribution and checks** — AI extended the generator to the 35 trees missed by the grove rules and all 395 placed shrubs, including low berry scrub. Debug x64 built successfully. AI verified the bundled GLB matched the export and contained 61,821 plant placements.
 
-### AI-37 — Textured tree species and size variation (30 November 2026)
+### AI-38 — Textured tree species and size variation (30 November 2026)
 
 **My contribution** — I asked for better tree meshes and textures, with visibly thicker trunks, taller trees and more variety across the map.
+
+**Representative prompt** — Improve the tree meshes and textures. Add thicker trunks, taller trees and more variation between placements.
 
 **AI contribution** — AI edited all 22 Blender tree templates. It kept the original branch structures and bark UVs, widened the trunk bases, and built textured leaf clusters from the original crown shapes. ImageGen supplied fissured bark, pale birch bark and oak, willow and yew sprays. Other broadleaves reuse the earlier hazel image. AI added repeatable placement sizes, resized the inner crowns and trunk colliders, and updated the renderer so leaf cutouts also shape the shadows.
 
@@ -458,23 +478,29 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **References** — [Editable tree meshes and textures](Plymouth_Editor/Templates/Trees), [placement sizing](Plymouth_Editor/scripts/editor_common.py), [leaf shader](assets/shaders/basic.frag).
 
-### AI-38 — Skylight under roofs and canopies (30 November 2026)
+### AI-39 — Skylight under roofs and canopies (30 November 2026)
 
 **My contribution** — I asked how to make the lighting more realistic and whether the first pass would fit within the remaining session budget.
 
+**Representative prompt** — How can we make the lighting more realistic? Can you do a first pass with the time left in this session?
+
 **AI contribution and checks** — AI added a cached overhead depth pass that reduces skylight beneath roofs and trees while keeping a small ambient bounce term. AI rebuilt Debug x64 and compared paired OpenGL captures inside the Brookfield farmhouse, beneath a mature oak and at Sutton Quay. All six captures reported zero OpenGL errors.
 
-### AI-39 — Improving frame rate in the populated world (1 December 2026)
+### AI-40 — Improving frame rate in the populated world (1 December 2026)
 
 **My contribution** — I reported low frame rate while playing and requested optimisation.
+
+**Representative prompt** — I’m getting low frame rates in the populated world. Can you find the bottlenecks and optimise them?
 
 **AI contribution** — AI profiled the render passes, grouped fixed map objects into spatial cells, and used frustum and OpenGL occlusion tests to skip hidden scenery. Visible distant placements that share a mesh now draw together with instancing. Doors use their live bounds. The grass renderer checks the terrain height range of each patch before generating its tufts, and terrain sampling reuses the static PhysX heightfield geometry.
 
 **Automated checks** — AI rebuilt Debug x64 and compared four moving camera paths at 960 × 540 with VSync off. Each path used 20 frames with the first four excluded from the median. Median render times fell from 62.8 to 8.3 ms at Brookfield, 67.2 to 12.4 ms at Northwood, 56.4 to 12.2 ms at the quay and 60.2 to 22.1 ms in flight. Three walking captures matched the originals pixel for pixel. In flight, about 0.004% of pixels differed by more than four colour levels. All four captures reported zero OpenGL errors. The first frame after jumping the test camera into Northwood still took 114 ms, mostly to generate grass.
 
-### AI-40 — Removing the old blocky shrubs (1 December 2026)
+### AI-41 — Removing the old blocky shrubs (1 December 2026)
 
 **My contribution** — I asked to remove the old low-poly shrubs across the map.
+
+**Representative prompt** — Remove the old blocky low-poly shrubs across the map.
 
 **AI contribution** — AI traced the solid green clumps to the low berry scrub template. AI marked it in the catalogue so the map exporter skips its geometry and the woodland generator still uses its Blender placement points for textured shrubs.
 
@@ -482,105 +508,148 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 AI rebuilt Debug x64 and confirmed the bundled world contained zero old berry scrub meshes. Two OpenGL captures showed the textured foliage and reported zero OpenGL errors. The export used the current saved Blender layout, which also differed from the previous bundle in other mesh placements and collision data.
 
-### AI-41 — Separating the core game class implementations (1 December 2026)
+### AI-42 — Separating the core game class implementations (1 December 2026)
 
 **My contribution** — I asked whether this was a good point to split the code into separate class files and asked AI to make the change.
+
+**Representative prompt** — Is this a good time to split the codebase into separate class files? Go ahead if it makes sense.
 
 **AI contribution** — AI moved the map renderer, player physics and grass renderer implementations into matching `.cpp` files and registered them in Visual Studio. Their headers retain the class declarations, and `main.cpp` still coordinates the game loop.
 
 **Automated checks** — Debug x64 built successfully. Two OpenGL captures from the same map and camera positions matched byte for byte before and after the source split, with zero OpenGL errors.
 
-### AI-42 — Wall torches and church candlelight (1 December 2026)
+### AI-43 — Wall torches and church candlelight (1 December 2026)
 
 **My contribution** — I asked for a wall-mounted torch model and flickering orange firelight in buildings, including light from the existing church candles.
+
+**Representative prompt** — Add a wall-mounted torch model and orange firelight inside buildings. Make the church candles emit warm light too, with flicker if possible.
 
 **AI contribution** — AI made a shared iron sconce, charred oak torch and flame mesh. The Blender exporter finds usable walls inside building templates and exports the torch placements. It matches the church flames to the existing candle geometry and groups their light sources by chandelier. The OpenGL renderer animates the flames and sends a bounded set of nearby lights to the GLSL shader.
 
 **Automated checks** — The bundled export contains 3,088 wall torches across 898 houses, the church and 46 trade buildings, plus 96 candle flames grouped into 12 lights. Debug x64 built successfully. Six OpenGL captures in the Brookfield farmhouse and St Andrews Minster verified warm lighting and changes across flicker phases with zero OpenGL errors.
 
-### AI-43 — Smoother camera bob and reliable sprint recovery (1 December 2026)
+### AI-44 — Smoother camera bob and reliable sprint recovery (1 December 2026)
 
 **My contribution** — I reported glitchy walk and run bobbing and unreliable stamina regeneration and sprint debouncing.
+
+**Representative prompt** — Smooth the walking and sprinting camera bob and fix unreliable stamina regeneration and sprint input.
 
 **AI contribution** — AI made camera bob follow actual grounded movement and blend its amplitude and cadence between walking, sprinting and stopping. Sprint drain now depends on actual movement. Stamina recovers after a 0.75-second delay, and an exhausted sprint requires a Shift release and at least 25% stamina before it can resume. AI also kept the PhysX ground check active when short frames produce gravity movement below the controller's minimum travel distance.
 
 **Automated checks** — Debug x64 built successfully. A harness loaded the bundled terrain and colliders and verified stable ground contact and three consecutive moving jumps at each of 60, 144, 240 and 360 Hz. It also checked that the bob settles to zero and verified the stamina delay, jump cost, recovery cap and Shift release requirement.
 
-### AI-44 — Title, pause, options and compass (3 December 2026)
+### AI-45 — Title, pause, options and compass (3 December 2026)
 
 **My contribution** — I asked for a compass, start screen, pause menu, options screen and an optional FPS counter. I supplied the button art used by the menus.
+
+**Representative prompt** — Add a start screen, pause menu, options screen and compass. Include an optional FPS counter and use the button art I supplied.
 
 **AI contribution** — AI reused the loading logo and supplied buttons, shared the OpenGL drawing code between loading and menus, and added mouse and keyboard navigation. Play starts map loading. Escape pauses movement, doors, stamina and world animation and releases the pointer. The title screen can resume the current session. Options save mouse sensitivity, VSync and FPS visibility. The compass reads the player's yaw and displays cardinal and intercardinal marks.
 
 **Automated checks** — Debug x64 built in Visual Studio 2026 Community. A hidden OpenGL run exercised the title, options, play, pause, resume and return-to-title paths with mouse and keyboard events. It verified the world clock freezes while paused and captured all four UI views with zero OpenGL errors. A fresh process reloaded the saved sensitivity and verified the VSync setting changed the OpenGL swap interval.
 
-### AI-45 — Technology splash and understated loading screen (3 December 2026)
+### AI-46 — Technology splash and understated loading screen (3 December 2026)
 
 **My contribution** — I asked for an OpenGL, PhysX, SDL and C++ splash before the menu, followed by a black world-loading screen with a corner ring and funny tips.
+
+**Representative prompt** — Show the OpenGL, PhysX, SDL and C++ logos before the menu. Use a black world-loading screen with a circular progress ring in the corner and funny tips.
 
 **AI contribution** — AI bundled the four sourced logo PNGs, added a skippable 2.4-second splash and reused the UI shader for a circular progress indicator with an animated highlight. The world loader shows six rotating tips about controls and exploration.
 
 **Automated checks** — Debug x64 built successfully. The OpenGL smoke test verified the splash plays through and can be skipped, all four logos render, the loading backdrop is black, and the ring and tip change during the load. It then reached gameplay and returned to the title menu.
 
-### AI-46 — Menu, exploration and church music (3 December 2026)
+### AI-47 — Suno church cue and ambient drone (3 December 2026)
+
+**My contribution** — I supplied Aah and Stone-Hall Drone and chose Aah to play when entering St Andrew’s Minster.
+
+**Representative prompt** — Generate a resonant vocal cue for entering a medieval church and a separate sustained ambient drone for a stone hall.
+
+**AI contribution** — Suno generated both tracks. The representative prompt is reconstructed from the titles and the church cue’s intended use.
+
+| File | Suno creation time (GMT) | Local file creation time (GMT) | Game use |
+| --- | --- | --- | --- |
+| `Aah.mp3` | 3 December 2026, 15:39 | 3 December 2026, 15:40:20 | Church entry cue |
+| `Stone-Hall Drone.mp3` | 3 December 2026, 15:41 | 3 December 2026, 15:42:39 | Bundled ambient track with no playback assignment |
+
+**Verification** — Both embedded MP3 comment fields identify Suno as the generator and agree on the creation date. The drone’s main comment records creation at 15:41:44 and its additional comment records 15:42:03. The table uses the main comment and shows the Suno times to the minute. Git first recorded these files in commit `de33c27` on 3 December 2026. [Music files](assets/audio/music/)
+
+### AI-48 — Menu, exploration and church music (3 December 2026)
 
 **My contribution** — I supplied the MP3s and assigned Stone-Hall Resonance to the menu and exploration, Aah to church entry, and The Charge at Dawn to battles.
+
+The tracks’ Suno generation is documented in AI-20 and AI-47.
+
+**Representative prompt** — Use Stone-Hall Resonance for the menu and exploration. Play Aah only on church entry, and use The Charge at Dawn for battle music.
 
 **AI contribution** — AI used Windows Media Foundation to decode the existing MP3s and SDL to stream them. The first Stone-Hall track plays in the menu, and the second plays during exploration. The church cue plays once per visit, using the placed Minster floor as the reference for its interior. AI connected The Charge at Dawn to the battle flag on the audio controller for the future combat code.
 
 **Automated checks** — Debug x64 built successfully and copied the MP3s byte for byte. A smoke test loaded the exported Minster, checked the interior and all four approaches, and queued decoded PCM for each assigned track. It exercised entry, exit, re-entry, return to title, resuming inside the church and the battle hook.
 
-### AI-47 — Music crossfades (3 December 2026)
+### AI-49 — Music crossfades (3 December 2026)
 
 **My contribution** — I asked for the music to fade between scenes and tracks.
+
+**Representative prompt** — Make the music fade smoothly between scenes and tracks.
 
 **AI contribution** — AI added overlapping SDL streams and an equal-power fade. The incoming track queues PCM before the outgoing track fades, and reversing a transition continues from the current mix. Scene transitions take 1.1 seconds. Aah fades back to exploration over 0.4 seconds on exit or at the end of the cue.
 
 **Automated checks** — Debug x64 built successfully. An SDL smoke test measured overlapping gains with consistent total power through menu, exploration, church and battle transitions. It verified a rapid exit and re-entry reuses the active cue and that reaching Aah's natural end restores exploration without replaying the cue.
 
-### AI-48 — Crossfading loading artwork (3 December 2026)
+### AI-50 — Crossfading loading artwork (3 December 2026)
 
 **My contribution** — I supplied three illustrations and asked for them to fade in and out while the map loads.
+
+**Representative prompt** — Use the three images I added to the loading screens folder and crossfade them while the game loads.
 
 **AI contribution** — AI put the three PNGs together in `assets/loading` and added full-window artwork with numbered ordering, aspect-preserving cropping and crossfades. A bottom gradient keeps the tips and progress ring readable.
 
 **Automated checks** — Debug x64 built successfully and copied all three PNGs byte for byte. An OpenGL test rendered all three slides, measured a blended frame, confirmed that the slideshow loops, and verified that Escape cancels loading.
 
-### AI-49 — Late-afternoon lighting and distance haze (3 December 2026)
+### AI-51 — Late-afternoon lighting and distance haze (3 December 2026)
 
 **My contribution** — I chose the middle loading illustration as the visual reference and asked to start with its lighting and haze.
+
+**Representative prompt** — Use the middle loading illustration as a visual reference. Start with the lighting and haze.
 
 **AI contribution** — AI lowered the existing southwest sun, warmed direct light and kept the sky fill cooler. The visible sun, cloud lighting and shadow map share the sun direction. AI added altitude-sensitive distance haze to the outdoor shading paths using a colour derived from the same horizon as the sky.
 
 **Automated checks** — Debug x64 built successfully. Matched OpenGL captures at the town overlook, west approach and inside St Andrews Minster reported zero OpenGL errors. The Minster capture retained its candlelit interior. Median warm-frame render times in that order were 34.25, 12.87 and 7.14 ms before the change and 35.81, 13.12 and 7.18 ms afterwards.
 
-### AI-50 — Wider sun shadows and deeper shade (3 December 2026)
+### AI-52 — Wider sun shadows and deeper shade (3 December 2026)
 
 **My contribution** — I reviewed the first lighting and haze pass in-game and reported that the scene still looked flat.
+
+**Representative prompt** — The lighting is a bit better, but the scene still looks flat. Give it more depth.
 
 **AI contribution** — AI added a cached wide sun shadow map for the middle distance and blended it with the existing detailed shadow map near the player. Buildings and trees cast farther across the town, and moving doors still update the detailed shadows. AI reduced the ambient fill under cover, tuned the skylight sampling closer to walls and eaves, and eased the haze across the middle distance.
 
 **Automated checks** — Debug x64 built in a separate preview folder because the game was running. Matched OpenGL captures at the town overlook, west approach and inside St Andrews Minster reported zero OpenGL errors. The candles still lit the Minster interior. Median warm-frame render times for the three captures were 35.81, 13.12 and 7.18 ms before the change and 42.59, 10.91 and 6.40 ms in the final run. These measurements cover fixed viewpoints.
 
-### AI-51 — Sunlight transmission through foliage (3 December 2026)
+### AI-53 — Sunlight transmission through foliage (3 December 2026)
 
 **My contribution** — I asked for subsurface scattering to give the tree leaves a more realistic response to light.
+
+**Representative prompt** — Give tree leaves a subsurface scattering effect so they look more natural with the sun behind them.
 
 **AI contribution** — AI added a transmission approximation to the foliage shader for exported trees and instanced woodland. Backlighting depends on the angle between the camera, the leaf and the sun. The shader uses the leaf texture's colour as a proxy for thin tissue, and uses the existing sun and cloud shadows to control the glow. The change runs in the existing render pass with the existing foliage assets.
 
 **Automated checks** — The normal Debug x64 build succeeded. Six matched views at Northwood and Brookfield rendered before and after the change with zero OpenGL errors. Pixel comparisons in the three backlit Northwood views found brighter green highlights at exposed canopy edges. Fixed-camera frame times varied between runs, with one of the initial woodland views measuring about 1 ms slower and two measuring faster.
 
-### AI-52 — Illustrated map and fast travel (3 December 2026)
+### AI-54 — Illustrated map and fast travel (3 December 2026)
 
 **My contribution** — I added the Plymouth map illustration and asked to use it as the in-game map with fast-travel points.
+
+**Representative prompt** — Use the illustrated map I added to the UI assets as the in-game map and add fast-travel points.
 
 **AI contribution** — AI added a map screen with zoom, pan, an approximate player marker and six numbered destinations. AI matched each pin by hand to the illustration and used the exported landmark data to choose nearby outdoor arrival spots. Travel requires confirmation and reuses the player controller's collision checks. A successful arrival resumes exploration in walk mode.
 
 **Automated checks** — Debug x64 built successfully and copied the original map PNG. An SDL/OpenGL and PhysX smoke test rendered the map, checked zoom and pan, exercised mouse and keyboard selection, and confirmed that closing the map returns to the correct screen. The test landed the controller at all six destinations and rejected an obstructed arrival and positions more than the allowed drop above the ground.
 
-### AI-53 — Graded ground under buildings (3 December 2026)
+### AI-55 — Graded ground under buildings (3 December 2026)
 
 **My contribution** — I asked for buildings to sit flush with levelled ground so ordinary plots would rely less on generated foundations.
+
+**Representative prompt** — Level the terrain under buildings so they sit flush and need fewer generated foundations.
 
 **AI contribution** — AI added grading to the Blender exporter. It uses the base geometry of each building to define the plot, reconciles compatible neighbouring heights and blends the grading into the surrounding terrain. It seats the building and its attached geometry on the result and omits generated foundations and entry stairs where the terrain can provide the approach. Steep or waterfront sites can still retain their structural supports.
 
@@ -591,25 +660,31 @@ AI also moved three Minster townsfolk a short distance to nearby positions with 
 **Automated checks** — Blender graded 745 buildings and reduced generated foundations from 938 to 194 and generated stair approaches from 948 to 198. All 360,000 terrain positions in the GLB matched the exported heightfield. All 963 door IDs were preserved. PhysX traversal passed at 18 graded entrances and the retained Sutton Anchor approach, and all six fast-travel destinations passed clearance and landing checks. The woodland cover was regenerated from the same heightfield and Debug x64 built successfully. Three OpenGL captures reported zero errors, and the final build loaded all 15 townsfolk.
 
 
-### AI-54 — Animated ocean and flowing streams (3 December 2026)
+### AI-56 — Animated ocean and flowing streams (3 December 2026)
 
 **My contribution** — I asked for separate animated ocean and stream shaders to improve Plymouth's water.
+
+**Representative prompt** — Create separate animated shaders for the ocean and streams so each type of water looks and moves appropriately.
 
 **AI contribution** — AI added procedural ocean swell, moving sun highlights, sky reflections and shallow surf foam. The stream shader animates ripples and flecks along the curves of Westbrook and Eastburn. The Blender exporter writes the distance along each ribbon, and the renderer samples the existing terrain heightfield to colour shallow water. The renderer draws water after opaque scenery to reduce work on hidden parts of the ocean plane.
 
 **Automated checks** — The Blender export retained flow coordinates along Westbrook and Eastburn, and the terrain and both collision files matched the preceding export byte for byte. Debug x64 built successfully. OpenGL captured Sutton Harbour, Westbrook and Eastburn at two times one second apart, with zero errors. Pixel comparisons confirmed animation in all three water views. AI also tested the fallback for older exports without stream flow coordinates.
 
-### AI-55 — Grass shading after the water draw (4 December 2026)
+### AI-57 — Grass shading after the water draw (4 December 2026)
 
 **My contribution** — I spotted the grass turning flat and grey after the water update and supplied an in-game screenshot.
+
+**Representative prompt** — The grass looks flat and untextured since the water update. Use my screenshot to trace what changed.
 
 **AI contribution** — AI traced the regression to the water draw leaving its material mode active between render passes. The map renderer now resets the material mode after water, and grass always uses its dedicated lighting branch.
 
 **Automated checks** — Debug x64 built successfully. Six OpenGL captures showed zero errors and verified that the map left the default material mode active before drawing grass.
 
-### AI-56 — World and gameplay polish (4 December 2026)
+### AI-58 — World and gameplay polish (4 December 2026)
 
 **My contribution** — I proposed PNGs for distant forests, an invisible boundary, more trees and graphics controls. I asked for better town grass, field walls and hedges, reliable building approaches, working mills, rocky ravines, richer water and believable horizons. I also reported floating English oaks, uneven building plots and sprinting cutting out downhill.
+
+**Representative prompt** — Use PNGs for distant forests, put more trees in the explorable area, and add an invisible boundary and adjustable draw distance. Fix floating oaks, uneven plots and downhill sprinting. Improve town grass, field walls and hedges, connect houses to paths, align and animate the mills, and add rocky ravines, richer water and believable horizons.
 
 **AI contribution** — AI baked a transparent forest card from the existing oak asset and added distance-based replacement of 3D tree groups. AI added scenery and grass draw-distance settings, a shadow toggle, an inset PhysX walking boundary and bounded downhill ground following. The exporter aligns oak bases, adds grass-mask-guided woodland, plants hawthorn along existing field walls, locates watermills beside the two stream channels and paints building approaches. AI added limestone outcrops and steep-slope shading, a dry-stone-and-moss shader for field banks, animated mill rotors, finer water ripples and distant sea and land in the sky pass.
 
@@ -617,105 +692,131 @@ AI also moved three Minster townsfolk a short distance to nearby positions with 
 
 Debug x64 built successfully with the published map. All six fast-travel spots still passed landing checks. The OpenGL captures included the open sea, distant hills and both types of mill and reported zero errors. The final rotor checks used the exported object origins as the pivots.
 
-### AI-57 — Woodland and scrub across the countryside (4 December 2026)
+### AI-59 — Woodland and scrub across the countryside (4 December 2026)
 
 **My contribution** — I asked to fill the open countryside with forests and shrubs and keep the Hoe, farm fields and towns open.
+
+**Representative prompt** — Plant forests and shrubs across the open countryside while keeping the Hoe, farm fields and towns open.
 
 **AI contribution** — AI recovered the field and pen outlines from the original terrain meshes and saved them with the Hoe and Plymouth boundaries. AI changed the exporter to scatter mixed groves and scrub in suitable countryside. It checks the graded terrain, grass mask and current building approaches, and leaves a buffer around fields, settlements, farm enclosures and streams. The new placements use the existing tree and shrub templates, including trunk collision and distant forest PNGs for the trees.
 
 **Automated checks** — The published export placed 2,625 trees and 6,025 shrubs across nine species. Every new placement was checked against 81 protected polygons, nearby buildings, the painted approaches, the exported terrain and the GLB. The collision check found a trunk for every new tree and confirmed the scrub can be walked through. Debug x64 bundled the new world successfully. Ten OpenGL captures across the countryside, town and Hoe reported zero OpenGL errors. The shared-mesh world GLB grew by 2.19 MB.
 
-### AI-58 — Window-scaled HUD and interaction prompt (4 December 2026)
+### AI-60 — Window-scaled HUD and interaction prompt (4 December 2026)
 
 **My contribution** — I asked for UI scaling, a smaller interaction prompt with an E indicator, and sharper full-screen text.
+
+**Representative prompt** — Scale the UI with the window size. Make the interaction prompt smaller and sharper, show the E key, and keep full-screen text crisp.
 
 **AI contribution** — AI made the stamina HUD use the same aspect-preserving scale as the menus and compass. The interaction hint uses a drawn panel with an E keycap. The canvas now rasterises and caches text at the current framebuffer size, and the game requests a high-density framebuffer. Menu art with baked lettering draws at up to its native resolution.
 
 **Automated checks** — Debug x64 built successfully. An SDL/OpenGL resize test checked text texture sizes, the options screen and prompt visibility when near a door. It passed at five framebuffer sizes from 960×540 to 3840×2160, including ultrawide, and after returning to the original size.
 
-### AI-59 — Grounding every tree species (4 December 2026)
+### AI-61 — Grounding every tree species (4 December 2026)
 
 **My contribution** — I reported that trees were still floating and pointed out that they were different from the English oaks fixed earlier.
+
+**Representative prompt** — I’m still seeing floating trees of other species. Check their placements across the map too.
 
 **AI contribution** — AI compared the exported tree models with the terrain and found 192 whitebeams with gaps greater than 25 cm, along with five trees of other species. AI replaced the oak-only adjustment with a ray cast onto the final terrain triangles for each trunk. The placement transform feeds both the visible mesh and the trunk collider. The woodland bake also uses terrain elevation for extra coastal crowns and skips crowns where the terrain is submerged.
 
 **Automated checks** — Comparing the refreshed GLB against its terrain triangles verified 10,692 tree placements across all 22 species. Every trunk base sat about 11 cm into the surface and every rendered tree had a matching collider.
 
-### AI-60 — Leafy verges along country lanes (4 December 2026)
+### AI-62 — Leafy verges along country lanes (4 December 2026)
 
 **My contribution** — I shared an in-game screenshot of a path lined with dense shrubs and saplings and asked for more lanes in that style.
+
+**Representative prompt** — Line more country paths with the leafy planting shown in my screenshot.
 
 **AI contribution** — AI traced selected lanes from their original path meshes and extended the same foliage used on the Brookfield verge. The bake follows the track widths, staggers taller hazel behind the front row and checks grassy shoulders, field outlines, building plots and painted approaches. It reuses the existing shared leaf meshes and texture.
 
 **Automated checks** — The published foliage export contained 1,375 new plants, including 623 young hazels. The audit checked both verges, track clearance, protected polygons and plant heights. Ten lanes received planting on both sides. Debug x64 bundled the new world and foliage files. Ten OpenGL captures, including walking-height comparisons on three of the lanes, showed no OpenGL errors.
 
-### AI-61 — Street grade and door thresholds near St Andrew’s (4 December 2026)
+### AI-63 — Street grade and door thresholds near St Andrew’s (4 December 2026)
 
 **My contribution** — I supplied a map screenshot and a south-facing view of the stairs and foundations projecting into the street and asked for another pass.
+
+**Representative prompt** — Use the map and street screenshots to locate the area near St Andrew’s. Take another pass at the grading, foundations and steps that project into the street.
 
 **AI contribution** — AI located the lane between Middle Cross Lane and Southside. The export gives the lane and both rows of houses a common street grade, blends the surface back into the junctions, and fits the affected buildings to the new grade using their front doors. The terrain, house colliders, door hinges and interior fire placements are rebuilt from the resulting transforms.
 
 **Automated checks** — The 20 affected thresholds ended up 11–15 cm above their approaches. The old geometry stopped the player midway down the lane on the centreline. PhysX walked the new lane in both directions at three lateral offsets and stayed grounded throughout all six passes. Debug x64 bundled the revised world, and the OpenGL before-and-after views confirmed the staircase clearance.
 
-### AI-62 — Field hedgerow models and clearance (4 December 2026)
+### AI-64 — Field hedgerow models and clearance (4 December 2026)
 
 **My contribution** — I asked for new hedge-row models and for their placements to clear other objects.
+
+**Representative prompt** — Make new field hedgerow models and adjust their placement so they clear nearby objects.
 
 **AI contribution** — AI modelled four shared hedge sections with individual leaves and visible stems. The exporter aligns them with the existing field walls and tests their full bounds against the assembled scenery, gates, entrances and the separate woodland foliage. It uses the original painted road and yard outlines plus the latest building approach mask. Sections that fit are planted on one side of a wall, leaving the ends and obstructed stretches open.
 
 **Automated checks** — The asset test checked clearance from a wall, gate, boulder and painted path. The published map contains 967 sections across 89 wall runs. Exported sections left at least 28 cm to their adjoining walls and 22 cm between neighbouring sections. The audit also checked the original road and yard mask and the generated approaches. Debug x64 bundled the map, and the OpenGL test captured five hedge locations.
 
-### AI-63 — Stone coping on field walls (4 December 2026)
+### AI-65 — Stone coping on field walls (4 December 2026)
 
 **My contribution** — I pointed out that the tops of the field walls looked wrong in the hedgerow views.
+
+**Representative prompt** — The tops of the field walls still look wrong. Improve the stone coping so it looks like a proper wall cap.
 
 **AI contribution** — AI gave the upward-facing wall surfaces a horizontal stone pattern in GLSL, with irregular joints, varied stone colours and small patches of moss. The shader softens the joints at a distance to reduce shimmer.
 
 **Automated checks** — Debug x64 bundled the updated shader. The OpenGL test captured five wall locations and reported no OpenGL errors. The before-and-after views showed the stone pattern on the tops and its transition at the wall edges.
 
-### AI-64 — Repairing wall and hedge placement in Blender (4 December 2026)
+### AI-66 — Repairing wall and hedge placement in Blender (4 December 2026)
 
 **My contribution** — I asked for the positions of the walls and hedges to be fixed in the Blender scene after the wall material pass.
+
+**Representative prompt** — Fix the placement of all the walls and hedges in the Blender layout.
 
 **AI contribution** — AI rebuilt the field walls and farm enclosures in `Map_Layout.blend` as closed wall runs with shared cross-sections. It trimmed overlaps and road crossings while keeping the original boundary lines and gate openings. AI refitted the field hedges to those runs and saved the placements in an editable Blender collection. The exporter checks clearance again when those placements change.
 
 **Automated checks** — Reopening the layout verified 280 closed, outward-facing wall meshes and 980 editable hedge sections using four shared meshes. Six redundant wall fragments were disabled. The exported hedges keep at least 28 cm from their adjoining wall and clear both path masks. An inspection export from the saved Blender scene reproduced all 980 hedge placements with no clearance rejections. PhysX passed walking checks in both directions at six road openings. Debug x64 bundled the new world, and five OpenGL viewpoints rendered without errors.
 
-### AI-65 — Converting inferred field boundaries into hedgerows (4 December 2026)
+### AI-67 — Converting inferred field boundaries into hedgerows (4 December 2026)
 
 **My contribution** — I identified the remaining objects named `Field boundary | inferred visual completion` and asked to replace them with properly placed hedges.
+
+**Representative prompt** — Replace the remaining `Field boundary | inferred visual completion` objects with real hedgerows and fix their placements.
 
 **AI contribution** — AI traced 68 runs from the 65 placeholder meshes in the layout and removed the obsolete meshes from the layout and the detailed environment. The replacement rows use the four existing hedge meshes. The exporter follows curves, keeps breaks in the original lines, and checks the new sections against the terrain, painted routes, walls, yards and existing scenery. The fitted sections are available in a separate editable Blender collection.
 
 **Automated checks** — The first conversion exported 3,053 replacement sections. An inspection from the saved Blender layout reproduced all of them, and the exported world had zero placeholder nodes. The next entry records the revised placement based on my annotated map.
 
-### AI-66 — Field boundaries, stone bridges and Mount Batten (4 December 2026)
+### AI-68 — Field boundaries, stone bridges and Mount Batten (4 December 2026)
 
 **My contribution** — I drew the field boundaries in blue, marked two bridge locations in red, and circled Mount Batten to show where the headland should be taller with a sharper cliff edge.
+
+**Representative prompt** — Use the blue marks as a guide for the walls and hedges, put stone bridges at the two red marks, and make Mount Batten taller with a more defined cliff edge.
 
 **AI contribution** — AI aligned my drawing with the Blender layout and used its blue lines to place dry-stone walls and hedgerows. The fitter reserved space for existing routes, gates, streams and bridge approaches. AI built stone arch bridges at Westbrook and Millbay, replaced the old Westbrook footbridge, and raised and steepened the seaward side of Mount Batten in the editable terrain. AI adjusted the GLSL terrain material locally to show broken limestone layers on the cliff.
 
 **Automated checks** — The saved Blender layout contains 43 wall runs, two closed bridge meshes and 5,110 editable hedge sections whose placements match the runtime export. The GLB has no obsolete inferred-boundary or timber-footbridge nodes. PhysX walked across each bridge in both directions. The game heightfield puts Mount Batten’s peak at 41 m, up from 21 m, and the steepest sampled seaward slope increased from 43 to 60 degrees. Debug x64 built successfully and the bundled map and collision files matched the published export. OpenGL rendered five viewpoints covering the two bridges, the hedges and the cliff without errors.
 
-### AI-67 — Farm boundaries and access lanes based on the painted fields (5 December 2026)
+### AI-69 — Farm boundaries and access lanes based on the painted fields (5 December 2026)
 
 **My contribution** — I clarified that my blue marks identified the areas with missing boundaries. I asked for walls, hedges, gate entrances and paths laid out around the field shapes visible in the ground texture, then asked to triple up the new hedgerows.
+
+**Representative prompt** — Follow the painted field outlines when placing walls, hedges, gates and paths. Treat my blue marks as rough guidance and plant the new hedges in three rows.
 
 **AI contribution** — AI refitted the boundaries to the source outlines used to paint the 74 fields. AI built stone gateposts and open oak gates, and routed farm lanes from the gates through the gaps between plots to the existing tracks. The lane curves are editable in Blender. The new hedges have two staggered rows behind the boundary row. The export paints the lanes on the terrain and checks the lane and gate clearance for hedges, grass and existing vegetation.
 
 **Automated checks** — PhysX passed all 148 gate approaches. The saved Blender layout matched all 19,540 exported hedge transforms. The exported lane mask covered 6,930 centreline samples across the 74 tracks. Forty-two tracks join existing roads directly and 32 connect through another field track. OpenGL rendered five viewpoints without errors. Debug x64 built and started successfully, and the six bundled map assets matched the export.
 
-### AI-68 — Closing the gaps between the hedge rows (5 December 2026)
+### AI-70 — Closing the gaps between the hedge rows (5 December 2026)
 
 **My contribution** — I asked to bring the three hedge rows closer together so that they look thicker and fuller.
+
+**Representative prompt** — Bring the three hedge rows closer together so they look thicker and fuller.
 
 **AI contribution** — AI reduced the spacing between adjacent rows from 1.45 m to 0.66 m and kept the planting staggered. The foliage from rows of the same boundary can overlap, while the exporter still checks the lanes, gates, walls and other scenery for clearance.
 
 **Automated checks** — All 25,808 hedge transforms matched the saved Blender layout. The updated terrain, collision and lane mask files matched the previous export, and PhysX passed all 148 gate approaches. The number of boundaries with sections in all three rows rose from 149 to 185. OpenGL rendered the same five viewpoints before and after the change without errors. Debug x64 built successfully and the bundled map matched the published export.
 
-### AI-69 — Wildflower texture cutouts and wider planting (5 December 2026)
+### AI-71 — Wildflower texture cutouts and wider planting (5 December 2026)
 
 **My contribution** — I asked for recognisable flower species, suggested crossed image planes for performance and asked for flowers to be seeded across the wider map. I asked to generate the textures in the same way as the tree leaves.
+
+**Representative prompt** — Replace the low-poly flowers with recognisable species on crossed image planes. Generate their textures like the tree leaves and seed them across the wider map.
 
 **AI contribution** — The built-in ImageGen tool supplied transparent cutouts for oxeye daisy, meadow buttercup, common poppy, foxglove and sea thrift. AI packed them into a shared RGBA atlas and replaced the five existing flower template meshes with crossed planes. The existing tree cutout shader lights the flowers, and the renderer limits their draw distance. AI added repeatable planting for grassy countryside, field-lane verges and suitable coastal ground.
 
@@ -727,88 +828,190 @@ Debug x64 built successfully with the published map. All six fast-travel spots s
 
 **Automated checks** — The five templates exported as two-sided, alpha-textured meshes at 8–12 triangles per patch. The map assembly added 8,283 patches across 76 map areas, including 241 beside field lanes, and reproduced all 25,808 existing hedge placements. The game GLB contains 10,667 flower patches sharing a single alpha atlas. OpenGL rendered all five species without errors. Debug x64 built successfully, and the bundled map and collision files matched the published export. The source texture is `Plymouth_Editor/Templates/Flowers/Wildflowers.png`.
 
-### AI-70 — Grass and flower clumps around tree roots (5 December 2026)
+### AI-72 — Grass and flower clumps around tree roots (5 December 2026)
 
 **My contribution** — I asked for grass clumps and occasional flowers around existing trees to soften the exposed roots.
+
+**Representative prompt** — Add grass clumps around existing trunks to hide exposed roots, with occasional flowers to make the woodland floor feel more alive.
 
 **AI contribution** — AI reused the grass and wildflower templates and planted them in uneven groups around selected trunks. Larger trunks are more likely to receive grass, and on sloping ground the fitter favours the downhill side. The planting uses the terrain and route masks and keeps clear of neighbouring trees, hedges and existing flower patches.
 
 **Automated checks** — The map pass placed 3,259 clumps of grass and 721 flower patches around 1,272 existing trees. All 10,581 tree positions matched the previous export. The terrain, collision files and lane mask also matched.
 
-### AI-67 — Cohesive menu button artwork (5 December 2026)
+### AI-73 — Cohesive menu button artwork (5 December 2026)
 
 **My contribution** — I pointed out the inconsistent styles and colours across the existing buttons and requested a matching set.
 
-**AI contribution** — Codex used the built-in ImageGen tool to create a transparent, text-free button plate, cropped its transparent margins, and integrated the PNG into the C++ UI. The title, pause, options and map screens share the plate for their action buttons. The game draws the labels in Georgia and highlights the selected action.
+**Representative prompt** — The menu buttons have inconsistent colours and styles. Give them a matching set.
+
+**AI contribution** — AI used the built-in ImageGen tool to create a transparent, text-free button plate, cropped its transparent margins, and integrated the PNG into the C++ UI. The title, pause, options and map screens share the plate for their action buttons. The game draws the labels in Georgia and highlights the selected action.
 
 **ImageGen prompt** — Create exactly one game UI button background sprite, a wide horizontal plaque for a grounded 15th-century English medieval game menu. Transparent background. Front-on orthographic view. Approximately 5:1 width to height, centered, filling 92% of canvas width. Slim double-line aged brass bevel, subtly clipped corners, tiny restrained engraved diamond accents at the far ends, inset flat very dark warm charcoal brown panel with extremely subtle worn iron texture. Balanced and symmetrical, crisp silhouette, readable behind pale gold UI text at small sizes. Muted antique brass and almost-black brown palette. No text or letters, no icons, no flourishes outside the plaque, no cast shadow outside silhouette, no scene, no other objects. Landscape canvas.
 
-**Verification** — Codex inspected the cropped PNG, built Debug x64, and confirmed that the bundled PNG matches the source asset. In-game visual review is pending.
+**Verification** — AI inspected the cropped PNG, built Debug x64, and confirmed that the bundled PNG matches the source asset. In-game visual review is pending.
 
 **Reference** — [Menu button plate](assets/ui/menu_button.png).
 
-### AI-68 — Smoother sun shadows on slopes (5 December 2026)
+### AI-74 — Smoother sun shadows on slopes (5 December 2026)
 
 **My contribution** — I reported pixelated shadow edges and visible terrain triangles on steep slopes and asked for a smoothing pass.
 
-**AI contribution** — Codex added sub-texel weighting to the near-shadow filter and used the terrain triangle's geometric normal for shadow depth correction. Terrain lighting and shadow bias keep their smooth normals. Both shadow-map sizes stayed the same.
+**Representative prompt** — Smooth the pixelated sun-shadow edges and visible triangle patterns on steep terrain.
 
-**Verification** — Codex verified that the updated shader was bundled and that the game shaders compiled and linked on the VM's OpenGL driver. A before-and-after gameplay comparison is pending.
+**AI contribution** — AI added sub-texel weighting to the near-shadow filter and used the terrain triangle's geometric normal for shadow depth correction. Terrain lighting and shadow bias keep their smooth normals. Both shadow-map sizes stayed the same.
 
-### AI-69 — Nine-slice menu backgrounds (5 December 2026)
+**Verification** — AI verified that the updated shader was bundled and that the game shaders compiled and linked on the VM's OpenGL driver. A before-and-after gameplay comparison is pending.
+
+### AI-75 — Nine-slice menu backgrounds (5 December 2026)
 
 **My contribution** — I requested background plates for the menus and asked that they use nine segments.
 
-**AI contribution** — Codex used built-in ImageGen to create a dark iron plate with brass trim and trefoil corners to match the buttons. The title, pause and Options menus and the map's inventory panel share the PNG. The UI shader maps the nine regions in one draw call per panel and keeps the corners proportional at each panel size.
+**Representative prompt** — Create a menu background that matches the buttons and uses nine-slice scaling.
+
+**AI contribution** — AI used built-in ImageGen to create a dark iron plate with brass trim and trefoil corners to match the buttons. The title, pause and Options menus and the map's inventory panel share the PNG. The UI shader maps the nine regions in one draw call per panel and keeps the corners proportional at each panel size.
 
 **ImageGen prompt** — Create ONE production-ready 2D game UI background panel sprite for a grounded 15th-century English medieval game. Square composition, one absolutely front-on rectangular plate, symmetrically centered and nearly filling the square with about 3% transparent clearance on all sides. Transparent exterior. The frame is an elegant dark aged-brass double rule with straight parallel top/bottom/left/right edges, restrained engraved trefoil corner ornaments within only the outer 13% of the plate, with modest bevel and clipped outer corners. The center is an opaque very dark warm charcoal-brown, extremely subtle and even worn iron texture that stays quiet behind pale gold text. Same medieval dark iron and antique brass palette as a slim brass-trimmed button, with a slightly finer contrast. Designed for nine-slice scaling: all distinctive decorations contained in the four corners, straight edges with a consistent cross section along their entire length, evenly toned uninterrupted center, no central decoration, no emblems, no text, no labels, no handles, no drop shadow around the plate, no perspective. Crisp clean silhouette.
 
-**Verification** — Debug x64 built and bundled the PNG. Codex rendered and inspected all four screens using OpenGL in the Windows ARM VM. The captures reported no OpenGL errors.
+**Verification** — Debug x64 built and bundled the PNG. AI rendered and inspected all four screens using OpenGL in the Windows ARM VM. The captures reported no OpenGL errors.
 
 **Reference** — [Menu background plate](assets/ui/menu_plate.png).
 
-### AI-70 — Compass and gameplay HUD styling (5 December 2026)
+### AI-76 — Compass and gameplay HUD styling (5 December 2026)
 
 **My contribution** — I asked for the compass and other overlays to match the new menus.
 
-**AI contribution** — Codex reused the brass-and-iron nine-slice plate for the compass, stamina meter, interaction prompt and FPS counter. The compass has a fixed brass diamond and bearing labels that fade toward the edges. Stamina now draws with the same UI renderer as the other overlays, so the separate stamina pass was removed from the world shaders.
+**Representative prompt** — Make the compass and the other gameplay overlays match the new menu style.
 
-**Verification** — Debug x64 built successfully. Codex inspected walking and flight HUD captures at 960 × 540 and 640 × 360, respectively, with no OpenGL errors. The bundled world shaders compiled and linked in the Windows ARM VM.
+**AI contribution** — AI reused the brass-and-iron nine-slice plate for the compass, stamina meter, interaction prompt and FPS counter. The compass has a fixed brass diamond and bearing labels that fade toward the edges. Stamina now draws with the same UI renderer as the other overlays, so the separate stamina pass was removed from the world shaders.
 
-### AI-71 — More loading-screen paintings (5 December 2026)
+**Verification** — Debug x64 built successfully. AI inspected walking and flight HUD captures at 960 × 540 and 640 × 360, respectively, with no OpenGL errors. The bundled world shaders compiled and linked in the Windows ARM VM.
+
+### AI-77 — More loading-screen paintings (5 December 2026)
 
 **My contribution** — I asked for more screenshots of interesting places, repainted to match the original three Renaissance-style loading screens. I also asked for a slower rotation.
 
-**AI contribution** — Codex rendered six HUD-free gameplay screenshots and selected Sutton Harbour, Westbrook Mill and the limestone coast seen from the Hoe. It edited each screenshot with built-in ImageGen, using two original loading paintings as style references. The three new slides follow the originals in the numbered sequence. Each slide now lasts 6.5 seconds, with a 1.4-second crossfade.
+**Representative prompt** — Take more screenshots of interesting places, repaint them to match the original Renaissance-style loading screens, and slow down the slide rotation.
+
+**AI contribution** — AI rendered six HUD-free gameplay screenshots and selected Sutton Harbour, Westbrook Mill and the limestone coast seen from the Hoe. It edited each screenshot with built-in ImageGen, using two original loading paintings as style references. The three new slides follow the originals in the numbered sequence. Each slide now lasts 6.5 seconds, with a 1.4-second crossfade.
 
 **Shared ImageGen prompt** — Repaint the first image as a full-bleed 16:9 late Renaissance oil painting on aged linen. Use the other two images as style references for warm amber glazing, blue-grey skies, cream clouds, earthy pigments, fine craquelure and a quiet historical English atmosphere. Keep the screenshot's viewpoint, composition, horizon and landmarks. Keep the lower portion subdued for loading tips.
 
 **Scene directions** — For Sutton Harbour, keep the pier, boat, stone quay, sheds and St Andrew's tower. For Westbrook, keep the timber mill, waterwheel, rocky stream and rising fields. For the Hoe, keep the limestone cliff on the left, open water and wooded island.
 
-**Verification** — The six gameplay captures reported no OpenGL errors. Codex inspected the paintings side by side with the original set and verified that all six PNGs are 1672 × 941. Debug x64 built successfully, and all six bundled PNGs matched their source files.
+**Verification** — The six gameplay captures reported no OpenGL errors. AI inspected the paintings side by side with the original set and verified that all six PNGs are 1672 × 941. Debug x64 built successfully, and all six bundled PNGs matched their source files.
 
 **References** — [Sutton Harbour](assets/loading/Sutton%20Harbour%20in%20Late%20Light-4.png), [Westbrook Mill](assets/loading/Westbrook%20Mill%20and%20Waterwheel-5.png), [Hoe coast](assets/loading/Limestone%20Coast%20from%20the%20Hoe-6.png).
 
-### AI-72 — Basic townsfolk behaviour (5 December 2026)
+### AI-78 — Basic townsfolk behaviour (5 December 2026)
 
 **My contribution** — I asked for rudimentary AI for the existing NPCs.
 
-**AI contribution** — Codex added a state machine for local wandering, pauses and turning towards a nearby player on foot. PhysX checks ground and obstacles, and townsfolk give each other room. Codex authored in-place walk loops for the six existing CraftPix rigs in Blender and blended them with their existing idle loops. The walk cycle follows distance travelled.
+**Representative prompt** — Give the existing NPCs some basic AI so they can walk around and react to the player.
+
+**AI contribution** — AI added a state machine for local wandering, pauses and turning towards a nearby player on foot. PhysX checks ground and obstacles, and townsfolk give each other room. AI authored in-place walk loops for the six existing CraftPix rigs in Blender and blended them with their existing idle loops. The walk cycle follows distance travelled.
 
 **Verification** — Debug x64 built successfully and the six bundled NPC models matched the exports. The behaviour test checked wandering limits, obstacles, slopes, pausing, player approach and a newly blocked route. All 15 townsfolk wandered on the game’s PhysX scene, a tested actor stopped and faced an approaching player, and the OpenGL capture ran without errors. All six walk clips retained the original upright root orientation and matched their first and last leg poses.
 
-### AI-73 — Settling NPCs into a standing pose (5 December 2026)
+### AI-79 — Settling NPCs into a standing pose (5 December 2026)
 
 **My contribution** — I spotted that peasants still looked mid-stride when they stopped walking.
 
-**AI contribution** — Codex inspected the original idle poses and found roughly 70 cm of front-to-back separation between the feet. It gave each of the six rigs a balanced standing pose, keyed the idle hip height, and eased the walk-to-idle blend over 0.28 seconds. The walk phase resets after the blend finishes.
+**Representative prompt** — When an NPC pauses mid-walk, bring its legs back to a neutral standing pose.
+
+**AI contribution** — AI inspected the original idle poses and found roughly 70 cm of front-to-back separation between the feet. It gave each of the six rigs a balanced standing pose, keyed the idle hip height, and eased the walk-to-idle blend over 0.28 seconds. The walk phase resets after the blend finishes.
 
 **Verification** — Blender sampled both clips on all six exported rigs and confirmed that the feet are aligned and grounded throughout the idle. The behaviour test confirmed that stopping at a destination, meeting a blocked route or turning to face the player all settle within 0.30 seconds. The game-map test checked that a walking NPC stopped and settled when approached. Debug x64 built successfully and the OpenGL capture reported no errors.
 
-### AI-74 — Nearby townsfolk across the settlements (5 December 2026)
+### AI-80 — Nearby townsfolk across the settlements (5 December 2026)
 
 **My contribution** — I asked to populate the settlements with an appropriate number of people and to spawn them only when the player is near.
 
-**AI contribution** — Codex used the map’s housing, roads and landmarks to distribute 197 resident spots across 34 settlement areas and town districts. Markets and dense streets have more spots than farms and mills. The game reuses up to 36 slots across the six rigs. It activates a spot within 105 m of the player and releases the resident beyond 135 m. Inactive slots skip the behaviour, animation, rendering and shadow passes.
+**Representative prompt** — Populate each settlement with an appropriate number of people and spawn them only when the player is nearby.
+
+**AI contribution** — AI used the map’s housing, roads and landmarks to distribute 197 resident spots across 34 settlement areas and town districts. Markets and dense streets have more spots than farms and mills. The game reuses up to 36 slots across the six rigs. It activates a spot within 105 m of the player and releases the resident beyond 135 m. Inactive slots skip the behaviour, animation, rendering and shadow passes.
 
 **Verification** — PhysX checked all placement points. The game-map test visited all 34 areas and checked that residents load, leave, return and remain inactive during high flight. It also tested the gap between the activation and unload distances and checked that inactive characters cast no shadows. Debug x64 built successfully and the bundled settlement file matched the source.
+
+### AI-81 — Townsfolk follow painted paths (5 December 2026)
+
+**My contribution** — I asked for the NPCs to follow the painted paths.
+
+**Representative prompt** — Let the townsfolk follow the painted roads and paths.
+
+**AI contribution** — AI made the NPCs use the road and approach masks to pick nearby routes along painted streets, field lanes and approaches. They check terrain and obstacles, and can wander locally if they cannot reach a painted route.
+
+**Verification** — Debug x64 built successfully. On the map used for this test, 147 of 197 resident spots connected to a painted route. The game-map check sampled 3,363 points along those routes and checked that the settlement streaming still worked.
+
+### AI-82 — Recovering the map export after layout edits (6 December 2026)
+
+**My contribution** — I edited the walls and bushes in Blender, then asked for help when the export failed.
+
+**Representative prompt** — The map export started failing after I edited walls and bushes in Blender. Find the cause and recover the export while preserving my edits.
+
+**AI contribution** — AI traced the failure to a 12.55 m Z offset on the terrain object and backed up the saved layout and edited quay template. Resetting the object let the export finish, but a PhysX check found that the terrain grid had also shifted inside the object. AI used the last working grid to remove the uniform shift, preserving nine local terrain height edits and the wall and bush placements.
+
+**Verification** — Blender checked the placement transforms, enabled flags and mesh coordinates across all 28,599 objects. The terrain was the only object that needed repair. The quay template matched its backup byte for byte. The full export published the new map and collision, and the Debug x64 bundle matched those files. PhysX confirmed that all 197 NPC spawn points had standing clearance, and the OpenGL game-map test passed across all 34 settlement areas.
+
+### AI-83 — Ocean waves adapted from ShaderToy (6 December 2026)
+
+**My contribution** — I supplied the shader and asked to use it to make the ocean waves look more realistic. [Very fast procedural ocean by afl_ext](https://www.shadertoy.com/view/MdXyzX?googsrc=ai-uk)
+
+**Representative prompt** — Adapt this ShaderToy shader for more realistic ocean waves in Plymouth and cite the original in the AI log.
+
+**AI contribution** — AI adapted the MIT-licensed directional wave profile and octave drag to the game's GLSL 4.1 ocean material. Wave height and an approximate slope drive the crest shading, reflections and whitecaps on the existing ocean mesh. Pixel-footprint filtering fades fine ripples at a distance, and the game uses its existing depth and lighting for shallow water. AI retained the source attribution and MIT permission notice in the fragment shader.
+
+**Verification** — Debug x64 built and bundled the updated shader. The OpenGL 4.1 check captured animated waves at the quay and offshore without GL errors. Matched before-and-after frames of the stream were pixel-identical.
+
+### AI-84 — Grounding buildings, boats and shrubs across the map (6 December 2026)
+
+**My contribution** — I spotted floating quay buildings and boats, shrubs that sat too low or looked too dark, misaligned foundations, steps that blocked paths, unsupported watermills and gaps in the field walls.
+
+**Representative prompt** — Check every building site for poor grading or misaligned foundations. Ground the quay buildings, seat the boats at the waterline, support the mills and keep foundation steps clear of paths. Fix low or dark bushes and join gaps in the field boundaries with hedges.
+
+**AI contribution** — AI extended the export pass to check building support from the current template footprints. Sutton buildings use the quay deck, boats use the exported tide and watermills retain their wheel alignment with fitted foundations under the mill body. Entry stairs check the painted road before extending outwards and can turn along the frontage. Shrubs use the exported ground level and a foliage lighting response. The field boundary pass adds hedge sections between wall ends and within long breaks in hedge runs, with checks around gates, lanes and scenery.
+
+**Verification** — The full export and Debug x64 bundle succeeded. The support audit checked 977 building sites, including six quay buildings and both watermills, and confirmed that all seven boats meet the tide level. It found no unsupported gap over 10 cm on its building footprint samples. The export seated 6,364 main-map shrubs and the woodland audit checked 24,423 shrubs for ground contact and height. It fitted 33 hedge sections across eight stone-wall breaks and added 488 sections within hedge runs. Thirty-three stair flights turn along the frontage. House 096 and House 288 still need individual entrances because the road clearance check prevented a walkable flight. AI shifted one North Road Market spawn by 1.5 m after PhysX found it blocked by the revised layout.
+
+The OpenGL 4.1 map check rendered five areas without GL errors. Settlement streaming passed across all 34 areas, and the path check verified 3,428 road samples.
+
+### AI-85 — White horses and moored boat motion (6 December 2026)
+
+**My contribution** — I edited the ShaderToy shader to add white horses using drifting patches and lace-like foam, supplied the edit, and asked for boats to move with the water. [Original procedural ocean by afl_ext](https://www.shadertoy.com/view/MdXyzX?googsrc=ai-uk)
+
+**Representative prompt** — Implement my white-horse foam edit and make the moored boats move with the waves.
+
+**AI contribution** — AI adapted my foam mask to the game's ocean, reusing the existing wave height for the crests and fading out fine foam bands at a distance. It added a damped response to the broad swells for the moored boats. Each boat's hull, fittings and mast share a pivot at the waterline, and their shadows follow the motion.
+
+**Verification** — Debug x64 built and bundled the shader. OpenGL captures showed foam on offshore and harbour waves and a change in the boat's silhouette over time. Matched before-and-after stream frames were pixel-identical. The existing boat template has no collision geometry.
+
+### AI-86 — Texturing the shared village well (6 December 2026)
+
+**My contribution** — I asked for the well model to be textured.
+
+**Representative prompt** — Texture the shared well and fix the striping on its stone ring.
+
+**AI contribution** — AI UV-mapped the existing well and packed six small colour textures into the Blender template. It mapped continuous limestone courses around the ring, mottled the coping, aligned the oak grain with the frame and windlass, and added staggered slate, twisted hemp and dark water textures. The original mesh and placement transforms were preserved.
+
+**Verification** — Blender confirmed that all nine mesh parts retained their geometry and collision properties. The game export uses the six embedded maps across all 13 well placements. Debug x64 built successfully, and OpenGL showed the corrected continuous stone courses at the market well. Settlement streaming and painted-route checks also passed on the regenerated map.
+
+### AI-87 — Breaking waves and foam along the shoreline (6 December 2026)
+
+**My contribution** — I asked for proper waves and foam where the sea meets the shore.
+
+**Representative prompt** — Add waves that break into foam as they reach Plymouth’s shoreline.
+
+**AI contribution** — AI used the exported terrain depth and its gradient to make waves approach the coast and break in shallow water. The shader adds a moving foam front, a thinner wash and drifting backwash, with irregular edges and distance filtering. The effect uses the existing ocean mesh and depth texture.
+
+**Verification** — Debug x64 built and bundled the shader. OpenGL rendered the rocky coast, a shallow bank and the harbour without errors. At matching camera positions and times, the new shoreline frames differed and the offshore and stream frames were pixel-identical.
+
+### AI-88 — Reworking the Westbrook and Eastburn streams (6 December 2026)
+
+**My contribution** — I pointed out the streams' straight edges and slab-like appearance, then asked for the changes to cover the whole map.
+
+**Representative prompt** — Rework both streams across the map so the banks have natural outlines and the water shows depth and a varied current.
+
+**AI contribution** — AI varied each bank independently, fitted gravel and wet-earth banks into the terrain and included them in collision. The export writes downstream coordinates that make currents move faster through narrows. The stream shader shows gravel through shallow water, softens reflections in those shallows and adds patchy riffles and foam below the existing waterwheels.
+
+**Verification** — A full export and Debug x64 build confirmed the flow coordinates on both water meshes and the wet-bank material on all 106 bank sections. Blender checked the bank collision winding and retained the authored water elevations. AI moved one Eastburn Mill NPC spawn by one metre after the new bank obstructed it. The PhysX clearance test then passed at all 197 spawn points.
+
+The OpenGL check rendered both mills and open stretches without GL errors and confirmed two active wake locations. Settlement streaming and the painted-route checks passed on the rebuilt map.

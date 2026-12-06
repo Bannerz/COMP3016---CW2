@@ -15,10 +15,12 @@ from bake_building_atlas import apply_building_atlas
 from building_palette import apply_building_palette
 from masonry import palette,clad_foundations,entry_steps
 from terrain_grading import TerrainGrade
-from landscape_polish import add_greenery, clear_existing_field_lanes, grass_pixels, ground_trees, place_watermills, plant_open_countryside, streams_in
+from landscape_polish import add_greenery, clear_existing_field_lanes, grass_pixels, ground_woody_plants, mask_sampler, place_watermills, plant_open_countryside, streams_in
 from paint_access_paths import paint_access_paths
 from field_hedges import add_field_hedges
 from wildflowers import plant_wildflowers
+from site_seating import harbour_surfaces, quay_sites, seat_sites
+from stream_channels import fit_stream
 parser=argparse.ArgumentParser();parser.add_argument('--output',required=True);parser.add_argument('--inspect-only',action='store_true');parser.add_argument('--physics-only',action='store_true');parser.add_argument('--catalog')
 parser.add_argument('--publish-world',type=Path,help='Publish the finished runtime world to this folder')
 parser.add_argument('--fire-only',type=Path,help='Rebuild just the Interior_Fire.glb asset at this path')
@@ -119,22 +121,6 @@ def deform(ob,height_offset):
  inv=ob.matrix_world.inverted()
  for v in ob.data.vertices:
   p=ob.matrix_world@v.co;p.z+=height_offset(p.x,p.y);v.co=inv@p
-def stream_uv(ob):
- mesh=ob.data
- # Each stream ribbon is authored as two vertices per cross-section, upstream first.
- # U measures metres downstream and V spans the two banks.
- count=len(mesh.vertices)
- if count<4 or count%2 or len(mesh.polygons)!=count//2-1 or mesh.uv_layers.active:return
- if any(tuple(face.vertices)!=(2*i,2*i+1,2*i+3,2*i+2) for i,face in enumerate(mesh.polygons)):return
- distances=[0.]
- previous=None
- for i in range(0,count,2):
-  centre=ob.matrix_world@((mesh.vertices[i].co+mesh.vertices[i+1].co)*.5)
-  if previous is not None:distances.append(distances[-1]+(centre-previous).length)
-  previous=centre
- layer=mesh.uv_layers.new(name='Stream flow')
- for loop in mesh.loops:
-  layer.data[loop.index].uv=(distances[loop.vertex_index//2],float(loop.vertex_index%2))
 def append_scene(path,asset_key=None):
  with bpy.data.libraries.load(path,link=False) as (src,dst):
   assert src.scenes,'No scene found in '+path
@@ -156,7 +142,7 @@ templates={};template_report={}
 template_keys = sorted({record['template'] for record in records})
 fire_keys = {key for key in template_keys if catalog['assets'][key]['kind'] in ('house', 'church', 'trade')}
 if args.fire_only:
- template_keys = sorted(fire_keys)
+ template_keys = sorted(fire_keys | (set(template_keys) & {'Harbour_Sutton_Quay'}))
 for template_number, key in enumerate(template_keys, 1):
  report_progress(12 + 24 * (template_number - 1) / len(template_keys),
                  f'Loading template {template_number}/{len(template_keys)}')
@@ -169,7 +155,6 @@ for template_number, key in enumerate(template_keys, 1):
   if source.hide_render or source.get('editor_exclude'):continue
   evaluated=source.evaluated_get(graph);m=evaluated.matrix_world.copy()
   box=[m@Vector(p) for p in evaluated.bound_box];bounds_points.extend(box)
-  if entry['kind'] in ('house','church','trade'):parts_bounds.append(box)
   # Keep editable shrub placements and their bounds. Woodland_Cover.glb supplies their leaves.
   if entry.get('woodland_cover_only'):continue
   mesh=mesh_from(source,graph);values=props(source)
@@ -179,6 +164,8 @@ for template_number, key in enumerate(template_keys, 1):
    mesh.materials.append(fine_terrain.data.materials[0])
   # Newly added objects work without custom properties; unique names identify parts.
   part=values.get('source_part',values.get('editor_part_id',source.name));values['source_part']=part
+  if entry['kind'] in ('house','church','trade') and part not in ('Waterwheel_and_axle','Wind_Sails_and_shaft'):
+   parts_bounds.append(box)
   door=bool(source.get('interactive_door') or source.get('editor_role')=='door')
   parts.append({'mesh':mesh,'matrix':m,'props':values,'part':part,'door':door,
                 'asset_bounds':box if door else None})
@@ -192,9 +179,17 @@ for template_number, key in enumerate(template_keys, 1):
    me=part['mesh'];offset=len(verts);verts.extend([part['matrix']@v.co for v in me.vertices]);faces.extend([tuple(offset+i for i in p.vertices) for p in me.polygons])
   collision=bpy.data.meshes.new('Shared interior | '+key);collision.from_pydata(verts,[],faces)
  bounds=[[min(p[i] for p in bounds_points) for i in range(3)],[max(p[i] for p in bounds_points) for i in range(3)]]
- ground_parts=[p for box in parts_bounds if min(p.z for p in box)<=bounds[0][2]+.40 for p in box]
+ footprint_base=min((p.z for box in parts_bounds for p in box),default=bounds[0][2])
+ ground_parts=[p for box in parts_bounds if min(p.z for p in box)<=footprint_base+.40 for p in box]
  footprint=[bounds[0].copy(),bounds[1].copy()]
- if ground_parts:
+ footprint[0][2]=footprint_base
+ mill_floor=next((p for p in parts if p['part']=='Floor'),None) if key=='Trade_Watermill' else None
+ if mill_floor:
+  # The flume and stone bearing extend below and beside the building. Use
+  # the floor slab to define the masonry under the mill, clear of the wheel.
+  floor_points=[mill_floor['matrix']@v.co for v in mill_floor['mesh'].vertices]
+  footprint=[[extreme(p[axis] for p in floor_points) for axis in range(3)] for extreme in (min,max)]
+ elif ground_parts:
   for axis in (0,1):
    low,high=min(p[axis] for p in ground_parts),max(p[axis] for p in ground_parts)
    if high-low >= .55*(bounds[1][axis]-bounds[0][axis]):
@@ -216,7 +211,9 @@ bpy.context.window.scene=world
 terrain_grade=TerrainGrade(fine_terrain)
 streams=streams_in(layout)
 mill_moves=place_watermills(records,streams,terrain_grade)
-graded,grading_report=terrain_grade.apply(records,templates)
+deck,sea_level=harbour_surfaces(records,templates,layout)
+deck_sites=quay_sites(records,templates,deck)
+graded,grading_report=terrain_grade.apply(records,templates,deck_sites)
 print('TERRAIN_GRADING', grading_report['buildings'], 'graded buildings,',
       len(grading_report['retained_sites']), 'retained sites', flush=True)
 for r in records:
@@ -226,13 +223,16 @@ for r in records:
   p.z+=terrain_grade.offset(p.x,p.y);r['matrix'].translation=p
 for _,m,_ in markers:
  p=m.translation;p.z+=terrain_grade.offset(p.x,p.y);m.translation=p
-if args.fire_only:
- export_fire(args.fire_only.resolve(), templates, records)
- sys.exit(0)
 terrain_surface=BVHTree.FromObject(fine_terrain,bpy.context.evaluated_depsgraph_get())
 terrain_ray_top=float(terrain_grade.heights.max())+5.0
+footings,seating_report,walking_surface=seat_sites(records,templates,graded,deck_sites,terrain_grade,terrain_surface,deck,sea_level)
+print('SITE_SEATING', len(seating_report['buildings']), 'buildings,',len(footings),'footings,',
+      len(seating_report['boats']),'boats',flush=True)
+if args.fire_only:
+ export_fire(args.fire_only.resolve(), {key: templates[key] for key in fire_keys}, records)
+ sys.exit(0)
 cleared_field_lanes=clear_existing_field_lanes(records,templates,layout)
-grounded_trees=ground_trees(records,templates,terrain_surface,terrain_ray_top)
+grounded=ground_woody_plants(records,templates,terrain_surface,terrain_ray_top)
 grass=grass_pixels(Path(ROOT).parent/'assets/terrain/Grass_Density.png')
 greenery=add_greenery(records,templates,terrain_grade,layout,streams,grass)
 greenery['field_lane_vegetation_removed']=cleared_field_lanes
@@ -240,12 +240,13 @@ report_progress(36, 'Placing meshes in the map')
 bpy.context.window.scene=world;placed=collection('Template placements');owners=[];report_placements=[]
 devon_wall=bpy.data.materials.new('Devon field bank | hand-laid stone')
 devon_wall.diffuse_color=(.31,.28,.22,1.)
+stream_report={}
 for source in environment.objects:
  if source==terrain_source:continue
  name=source.get('editor_source_name',source.name);support=source.get('editor_support_owner')
  cols=json.loads(source.get('editor_source_collections','["Environment"]'))
  if support:
-  if support not in by_id or support in graded:continue
+  if support not in by_id or support in graded or support in footings:continue
   r=by_id[support];template=templates[r['template']];old=template['entry']['bounds'];new=template['bounds'];fit=Matrix.Identity(4)
   for axis in (0,1):
    ratio=(new[1][axis]-new[0][axis])/max(.01,old[1][axis]-old[0][axis]);offset=(new[1][axis]+new[0][axis])/2-ratio*(old[1][axis]+old[0][axis])/2
@@ -267,7 +268,9 @@ for source in environment.objects:
     'dry stone field wall','west and north enclosure','southern enclosure left','southern enclosure right')):
    ob.data.materials.clear();ob.data.materials.append(devon_wall)
  ob.name=name;link(ob,collection(cols[0] if cols else 'Environment'))
- if name.endswith(' | artistic stream') and ob.type=='MESH':stream_uv(ob)
+ if name.endswith(' | artistic stream') and ob.type=='MESH':
+  stream_report[name]=fit_stream(ob,collection('Stream banks'),terrain_grade.height,sea_level)
+print('STREAM_CHANNELS',stream_report,flush=True)
 markup=collection('Map markup | walls and bridges')
 for authored in layout.objects:
  if not authored.get('editor_annotated_geometry') or not authored.get('editor_enabled',True):continue
@@ -305,7 +308,7 @@ for r in records:
 for name,m,values in markers:
  ob=link(bpy.data.objects.new(name,None),collection('Gameplay markers'));ob.matrix_world=m;setprops(ob,values)
 world.view_layers[0].update()
-fine_height=terrain_grade.height
+fine_height=walking_surface
 report_progress(46, 'Preparing doors and stonework')
 verts,faces,groups=annotate_doors(world,owners,fine_height)
 path_mask=Path(output)/'Access_Paths.png'
@@ -319,7 +322,9 @@ existing_placements=len(records)
 greenery.update(plant_open_countryside(records,templates,terrain_grade,layout,streams,grass,approaches,
                                        Path(ROOT)/'Planting_Exclusions.json'))
 new_placements=records[existing_placements:]
-greenery['grounded_trees']=grounded_trees+ground_trees(new_placements,templates,terrain_surface,terrain_ray_top)
+new_grounded=ground_woody_plants(new_placements,templates,terrain_surface,terrain_ray_top)
+for kind in grounded:
+ greenery[f'grounded_{kind}']=grounded[kind]+new_grounded[kind]
 for r in new_placements:
  place_record(r)
 world.view_layers[0].update()
@@ -329,17 +334,16 @@ for r in records:
  template=templates[r['template']]
  if template['stones']:
   palettes[r['id']]=template['stones'];palettes[r['name']]=template['stones']
- if template['entry'].get('fit_terrain_footing') and r['id'] not in graded:
-  lo,hi=template['bounds'];m=r['matrix']
-  rim=[m@Vector((x,y,lo[2])) for x,y in ((lo[0],lo[1]),(hi[0],lo[1]),(hi[0],hi[1]),(lo[0],hi[1]))]
-  bottom=min(min(p.z for p in rim)-.12,min(fine_height(p.x,p.y) for p in rim)-.12)
-  footing=bpy.data.meshes.new('Construction footing')
+ if r['id'] in footings:
+  rim,bottom=footings[r['id']]
+  footing=bpy.data.meshes.new('Fitted site footing')
   footing.from_pydata([(p.x,p.y,bottom) for p in rim]+rim,[],
     [(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)])
   ob=link(bpy.data.objects.new('Fitted foundation | '+r['name'],footing),collection('Site footings'))
   ob['editor_support_owner']=r['id']
 masonry_report={'foundations':clad_foundations(world,palettes,fine_height),
-                'entrances':entry_steps(world,owners,palettes,fine_height,{r['name'] for r in records if r['id'] in graded})}
+                'entrances':entry_steps(world,owners,palettes,fine_height,
+                                       mask_sampler(terrain_grade,grass_pixels(Path(ROOT)/'Boundary_Roads.png')))}
 report_progress(52, 'Fitting field hedgerows')
 world.view_layers[0].update()
 painted_routes=grass_pixels(Path(ROOT)/'Painted_Routes.png')
@@ -360,6 +364,8 @@ print('FIELD_HEDGES',{k:v for k,v in hedge_report.items() if k!='placements'},fl
 report={'schema':1,'layout':bpy.data.filepath,'templates':template_report,'placements':report_placements,'doors':len(owners),'entry_groups':groups,'terrain_deformed':delta_active,'markers':[{'name':name,'position':list(m.translation)} for name,m,v in markers], 'door_positions':[{'id':ob['door_id'],'owner':name,'position':list(ob.matrix_world.translation)} for ob,name,center,asset in owners], 'supports':[{'owner':o['editor_support_owner'],'matrix':matrows(o.matrix_world)} for o in world.objects if o.get('editor_support_owner')]}
 report['masonry']=masonry_report
 report['terrain_grading']=grading_report
+report['site_seating']=seating_report
+report['streams']=stream_report
 report['landscape_polish']={**greenery,'field_hedges':hedge_report['sections'],'aligned_watermills':mill_moves}
 report['field_hedges']=hedge_report
 report['access_paths']=path_report

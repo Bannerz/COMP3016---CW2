@@ -212,7 +212,7 @@ public:
                 hasDepth = true;
             }
             if (animated) {
-                // Keep the cached world depth and add this frame's characters to a copy.
+                // Keep the cached world depth and add moving casters to a copy.
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, staticDepth.framebuffer);
                 glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameDepth.framebuffer);
                 glBlitFramebuffer(0, 0, resolution, resolution, 0, 0, resolution, resolution,

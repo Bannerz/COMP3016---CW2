@@ -33,7 +33,8 @@ private:
     // Values match the map material modes in basic.frag.
     enum TextureMode {
         ColourOnly, AuthoredUV, Projected, Canvas, Thatch, PaintedGround, Limestone, CoastalFoliage,
-        TreeLeaves, TreeBark, FireAmber, FireGold, Ocean, Stream, ForestCard, DevonBank, GrassClump
+        TreeLeaves, TreeBark, FireAmber, FireGold, Ocean, Stream, ForestCard, DevonBank, GrassClump,
+        ShrubFoliage, StreamBank
     };
 
     struct Surface {
@@ -69,6 +70,7 @@ private:
         aiMatrix4x4 closedTransform;
         Bounds bounds;
         bool doorLeaf = false;
+        bool moored = false;
     };
     struct AnimatedPlacement {
         Placement model;
@@ -113,6 +115,11 @@ private:
         bool water;
     };
     std::vector<MillRotor> millRotors;
+    struct MooredBoat {
+        aiVector3D anchor;
+        std::vector<std::size_t> parts;
+    };
+    std::vector<MooredBoat> mooredBoats;
     std::vector<std::unique_ptr<Assimp::Importer>> modelImporters;
     std::vector<WoodlandBatch> woodlandBatches;
     GLuint woodlandBuffer = 0;

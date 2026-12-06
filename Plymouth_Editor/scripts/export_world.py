@@ -218,7 +218,7 @@ def export_graphics():
  # Work on this in-memory export session, never save over the original .blend.
  water_materials=set()
  for m in bpy.data.materials:
-  if m in image_materials:continue
+  if m in image_materials or m.name.startswith('Stream bank | '):continue
   name=m.name.lower()
   if not m.name.startswith(('Supplied model | ','Woodland | supplied ')) and any(n in name for n in ['water','freshwater']):water_materials.add(m.name)
   color=tuple(m.diffuse_color)

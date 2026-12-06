@@ -133,20 +133,27 @@ def plant(records, terrain, key, label, p, scale, angle, sink=0.04):
                     'matrix': Matrix.LocRotScale(position, Quaternion((0, 0, 1), angle), scale), 'props': {}})
 
 
-def ground_trees(records, templates, surface, ray_top):
-    """Seat the trunk on the rendered terrain triangles after earthworks."""
+def ground_woody_plants(records, templates, surface, ray_top):
+    """Seat trunks and shrubs on the rendered terrain triangles after earthworks."""
     down = Vector((0, 0, -1))
-    grounded = 0
+    grounded = {'trees': 0, 'shrubs': 0}
     for record in records:
         template = templates[record['template']]
-        if template['entry']['kind'] != 'tree':
+        shrub = record['template'].startswith(('Shrub_', 'Detail_Low_berry_scrub'))
+        if template['entry']['kind'] != 'tree' and not shrub:
             continue
         matrix = record['matrix']
+        if shrub:
+            lo, hi = template['bounds']
+            height = (hi[2] - lo[2]) * matrix.to_scale().z
+            if 0 < height < .85:
+                matrix = matrix @ Matrix.Diagonal(Vector((1., 1., .85 / height, 1.)))
+                record['matrix'] = matrix
         base = matrix @ Vector((0, 0, template['bounds'][0][2]))
         hit, _, _, _ = surface.ray_cast(Vector((base.x, base.y, ray_top)), down)
         if hit is not None:
-            matrix.translation.z += hit.z - base.z - 0.11
-            grounded += 1
+            matrix.translation.z += hit.z - base.z - (.035 if shrub else .11)
+            grounded['shrubs' if shrub else 'trees'] += 1
     return grounded
 
 

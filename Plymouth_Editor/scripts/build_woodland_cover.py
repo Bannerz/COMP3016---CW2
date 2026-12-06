@@ -41,6 +41,7 @@ class Sites:
 def make_branches(name, material, rng, layers):
     """Arrange curved sprays around an irregular crown with projecting and drooping twigs."""
     points, faces, colors, uvs = [], [], [], []
+    shrub = name.startswith("Understorey leaves")
     lean = Vector((rng.uniform(-0.20, 0.20), rng.uniform(-0.20, 0.20), 0))
     lobes = rng.uniform(0, tau)
     for count, radius, base_z, reach, rise, width in layers:
@@ -71,6 +72,8 @@ def make_branches(name, material, rng, layers):
                     uvs.append((float((side == 1) != mirror), t))
                     # Shade inner twigs more than exposed tips, across the whole spray.
                     light = tone * (0.63 + 0.37 * t)
+                    if shrub:
+                        light = 0.24 + 0.84 * light
                     colors.extend((0.85 * light, light, 0.90 * light, 1.0))
             for row in range(first, first + 6, 2):
                 faces.append((row, row + 1, row + 3, row + 2))
@@ -144,6 +147,8 @@ def main():
     parser.add_argument("--terrain", type=Path, default=ROOT / "assets" / "world" / "terrain.bin")
     parser.add_argument("--output", type=Path, default=TERRAIN)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+    args.terrain = args.terrain.resolve()
+    args.output = args.output.resolve()
     data = args.terrain.read_bytes()
     width, depth, west, south, dx, dz = struct.unpack_from("<IIffff", data)
     heights = array("f")
@@ -228,7 +233,8 @@ def main():
             plant = (x, y, location.z, (hi[0] - lo[0]) * 0.5 * scale.x,
                      (hi[1] - lo[1]) * 0.5 * scale.y, (hi[2] - lo[2]) * scale.z)
             if is_shrub:
-                planted_shrubs.append(plant)
+                if z > 0.65 and not near_approach(x, y):
+                    planted_shrubs.append((x, y, z, *plant[3:]))
                 continue
             growth[x,y] = tree_growth(key, x, y)
             if z < -1.0:
@@ -283,6 +289,15 @@ def main():
         obj.rotation_euler.z = rng.uniform(0, tau)
         obj.scale = (sx, sy, sz)
 
+    shrub_levels = {mesh.name: (min(v.co.z for v in mesh.vertices), max(v.co.z for v in mesh.vertices))
+                    for mesh in shrubs}
+
+    def place_shrub(x, y, z, sx, sy, height, name=None):
+        mesh = rng.choice(shrubs)
+        low, high = shrub_levels[mesh.name]
+        scale = max(.88, min(2.70, height)) / (high - low)
+        place(mesh, x, y, z - low * scale - .035, sx, sy, scale, name)
+
     def inner_crown(x, y, z, rx, ry, h):
         width, height = growth[x,y]
         # The template supplies the silhouette and the species-specific outer leaves.
@@ -330,7 +345,7 @@ def main():
                 if gap and ((x0 + y0) // 7) % 7 == 1:
                     place(rng.choice(saplings), x, y, z, spread, spread * 0.86, height * 1.42)
                 else:
-                    place(rng.choice(shrubs), x, y, z + height * 0.72, spread, spread * 0.86, height)
+                    place_shrub(x, y, z, spread, spread * 0.86, height * 2.25)
             floor_x, floor_y = x - 1.1, y + 1.0
             if grassy(floor_x, floor_y, 1.15):
                 place(carpet, floor_x, floor_y, ground(floor_x, floor_y), 1.45, 1.45, 1.28)
@@ -348,7 +363,7 @@ def main():
                 if row == 1 and (y0 - 181) % 6 == 0 and trees.near(x, y, 2.8) == 0:
                     place(rng.choice(saplings), x, y, z, 2.45, 2.12, height * 1.14)
                 else:
-                    place(rng.choice(shrubs), x, y, z + height * 0.72, 1.78, 1.68, height)
+                    place_shrub(x, y, z, 1.78, 1.68, height * 2.05)
                 floor_x, floor_y = x - side * 0.96, y - 0.7
                 if grassy(floor_x, floor_y, 1.10):
                     place(carpet, floor_x, floor_y, ground(floor_x, floor_y), 1.23, 1.35, 1.43)
@@ -358,7 +373,7 @@ def main():
     for x, y, z, rx, ry, h in extra_crowns:
         inner_crown(x, y, z, rx, ry, h)
     for x, y, z, rx, ry, h in planted_shrubs:
-        place(rng.choice(shrubs), x, y, z + h * 0.45, rx, ry, h * 0.56)
+        place_shrub(x, y, z, rx, ry, h * 1.18)
         if grassy(x, y, 1.0):
             stamp_cover(x, y, max(2.0, rx + ry))
     print(f"Authored cover: {len(extra_crowns)} additional crowns, {len(planted_shrubs)} shrubs")
@@ -374,8 +389,7 @@ def main():
         else:
             height = rng.uniform(0.86, 1.22)
             spread = rng.uniform(1.60, 1.93)
-            place(rng.choice(shrubs), x, y, z + height * 0.72, spread, spread * 0.90, height,
-                  f"Lane shrub | {route}")
+            place_shrub(x, y, z, spread, spread * 0.90, height * 2.18, f"Lane shrub | {route}")
         stamp_cover(x, y, 2.25)
         lane_counts[(route, side)] += 1
     print("LANE_VERGES", dict(sorted(lane_counts.items())), flush=True)
