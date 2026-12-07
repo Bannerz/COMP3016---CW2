@@ -38,6 +38,11 @@
 #include "GameUi.h"
 #include "GameAudio.h"
 
+#include "SmithQuest.h"
+#include "CampCombat.h"
+#include "BloodSpray.h"
+#include "FirstPersonHands.h"
+
 #pragma comment(lib, "opengl32.lib")
 
 // Resolve relative asset paths from the executable, including when launched by another app.
@@ -231,6 +236,9 @@ int main(int argc, char* argv[])
     GLint aspectLocation = glGetUniformLocation(shaderProgram, "uAspect");
 
     GLint cameraZLocation = glGetUniformLocation(shaderProgram, "uCameraZ");
+    GLint heldSwordLocation = glGetUniformLocation(shaderProgram, "uHeldSword");
+    GLint swordSwingLocation = glGetUniformLocation(shaderProgram, "uSwordSwing");
+    GLint swordGuardLocation = glGetUniformLocation(shaderProgram, "uSwordGuard");
     float cameraZ = 3.0f;
 
     //upload the original box geometry before attempting to load the sword.
@@ -280,6 +288,7 @@ int main(int argc, char* argv[])
 
     GLsizei indexCount = 36;  //six box faces, two triangles per face.
     GLuint swordTexture = 0;
+    bool swordModelLoaded = false;
 
 
     //load the sword once. Assimp owns the scene data during this import.
@@ -308,8 +317,9 @@ int main(int argc, char* argv[])
                 i, mesh->mNumVertices, mesh->mNumFaces);
         }
 
-        if (scene->mNumMeshes > 0) {
-            const aiMesh* mesh = scene->mMeshes[0];
+        const auto* blade = scene->mRootNode->FindNode(aiString("Preview | Blade.001"));
+        if (blade && blade->mNumMeshes > 0) {
+            const aiMesh* mesh = scene->mMeshes[blade->mMeshes[0]];
 
             std::vector<float> swordVertices;
             for (unsigned i = 0; i < mesh->mNumVertices; ++i) {
@@ -357,6 +367,7 @@ int main(int argc, char* argv[])
                     swordIndices.data(), GL_STATIC_DRAW);
 
                 indexCount = static_cast<GLsizei>(swordIndices.size());
+                swordModelLoaded = true;
                 std::printf("Uploaded %d sword indices\n", indexCount);
 
                 if (mesh->HasTextureCoords(0)) {
@@ -403,6 +414,9 @@ int main(int argc, char* argv[])
                 const float fraction = total ? static_cast<float>(done) / total : 1.0f;
                 return loading.update(0.37f + 0.39f * fraction);
             });
+            if (showMap && !loading.closed()) {
+                fire.load(shaderProgram, map, "assets/world/Interior_Fire.glb", *imported->GetScene());
+            }
         }
     }
 
@@ -412,10 +426,10 @@ int main(int argc, char* argv[])
     CloudField cloudField;
     if (!loading.closed()) {
         if (showMap) {
-            fire.load(shaderProgram, map, "assets/world/Interior_Fire.glb");
             map.loadWoodland("assets/terrain/Woodland_Cover.glb");
             map.loadWaterDepth("assets/world/terrain.bin");
             map.loadForestCard(L"assets/terrain/Forest_Impostor.png");
+            map.loadBushCard(L"assets/terrain/Bush_Impostors.png");
         }
         sunShadows.create(shaderProgram);
         float groundRegion[4]{};
@@ -471,6 +485,13 @@ int main(int argc, char* argv[])
     MapDoors doors;
     GrassRenderer grass;
     Peasants peasants;
+    CampCombat combat;
+    FirstPersonHands hands;
+    BloodSpray blood;
+    blood.create(shaderProgram);
+    hands.load(shaderProgram, "assets/weapons/Clenched_Hand.glb");
+    bool campLoaded = false;
+    float campY = 0.0f;
     if (canWalk && loading.update(0.92f, true)) {
         doors.load("assets/world/world.json", map, player);
         if (loading.update(0.96f, true)) {
@@ -479,6 +500,34 @@ int main(int argc, char* argv[])
         }
         if (loading.update(0.98f, true)) {
             peasants.load(map, player);
+            combat.loadTownGuards(map, player);
+            if (player.sampleStandingGround(SmithQuest::campX, SmithQuest::campZ, campY)) {
+                aiMatrix4x4 campTransform;
+                aiMatrix4x4::Translation(aiVector3D(SmithQuest::campX, campY, SmithQuest::campZ),
+                    campTransform);
+                campLoaded = map.loadInstances("assets/objects/Bandit_Camp.glb", {campTransform});
+                if (campLoaded && !player.addStaticBox(
+                    {SmithQuest::campX, campY + 0.28f, SmithQuest::campZ},
+                    {0.485f, 0.39f, 0.33f})) {
+                    std::fprintf(stderr, "Could not create the bandit chest collider.\n");
+                }
+            }
+            if (!campLoaded) std::fprintf(stderr, "Could not place the bandit camp.\n");
+            if (campLoaded) {
+                std::vector<aiMatrix4x4> trailMarkers;
+                for (aiVector3D point : {aiVector3D(-489.0f, 0.0f, 107.0f),
+                    aiVector3D(-488.0f, 0.0f, 96.5f)}) {
+                    if (!player.sampleStandingGround(point.x, point.z, point.y)) continue;
+                    aiMatrix4x4 transform;
+                    aiMatrix4x4::Translation(point, transform);
+                    trailMarkers.push_back(transform);
+                }
+                if (trailMarkers.size() != 2 ||
+                    !map.loadInstances("assets/objects/Bandit_Trail_Marker.glb", trailMarkers)) {
+                    std::fprintf(stderr, "Could not place the bandit trail markers.\n");
+                }
+                combat.load(map, player);
+            }
         }
     }
 
@@ -502,11 +551,21 @@ int main(int argc, char* argv[])
     const double counterToSeconds = 1.0 / SDL_GetPerformanceFrequency();
     double worldSeconds = 0;
 
+
+    SmithQuest smithQuest;
+    using QuestInteraction = SmithQuest::Interaction;
+    const bool smithQuestAvailable = peasants.smithLoaded() && campLoaded && swordModelLoaded;
+    bool swordDrawn = false;
+    const char* questMessage = nullptr;
+    double questMessageUntil = 0.0;
+
+
     //each frame processes input, updates the camera, draws and presents the result.
     while (!loading.closed() && !ui.wantsQuit()) {
         SDL_Event event;
 
         bool jumpPressed = false;
+        bool attackPressed = false;
 
         while (SDL_PollEvent(&event)) {
             if (ui.handle(event)) continue;
@@ -514,6 +573,8 @@ int main(int argc, char* argv[])
             if (showMap) {
                 if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
                     event.button.button == SDL_BUTTON_LEFT) {
+                    attackPressed = attackPressed ||
+                        (canWalk && !flying && SDL_GetWindowRelativeMouseMode(window));
                     SDL_SetWindowRelativeMouseMode(window, true);
                 }
 
@@ -533,7 +594,7 @@ int main(int argc, char* argv[])
 
                 if (canWalk && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
                     if (event.key.scancode == SDL_SCANCODE_F2) {
-                        if (!flying || player.trySetFeet({mapX, mapY - eyeHeight, mapZ})) {
+                        if (!flying || player.trySetFeet({ mapX, mapY - eyeHeight, mapZ })) {
                             flying = !flying;
                             jumpPressed = false;
                             jumpQueuedUntil = 0;
@@ -547,8 +608,39 @@ int main(int argc, char* argv[])
                         jumpPressed = true;
                     }
 
+                    if (event.key.scancode == SDL_SCANCODE_1 && smithQuest.hasSword()) {
+                        swordDrawn = !swordDrawn;
+                        combat.cancelSwing();
+                        attackPressed = false;
+                    }
                     if (event.key.scancode == SDL_SCANCODE_E && !flying) {
-                        doors.toggleNearest(map, player);
+                        QuestInteraction interaction = QuestInteraction::None;
+                        if (smithQuestAvailable) {
+                            const auto feet = player.feet();
+                            interaction = smithQuest.interactAt(feet.x, feet.y, feet.z, campY,
+                                combat.remaining() > 0, peasants.smithAvailable());
+                        }
+                        switch (interaction) {
+                        case QuestInteraction::BorrowSword:
+                            swordDrawn = true;
+                            combat.cancelSwing();
+                            attackPressed = false;
+                            questMessage = "Smith: Bring back my maker's stamp. Follow the red trail marks west.";
+                            break;
+                        case QuestInteraction::SearchChest:
+                            questMessage = "You found the smith's maker's stamp.";
+                            break;
+                        case QuestInteraction::ChestGuarded:
+                            questMessage = "Defeat the bandits before searching the chest.";
+                            break;
+                        case QuestInteraction::ReturnStamp:
+                            questMessage = "The Smith's Debt complete. The sword is yours.";
+                            break;
+                        case QuestInteraction::None:
+                            doors.toggleNearest(map, player);
+                            break;
+                        }
+                        if (interaction != QuestInteraction::None) questMessageUntil = worldSeconds + 7.0;
                     }
                 }
 
@@ -578,6 +670,7 @@ int main(int argc, char* argv[])
                 jumpPressed = false;
                 jumpQueuedUntil = 0;
                 locomotion.resetBob();
+                combat.cancelSwing();
             }
             ui.finishTravel(arrived);
         }
@@ -587,12 +680,34 @@ int main(int argc, char* argv[])
         const float frameTime = static_cast<float>((frameCounter - previousCounter) * counterToSeconds);
         previousCounter = frameCounter;
         const bool active = ui.playing();
+        const bool canUseCombat = active && canWalk && !flying && !arrived &&
+            SDL_GetWindowRelativeMouseMode(window);
+        combat.setGuard(canUseCombat && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0,
+            swordDrawn);
+        if (canUseCombat && attackPressed) combat.startSwing(locomotion, swordDrawn);
         const float deltaTime = active && !arrived ? frameTime : 0.0f;
         worldSeconds += deltaTime;
         ui.updateFps(frameTime);
 
         if (active) doors.update(deltaTime, map, player);
-        ui.setDoorInRange(active && canWalk && !flying && doors.inRange(player));
+        const char* interactionPrompt = nullptr;
+        if (active && canWalk && !flying) {
+            const auto feet = player.feet();
+            const auto interaction = smithQuestAvailable ?
+                smithQuest.interactionAt(feet.x, feet.y, feet.z, campY, combat.remaining() > 0,
+                    peasants.smithAvailable()) :
+                QuestInteraction::None;
+            switch (interaction) {
+            case QuestInteraction::BorrowSword: interactionPrompt = "Talk to smith"; break;
+            case QuestInteraction::SearchChest: interactionPrompt = "Search chest"; break;
+            case QuestInteraction::ChestGuarded: interactionPrompt = "Chest guarded"; break;
+            case QuestInteraction::ReturnStamp: interactionPrompt = "Return stamp"; break;
+            case QuestInteraction::None:
+                if (doors.inRange(player)) interactionPrompt = "Interact";
+                break;
+            }
+        }
+        ui.setInteractionPrompt(interactionPrompt);
 
         if (!active || flying) {
             jumpQueuedUntil = 0;
@@ -626,6 +741,8 @@ int main(int argc, char* argv[])
             float moveZ = -std::cos(mapYaw) * forward + std::sin(mapYaw) * strafe;
 
             if (flying) {
+                if (canWalk && (combat.hasMovingRagdolls() || peasants.hasMovingRagdolls()))
+                    player.updateWhileFlying(movementDt);
                 const float moveY = static_cast<float>(keys[SDL_SCANCODE_SPACE])
                     - static_cast<float>(keys[SDL_SCANCODE_LCTRL]);
                 const float inputLength = std::sqrt(moveX * moveX + moveY * moveY + moveZ * moveZ);
@@ -644,7 +761,7 @@ int main(int argc, char* argv[])
                 const bool grounded = player.isGrounded();
                 jumped = grounded && movementDt > 1e-6f && now < jumpQueuedUntil;
                 const bool sprinting = grounded && !jumped && forward > 0.0f
-                    && locomotion.wantsSprint(sprintHeld);
+                    && !combat.isGuarding() && locomotion.wantsSprint(sprintHeld);
                 if (jumped) jumpQueuedUntil = 0;
 
                 const float speed = sprinting ? PlayerLocomotion::sprintSpeed : PlayerLocomotion::walkSpeed;
@@ -673,7 +790,56 @@ int main(int argc, char* argv[])
                 peasants.update(movementDt, {mapX, mapY - eyeHeight, mapZ}, !flying, player, map);
         }
 
-        audio.update(ui.titleVisible(), !flying && church.contains(mapX, mapY - eyeHeight, mapZ));
+        blood.update(movementDt);
+        if (canWalk) {
+            combat.update(movementDt, !flying, {mapX, mapY - eyeHeight, mapZ},
+                eyeHeight, mapYaw, mapPitch, player, map, peasants, locomotion);
+            aiVector3D hitPoint, hitDirection;
+            if (combat.takeHitEffect(hitPoint, hitDirection)) blood.burst(hitPoint, hitDirection);
+            if (combat.defeated()) {
+                const bool campFight = combat.nearCamp() && combat.remaining() > 0;
+                const bool retreated = combat.recoverFromDefeat(player, map);
+                peasants.calm();
+                const auto feet = player.feet();
+                mapX = static_cast<float>(feet.x);
+                mapY = static_cast<float>(feet.y) + eyeHeight;
+                mapZ = static_cast<float>(feet.z);
+                if (retreated) {
+                    mapYaw = campFight ? std::atan2(SmithQuest::campX - mapX, mapZ - SmithQuest::campZ) : 0.0f;
+                    mapPitch = 0.0f;
+                }
+                jumpQueuedUntil = 0;
+                locomotion = PlayerLocomotion{};
+                ui.setInteractionPrompt(nullptr);
+                questMessage = campFight ? "The bandits regroup at camp." : "You recover after the fight.";
+                questMessageUntil = worldSeconds + 7.0;
+            }
+        }
+        if (smithQuestAvailable && !peasants.smithAlive() && smithQuest.fail()) {
+            ui.setInteractionPrompt(nullptr);
+            questMessage = "The Smith's Debt failed. The blacksmith is dead.";
+            questMessageUntil = worldSeconds + 7.0;
+        }
+        const int banditsRemaining = combat.remaining();
+        ui.setCombatStatus(combat.healthFraction(), combat.damageFeedback(),
+            combat.nearCamp() && banditsRemaining > 0 ? banditsRemaining : 0,
+            canWalk && !flying, swordDrawn, combat.landedHit(), combat.guardFeedback(), combat.crimeStatus());
+        audio.update(ui.titleVisible(), !flying && church.contains(mapX, mapY - eyeHeight, mapZ),
+            combat.inBattle());
+        float markerX = 0.0f, markerZ = 0.0f;
+        const auto smithPosition = peasants.smithPosition();
+        smithQuest.setSmithPosition(smithPosition.x, smithPosition.y, smithPosition.z);
+        const bool hasMarker = smithQuestAvailable && smithQuest.markerPosition(markerX, markerZ);
+        float degreesFromCentre = 0.0f;
+        if (hasMarker) {
+            const float bearing = std::atan2(markerX - mapX, mapZ - markerZ);
+            degreesFromCentre = std::remainder((bearing - mapYaw) * 57.2957795f, 360.0f);
+        }
+        ui.setQuestMarker(hasMarker, degreesFromCentre, markerX, markerZ);
+        ui.setQuestStatus(smithQuestAvailable ?
+                smithQuest.objective(banditsRemaining > 0, combat.nearCamp()) : nullptr,
+            worldSeconds < questMessageUntil ? questMessage : nullptr,
+            smithQuest.hasSword(), smithQuest.hasStamp());
         if (ui.titleVisible()) {
             ui.draw(0, false);
             SDL_GL_SwapWindow(window);
@@ -771,7 +937,8 @@ int main(int argc, char* argv[])
 
             fire.apply(aiVector3D(bobbedEyeX, bobbedEyeY, bobbedEyeZ));
             map.draw(modelLocation, mapTintLocation, mapTextureModeLocation,
-                aiVector3D(mapX, mapY, mapZ), mapYaw, mapPitch, aspect, ui.viewDistance());
+                aiVector3D(bobbedEyeX, bobbedEyeY, bobbedEyeZ), mapYaw, mapPitch,
+                aspect, pixelWidth, pixelHeight, ui.viewDistance());
             grass.draw(player, physx::PxVec3(mapX, mapY, mapZ),
                 mapYaw, mapPitch, aspect, grassPassLocation, grassTimeLocation, seconds, ui.grassDistance());
 
@@ -784,6 +951,26 @@ int main(int argc, char* argv[])
             glUniform1i(skyPassLocation, 0);
             glDepthFunc(GL_LESS);
             glDepthMask(GL_TRUE);
+            blood.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ}, mapYaw, mapPitch);
+            if (!flying && swordDrawn) {
+                glClear(GL_DEPTH_BUFFER_BIT);
+                glBindVertexArray(vao);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, swordTexture);
+                glUniform1i(useTextureLocation, swordTexture != 0);
+                glUniform1i(mapPreviewLocation, 0);
+                glUniform1i(heldSwordLocation, 1);
+                glUniform1f(swordSwingLocation, combat.swingAngle());
+                glUniform1f(swordGuardLocation, combat.guardPose());
+                glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+                glUniform1i(heldSwordLocation, 0);
+                glUniform1i(mapPreviewLocation, 1);
+            } else if (canWalk && !flying) {
+                glUniform1i(mapPreviewLocation, 0);
+                hands.draw(combat.punchExtension(), combat.punchingLeft(), combat.guardPose(),
+                    verticalBob, horizontalBob);
+                glUniform1i(mapPreviewLocation, 1);
+            }
         }
         else {
             glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
@@ -797,10 +984,14 @@ int main(int argc, char* argv[])
     //release GPU buffers while the OpenGL context is still active.
     glDeleteVertexArrays(1, &vao);
     glDeleteBuffers(1, &vbo);
+    glDeleteBuffers(1, &ebo);
+    glDeleteTextures(1, &swordTexture);
+    hands.release();
     groundDetail.release();
     cloudField.release();
     sunShadows.release();
     grass.release();
+    blood.release();
     map.release();
     ui.release();
     uiCanvas.release();

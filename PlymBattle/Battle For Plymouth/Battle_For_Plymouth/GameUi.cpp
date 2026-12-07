@@ -14,6 +14,8 @@ constexpr UiColour gold{0.89f, 0.75f, 0.52f, 1};
 constexpr UiColour muted{0.76f, 0.73f, 0.67f, 1};
 constexpr UiColour panel{0.045f, 0.048f, 0.053f, 0.96f};
 constexpr UiColour border{0.52f, 0.42f, 0.28f, 0.92f};
+constexpr UiColour questMarkerColour{0.45f, 0.80f, 1.0f, 1.0f};
+constexpr UiColour woundRed{0.85f, 0.24f, 0.18f, 1.0f};
 constexpr UiRect mapView{36, 38, 464, 464};
 constexpr UiRect closeMap{826, 47, 94, 32};
 constexpr int musicVolumeRow = 6;
@@ -486,6 +488,13 @@ void GameUi::compass(float width, float scale, float yaw)
             (labelled ? 5 : 3) * scale}, mark);
     }
     canvas.diamond({centre - 5 * scale, 19 * scale, 10 * scale, 11 * scale}, gold);
+
+    if (questMarkerVisible) {
+        const float offset = std::max(-140.0f,
+            std::min(140.0f, questMarkerDegrees * 2.6f));
+        const float x = centre + offset * scale;
+        canvas.diamond({x - 4 * scale, 29 * scale, 8 * scale, 8 * scale}, questMarkerColour);
+    }
 }
 
 void GameUi::drawMenuPlate(UiRect rect, float scale, float borderSize)
@@ -540,6 +549,13 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
             fill({x - markerSize * 0.5f, y - 24, markerSize, 18}, i == mapSelection ? gold : border);
             text(std::to_string(i + 1), x, y - 15, 15, i == mapSelection ? ink : UiColour{1, 1, 1, 1});
         }
+        if (questMarkerVisible) {
+            const auto target = mapPosition(questMarkerX, questMarkerZ);
+            const float x = image.x + target[0] * image.w;
+            const float y = image.y + target[1] * image.h;
+            canvas.diamond(layout.rect({x - 7, y - 7, 14, 14}), ink);
+            canvas.diamond(layout.rect({x - 5, y - 5, 10, 10}), questMarkerColour);
+        }
         glScissor(oldScissor[0], oldScissor[1], oldScissor[2], oldScissor[3]);
         if (!clipped) glDisable(GL_SCISSOR_TEST);
     } else {
@@ -570,7 +586,10 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
             fill({x + slotSize - 1, y, 1, slotSize}, border);
         }
     }
-    text("No items carried", 728, 350, 17, muted);
+    if (swordCarried) text("Sword", 588, 170, 16, gold);
+    if (stampCarried) text("Stamp", 656, 170, 16, gold);
+    if (!swordCarried && !stampCarried) text("No items carried", 728, 350, 17, muted);
+    if (questObjective) text(questObjective, 268, 523, 15, gold);
     fill({537, 369, 383, 1}, border);
     text("Selected destination", 728, 391, 17, muted);
     if (mapSelection >= 0) {
@@ -605,7 +624,28 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
     }
     if (playing()) {
         const float scale = layout.scale;
+        if (damageFlash > 0.0f) canvas.fill({0, 0, w, h}, {0.62f, 0.06f, 0.04f, 0.28f * damageFlash});
         if (showCompass) compass(w, scale, yaw);
+        if (questObjective) {
+            drawMenuPlate({(w - 430 * scale) * 0.5f, 70 * scale, 430 * scale, 29 * scale}, scale, 14);
+            canvas.text(questObjective, w * 0.5f, 84.5f * scale, 16 * scale, gold);
+        }
+        if (campBandits > 0) {
+            const float top = (questObjective ? 104.0f : 70.0f) * scale;
+            drawMenuPlate({(w - 156 * scale) * 0.5f, top, 156 * scale, 28 * scale}, scale, 14);
+            const std::string count = std::to_string(campBandits) +
+                (campBandits == 1 ? " bandit left" : " bandits left");
+            canvas.text(count, w * 0.5f, top + 14 * scale, 16 * scale, woundRed);
+        }
+        if (crimeStatus) {
+            const float top = ((questObjective ? 104.0f : 70.0f) + (campBandits > 0 ? 34.0f : 0.0f)) * scale;
+            drawMenuPlate({(w - 228 * scale) * 0.5f, top, 228 * scale, 28 * scale}, scale, 14);
+            canvas.text(crimeStatus, w * 0.5f, top + 14 * scale, 17 * scale, woundRed);
+        }
+        if (questMessage) {
+            drawMenuPlate({(w - 600 * scale) * 0.5f, h - 123 * scale, 600 * scale, 34 * scale}, scale, 14);
+            canvas.text(questMessage, w * 0.5f, h - 106 * scale, 17 * scale, gold);
+        }
         if (staminaFraction >= 0.0f) {
             const float x = 16 * scale;
             const float y = h - 49 * scale;
@@ -616,9 +656,28 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             const float fillWidth = 108 * std::min(1.0f, staminaFraction) * scale;
             if (fillWidth > 0)
                 canvas.fill({x + 85 * scale, y + 12 * scale, fillWidth, 9 * scale}, gold);
+            if (combatReady || health < 1.0f) {
+                const float healthY = y - 38 * scale;
+                drawMenuPlate({x, healthY, 205 * scale, 33 * scale}, scale, 15);
+                canvas.text("Health", x + 45 * scale, healthY + 16.5f * scale, 16 * scale, gold);
+                canvas.fill({x + 84 * scale, healthY + 11 * scale, 110 * scale, 11 * scale}, border);
+                canvas.fill({x + 85 * scale, healthY + 12 * scale, 108 * scale, 9 * scale}, panel);
+                if (health > 0.0f)
+                    canvas.fill({x + 85 * scale, healthY + 12 * scale, 108 * health * scale, 9 * scale}, woundRed);
+            }
         }
-        if (doorInRange) {
-            constexpr float promptWidth = 126;
+        if (combatReady) {
+            const float centreX = w * 0.5f, centreY = h * 0.5f;
+            const float size = (meleeHit ? 12.0f : 6.0f) * scale;
+            canvas.diamond({centreX - size * 0.5f, centreY - size * 0.5f, size, size}, panel);
+            const float inner = size - 2 * scale;
+            canvas.diamond({centreX - inner * 0.5f, centreY - inner * 0.5f, inner, inner},
+                meleeHit ? woundRed : gold);
+            if (guardFeedback)
+                canvas.text(guardFeedback, centreX, centreY + 25 * scale, 17 * scale, gold);
+        }
+        if (interactionPrompt) {
+            constexpr float promptWidth = 190;
             constexpr float promptHeight = 34;
             const float x = (w - promptWidth * scale) * 0.5f;
             const float y = h - (promptHeight + 34) * scale;
@@ -626,7 +685,16 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             canvas.fill({x + 12 * scale, y + 7 * scale, 20 * scale, 20 * scale}, border);
             canvas.fill({x + 13 * scale, y + 8 * scale, 18 * scale, 18 * scale}, panel);
             canvas.text("E", x + 22 * scale, y + 17 * scale, 17 * scale, gold);
-            canvas.text("Interact", x + 76 * scale, y + 17 * scale, 20 * scale, gold);
+            canvas.text(interactionPrompt, x + 109 * scale, y + 17 * scale, 18 * scale, gold);
+        }
+        if (combatReady && staminaFraction >= 0.0f) {
+            const float width = (swordCarried ? 391.0f : 270.0f) * scale;
+            const float x = w - width - 16 * scale;
+            drawMenuPlate({x, h - 49 * scale, width, 33 * scale}, scale, 15);
+            const char* controls = swordReady ? "Left click  Attack    Right click  Block    1  Sheathe" :
+                swordCarried ? "Left click  Punch    Right click  Guard    1  Draw sword" :
+                "Left click  Punch    Right click  Guard";
+            canvas.text(controls, x + width * 0.5f, h - 32.5f * scale, 16 * scale, gold);
         }
         if (fpsEnabled && fps > 0) {
             drawMenuPlate({w - 103 * scale, 15 * scale, 86 * scale, 30 * scale}, scale, 14);

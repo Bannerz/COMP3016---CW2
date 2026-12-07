@@ -143,6 +143,10 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="CampCombat.cpp" />
+    <ClCompile Include="FirstPersonHands.cpp" />
+    <ClCompile Include="BloodSpray.cpp" />
+    <ClCompile Include="NpcRagdoll.cpp" />
     <ClCompile Include="GameUi.cpp" />
     <ClCompile Include="GameAudio.cpp" />
     <ClCompile Include="UiCanvas.cpp" />
@@ -166,6 +170,11 @@
     <ClInclude Include="LoadingScreen.h" />
     <ClInclude Include="GameUi.h" />
     <ClInclude Include="GameAudio.h" />
+    <ClInclude Include="SmithQuest.h" />
+    <ClInclude Include="CampCombat.h" />
+    <ClInclude Include="FirstPersonHands.h" />
+    <ClInclude Include="BloodSpray.h" />
+    <ClInclude Include="NpcRagdoll.h" />
     <ClInclude Include="UiCanvas.h" />
     <ClInclude Include="MapPreview.h" />
     <ClInclude Include="TerrainData.h" />

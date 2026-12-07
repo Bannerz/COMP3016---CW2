@@ -2,7 +2,9 @@
 
 from math import cos, radians, sin, tau
 from pathlib import Path
+from shutil import copyfile
 import sys
+from tempfile import TemporaryDirectory
 
 import bpy
 from mathutils import Quaternion, Vector
@@ -182,7 +184,23 @@ def export_peasant(number, output):
 
 
 if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from refine_npc_models import refine_model
+    from retarget_npc_clips import CombatClips
+
     output = Path(sys.argv[sys.argv.index("--") + 1]) if "--" in sys.argv else PEOPLE / "runtime"
     output.mkdir(parents=True, exist_ok=True)
-    for number in range(1, 7):
-        export_peasant(number, output)
+    clips = CombatClips()
+    with TemporaryDirectory(prefix="plymouth-npcs-") as staging:
+        unrefined = Path(staging)
+        finished = unrefined / "runtime"
+        finished.mkdir()
+        for number in range(1, 7):
+            export_peasant(number, unrefined)
+            name = f"peasant_{number}"
+            refine_model(unrefined / f"{name}.glb", finished / f"{name}.glb", name)
+            clips.bake(finished / f"{name}.glb")
+        refine_model(unrefined / "peasant_1.glb", finished / "blacksmith.glb", "blacksmith")
+        clips.bake(finished / "blacksmith.glb")
+        for model in finished.glob("*.glb"):
+            copyfile(model, output / model.name)

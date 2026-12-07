@@ -1,6 +1,27 @@
 #include "PlayerPhysics.h"
 #include "TerrainData.h"
 
+namespace {
+class IgnoreController : public physx::PxQueryFilterCallback {
+    const physx::PxRigidActor* controllerActor;
+
+public:
+    explicit IgnoreController(const physx::PxRigidActor* actor) : controllerActor(actor) {}
+
+    physx::PxQueryHitType::Enum preFilter(const physx::PxFilterData&, const physx::PxShape*,
+        const physx::PxRigidActor* actor, physx::PxHitFlags&) override
+    {
+        return actor == controllerActor ? physx::PxQueryHitType::eNONE : physx::PxQueryHitType::eBLOCK;
+    }
+
+    physx::PxQueryHitType::Enum postFilter(const physx::PxFilterData&, const physx::PxQueryHit&,
+        const physx::PxShape*, const physx::PxRigidActor*) override
+    {
+        return physx::PxQueryHitType::eBLOCK;
+    }
+};
+}
+
 bool PlayerPhysics::loadTriangleCollider(std::ifstream& file)
 {
     using namespace physx;
@@ -97,28 +118,47 @@ bool PlayerPhysics::loadBoxColliders(const char* path)
             return false;
         }
 
-        PxVec3 centre(box[0], box[1], box[2]);
-        PxBoxGeometry shape(box[3], box[4], box[5]);
-
-        if (!centre.isFinite() || !shape.isValid()) {
-            std::fprintf(stderr, "Invalid collision box %u\n", i);
-            return false;
-        }
-
-        PxRigidStatic* actor =
-            PxCreateStatic(*physics, PxTransform(centre), shape, *material);
-
-        if (!actor) {
+        if (!addStaticBox(PxVec3(box[0], box[1], box[2]), PxVec3(box[3], box[4], box[5]))) {
             std::fprintf(stderr, "Could not create collision box %u\n", i);
             return false;
         }
-
-        boxActors.push_back(actor);
-        scene->addActor(*actor);
     }
 
     std::printf("Loaded %u static collision boxes\n", count);
     return loadTriangleCollider(file);
+}
+
+bool PlayerPhysics::addStaticBox(const physx::PxVec3& centre, const physx::PxVec3& halfExtents)
+{
+    using namespace physx;
+    const PxBoxGeometry shape(halfExtents);
+    if (!scene || !centre.isFinite() || !shape.isValid()) return false;
+    PxRigidStatic* actor = PxCreateStatic(*physics, PxTransform(centre), shape, *material);
+    if (!actor) return false;
+    boxActors.push_back(actor);
+    scene->addActor(*actor);
+    return true;
+}
+
+bool PlayerPhysics::clearMeleePath(const physx::PxVec3& from, const physx::PxVec3& to) const
+{
+    using namespace physx;
+    const PxVec3 delta = to - from;
+    const float distance = delta.magnitude();
+    if (!scene || distance <= 0.001f) return false;
+    PxRaycastBuffer hit;
+    const PxQueryFilterData scenery(PxQueryFlag::eSTATIC | PxQueryFlag::eDYNAMIC | PxQueryFlag::ePREFILTER);
+    IgnoreController filter(controller ? controller->getActor() : nullptr);
+    return !scene->raycast(from, delta / distance, distance, hit, PxHitFlag::eDEFAULT, scenery, &filter);
+}
+
+std::unique_ptr<NpcRagdoll> PlayerPhysics::startRagdoll(const RagdollRig::Segments& segments,
+    const aiVector3D& push)
+{
+    if (!scene) return {};
+    auto ragdoll = std::make_unique<NpcRagdoll>();
+    if (!ragdoll->start(*physics, *scene, *material, segments, push)) return {};
+    return ragdoll;
 }
 
 bool PlayerPhysics::loadInteriorColliders(const char* path)
@@ -384,7 +424,15 @@ bool PlayerPhysics::start(const char* terrainPath, const char* collidersPath,
 
     PxSceneDesc sceneDesc(scale);
     sceneDesc.cpuDispatcher = dispatcher;
-    sceneDesc.filterShader = PxDefaultSimulationFilterShader;
+    sceneDesc.gravity = PxVec3(0.0f, -9.81f, 0.0f);
+    sceneDesc.filterShader = [](PxFilterObjectAttributes a, PxFilterData aData,
+        PxFilterObjectAttributes b, PxFilterData bData, PxPairFlags& flags,
+        const void* block, PxU32 size) -> PxFilterFlags {
+        // Suppress limb collisions within and between ragdolls. Keep scenery contacts.
+        if (aData.word1 == NpcRagdoll::collisionGroup && bData.word1 == NpcRagdoll::collisionGroup)
+            return PxFilterFlag::eSUPPRESS;
+        return PxDefaultSimulationFilterShader(a, aData, b, bData, flags, block, size);
+    };
     scene = physics->createScene(sceneDesc);
     material = physics->createMaterial(0.6f, 0.6f, 0.0f);
     if (!scene || !material) return false;
@@ -463,23 +511,7 @@ bool PlayerPhysics::trySetFeet(const physx::PxVec3& position, float maximumDrop)
     const float distance = std::min(maximumDrop, pose.p.y - ground->getWorldBounds(1.0f).minimum.y);
     if (distance <= 0.0f) return false;
 
-    struct IgnoreController : PxQueryFilterCallback {
-        explicit IgnoreController(const PxRigidActor* actor) : controllerActor(actor) {}
-
-        PxQueryHitType::Enum preFilter(const PxFilterData&, const PxShape*,
-            const PxRigidActor* actor, PxHitFlags&) override
-        {
-            return actor == controllerActor ? PxQueryHitType::eNONE : PxQueryHitType::eBLOCK;
-        }
-
-        PxQueryHitType::Enum postFilter(const PxFilterData&, const PxQueryHit&,
-            const PxShape*, const PxRigidActor*) override
-        {
-            return PxQueryHitType::eBLOCK;
-        }
-
-        const PxRigidActor* controllerActor;
-    } filter(controller->getActor());
+    IgnoreController filter(controller->getActor());
 
     // Check that the capsule fits at the camera and has a surface below it.
     // Start at the camera's height and let gravity handle any descent.
@@ -539,8 +571,22 @@ void PlayerPhysics::update(float vx, float vz, bool jump, float dt)
             verticalSpeed = 0.0f;
         }
 
-        scene->simulate(step);
-        scene->fetchResults(true);
+        stepScene(step);
+    }
+}
+
+void PlayerPhysics::stepScene(float dt)
+{
+    scene->simulate(dt);
+    scene->fetchResults(true);
+}
+
+void PlayerPhysics::updateWhileFlying(float dt)
+{
+    for (float remaining = std::min(dt, 0.1f); remaining > 1e-6f;) {
+        const float step = std::min(remaining, 1.0f / 60.0f);
+        remaining -= step;
+        stepScene(step);
     }
 }
 

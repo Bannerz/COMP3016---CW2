@@ -9,6 +9,7 @@
 
 #include <cstring>
 #include <memory>
+#include "NpcRagdoll.h"
 
 class PlayerPhysics {
     physx::PxDefaultAllocator allocator;
@@ -42,6 +43,7 @@ class PlayerPhysics {
 
     bool loadInteriorColliders(const char* path);
     bool createWorldBoundary();
+    void stepScene(float dt);
 
 public:
     physx::PxBounds3 terrainBounds() const;
@@ -52,6 +54,10 @@ public:
     void terrainHeightRange(float x, float z, float span, float& low, float& high) const;
 
     bool sampleStandingGround(float x, float z, float& height, bool movingObstacles = false) const;
+    bool addStaticBox(const physx::PxVec3& centre, const physx::PxVec3& halfExtents);
+    bool clearMeleePath(const physx::PxVec3& from, const physx::PxVec3& to) const;
+    std::unique_ptr<NpcRagdoll> startRagdoll(const RagdollRig::Segments& segments, const aiVector3D& push);
+    void updateWhileFlying(float dt);
 
     // The door system owns the returned actor and releases it before this scene.
     physx::PxRigidDynamic* createDoorCollider(

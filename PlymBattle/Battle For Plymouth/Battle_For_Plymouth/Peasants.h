@@ -5,22 +5,26 @@
 #include <sstream>
 
 #include "MapPreview.h"
+#include "CampCombat.h"
 #include "PaintedPaths.h"
 #include "PeasantBrain.h"
 #include "PlayerPhysics.h"
+#include "SmithQuest.h"
 
 class Peasants {
     static constexpr std::size_t noSpawn = static_cast<std::size_t>(-1);
     static constexpr unsigned modelCount = 6, slotsPerModel = 6;
     static constexpr float spawnDistance = 105.0f, despawnDistance = 135.0f;
+    static constexpr float corpseDistance = 55.0f;
 
     struct SpawnPoint {
         aiVector3D location;
         bool occupied = false;
+        float health = 90.0f;
     };
 
     struct Townsperson {
-        MapPreview::AnimatedActor actor;
+        NpcCombatant fighter;
         unsigned model;
         PeasantBrain brain;
         std::size_t spawn = noSpawn;
@@ -28,6 +32,7 @@ class Peasants {
 
     std::vector<SpawnPoint> spawnPoints;
     std::vector<Townsperson> townsfolk;
+    NpcCombatant smith;
     PaintedPaths paths;
     std::mt19937 random{1450};
     aiVector3D lastChecked;
@@ -53,10 +58,51 @@ public:
     void load(MapPreview& map, const PlayerPhysics& player);
     void update(float dt, const aiVector3D& playerPosition, bool onFoot,
         const PlayerPhysics& player, MapPreview& map);
+
+    bool smithLoaded() const { return smith.actor.count > 0; }
+    bool smithAlive() const { return smith.health > 0.0f; }
+    bool smithAvailable() const {
+        return smithAlive() && smith.reaction == NpcCombatant::Reaction::Peaceful;
+    }
+    aiVector3D smithPosition() const { return smith.position; }
+    bool hasMovingRagdolls() const {
+        return smith.ragdoll || std::any_of(townsfolk.begin(), townsfolk.end(),
+            [](const Townsperson& person) { return bool(person.fighter.ragdoll); });
+    }
+
+    template<class Visitor>
+    void visitCombatants(const Visitor& visitor) {
+        if (smithLoaded()) visitor(smith, true);
+        for (auto& person : townsfolk)
+            if (person.spawn != noSpawn) visitor(person.fighter, false);
+    }
+
+    void provoke(NpcCombatant& npc) {
+        if (npc.health <= 0.0f || npc.reaction != NpcCombatant::Reaction::Peaceful) return;
+        npc.reaction = PeasantBrain::random(random, 0.0f, 1.0f) < 0.45f ?
+            NpcCombatant::Reaction::Fight : NpcCombatant::Reaction::Flee;
+        npc.reactionTime = npc.reaction == NpcCombatant::Reaction::Fight ? 14.0f : 7.0f;
+    }
+
+    void calm() {
+        visitCombatants([](NpcCombatant& npc, bool) {
+            npc.reaction = NpcCombatant::Reaction::Peaceful;
+            npc.windup = npc.recovery = npc.flinch = 0.0f;
+        });
+    }
 };
 
 inline void Peasants::load(MapPreview& map, const PlayerPhysics& player)
 {
+    smith.home = smith.position = {SmithQuest::smithX, SmithQuest::smithY, SmithQuest::smithZ};
+    aiMatrix4x4 smithTransform;
+    aiMatrix4x4::Translation(smith.home, smithTransform);
+    std::vector<MapPreview::AnimatedActor> smithActors;
+    if (map.loadInstances("assets/people/runtime/blacksmith.glb", {smithTransform}, &smithActors) &&
+        !smithActors.empty() && smithActors.front().count) {
+        smith.actor = smithActors.front();
+        smith.health = 150.0f;
+    }
     std::ifstream config("assets/people/SettlementSpawns.txt");
     if (!config) {
         std::fprintf(stderr, "Cannot read the settlement spawn points\n");
@@ -111,7 +157,9 @@ inline void Peasants::load(MapPreview& map, const PlayerPhysics& player)
         for (const auto& actor : actors) {
             if (!actor.count) continue;
             map.setActorActive(actor, false);
-            townsfolk.push_back({actor, model, {}});
+            NpcCombatant fighter;
+            fighter.actor = actor;
+            townsfolk.push_back({std::move(fighter), model, {}});
         }
     }
     std::printf("Townsfolk: %zu settlement spots, %zu resident slots\n",
@@ -122,16 +170,22 @@ inline void Peasants::refresh(const aiVector3D& nearby, const PlayerPhysics& pla
 {
     for (auto& person : townsfolk) {
         if (person.spawn == noSpawn) continue;
-        if (distanceSquaredXZ(person.brain.home, nearby) <= despawnDistance * despawnDistance &&
-            std::abs(person.brain.home.y - nearby.y) <= 62.0f) continue;
-        spawnPoints[person.spawn].occupied = false;
+        const bool dead = person.fighter.health <= 0.0f;
+        const auto& anchor = dead ? person.fighter.position : person.fighter.home;
+        const float range = dead ? corpseDistance : despawnDistance;
+        if (distanceSquaredXZ(anchor, nearby) <= range * range &&
+            std::abs(anchor.y - nearby.y) <= 62.0f) continue;
+        auto& point = spawnPoints[person.spawn];
+        point.occupied = false;
+        point.health = person.fighter.health;
         person.spawn = noSpawn;
-        map.setActorActive(person.actor, false);
+        person.fighter.ragdoll.reset();
+        map.setActorActive(person.fighter.actor, false);
     }
 
     std::vector<std::pair<float, std::size_t>> candidates;
     for (std::size_t i = 0; i < spawnPoints.size(); ++i) {
-        if (spawnPoints[i].occupied) continue;
+        if (spawnPoints[i].occupied || spawnPoints[i].health <= 0.0f) continue;
         const float distance = distanceSquaredXZ(spawnPoints[i].location, nearby);
         if (distance <= spawnDistance * spawnDistance) candidates.emplace_back(distance, i);
     }
@@ -154,9 +208,9 @@ inline void Peasants::refresh(const aiVector3D& nearby, const PlayerPhysics& pla
 
         bool clear = true;
         for (const auto& person : townsfolk) {
-            if (person.spawn == noSpawn) continue;
-            if (distanceSquaredXZ(p, person.brain.position) < 1.44f &&
-                std::abs(p.y - person.brain.position.y) < 1.5f) {
+            if (person.spawn == noSpawn || person.fighter.health <= 0.0f) continue;
+            if (distanceSquaredXZ(p, person.fighter.position) < 1.44f &&
+                std::abs(p.y - person.fighter.position.y) < 1.5f) {
                 clear = false;
                 break;
             }
@@ -168,8 +222,15 @@ inline void Peasants::refresh(const aiVector3D& nearby, const PlayerPhysics& pla
         slot->brain.position = slot->brain.home = p;
         slot->brain.yaw = PeasantBrain::random(random, -3.14159f, 3.14159f);
         slot->brain.wait = PeasantBrain::random(random, 0.8f, 4.0f);
-        map.setActorPose(slot->actor, transform(slot->brain), 0.0, 0.0f);
-        map.setActorActive(slot->actor, true);
+        const auto actor = slot->fighter.actor;
+        slot->fighter = {};
+        slot->fighter.actor = actor;
+        slot->fighter.home = slot->fighter.position = p;
+        slot->fighter.yaw = slot->brain.yaw;
+        slot->fighter.health = spawnPoints[point].health;
+        map.setActorFrozen(actor, false);
+        map.setActorPose(actor, transform(slot->brain), 0.0, 0.0f);
+        map.setActorActive(actor, true);
     }
 }
 
@@ -197,17 +258,32 @@ inline void Peasants::update(float dt, const aiVector3D& playerPosition, bool on
     };
     for (auto& person : townsfolk) {
         if (person.spawn == noSpawn) continue;
+        auto& fighter = person.fighter;
+        if (fighter.health <= 0.0f) continue;
+        if (fighter.reaction != NpcCombatant::Reaction::Peaceful) {
+            person.brain.state = PeasantBrain::State::Idle;
+            person.brain.wait = 0.8f;
+            continue;
+        }
+        person.brain.position = fighter.position;
+        person.brain.yaw = fighter.yaw;
+        person.brain.walkSeconds = fighter.walkTime;
+        person.brain.walkBlend = fighter.walkBlend;
         const auto occupied = [&](const aiVector3D& position) {
             for (const auto& other : townsfolk) {
-                if (&other == &person || other.spawn == noSpawn) continue;
-                const auto delta = other.brain.position - position;
+                if (&other == &person || other.spawn == noSpawn || other.fighter.health <= 0.0f) continue;
+                const auto delta = other.fighter.position - position;
                 if (std::abs(delta.y) < 1.5f && delta.x * delta.x + delta.z * delta.z < 1.0f)
                     return true;
             }
             return false;
         };
         person.brain.update(dt, playerPosition, onFoot, random, ground, occupied, plan);
-        map.setActorPose(person.actor, transform(person.brain),
+        fighter.position = person.brain.position;
+        fighter.yaw = person.brain.yaw;
+        fighter.walkTime = person.brain.walkSeconds;
+        fighter.walkBlend = person.brain.walkBlend;
+        map.setActorPose(fighter.actor, transform(person.brain),
             person.brain.walkSeconds, person.brain.walkBlend);
     }
 }

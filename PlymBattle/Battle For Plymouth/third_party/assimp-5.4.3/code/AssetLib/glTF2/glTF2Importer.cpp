@@ -448,10 +448,11 @@ static inline bool CheckValidFacesIndices(aiFace *faces, unsigned nFaces, unsign
 template <typename T>
 aiColor4D *GetVertexColorsForType(Ref<Accessor> input, std::vector<unsigned int> *vertexRemappingTable) {
     constexpr float max = std::numeric_limits<T>::max();
-    aiColor4t<T> *colors;
-    input->ExtractData(colors, vertexRemappingTable);
-    auto output = new aiColor4D[input->count];
-    for (size_t i = 0; i < input->count; i++) {
+    aiColor4t<T> *colors = nullptr;
+    // Indexed primitives can reference only part of a shared vertex accessor.
+    const size_t colorCount = input->ExtractData(colors, vertexRemappingTable);
+    auto output = new aiColor4D[colorCount];
+    for (size_t i = 0; i < colorCount; i++) {
         output[i] = aiColor4D(
                 colors[i].r / max, colors[i].g / max,
                 colors[i].b / max, colors[i].a / max);

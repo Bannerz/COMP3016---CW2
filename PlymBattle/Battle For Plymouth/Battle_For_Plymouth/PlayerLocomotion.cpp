@@ -8,11 +8,29 @@ bool PlayerLocomotion::wantsSprint(bool held) const
     return held && !exhausted && !needsSprintRelease;
 }
 
+bool PlayerLocomotion::spendAttackStamina(bool withSword)
+{
+    return spendCombatStamina(withSword ? 14.0f : 7.0f);
+}
+
+bool PlayerLocomotion::spendBlockStamina(bool armed)
+{
+    return spendCombatStamina(armed ? 18.0f : 10.0f);
+}
+
+bool PlayerLocomotion::spendCombatStamina(float cost)
+{
+    if (stamina < cost) return false;
+    stamina -= cost;
+    recoveryDelayRemaining = recoveryDelay;
+    exhausted = exhausted || stamina <= 0.0f;
+    return true;
+}
+
 void PlayerLocomotion::updateStamina(bool sprintHeld, float sprintSeconds, bool jumped, float elapsedSeconds)
 {
     constexpr float sprintDrain = 20.0f;
     constexpr float jumpCost = 5.0f;
-    constexpr float recoveryDelay = 0.75f;
     constexpr float recoveryRate = 15.0f;
     constexpr float minimumAfterExhaustion = 25.0f;
 

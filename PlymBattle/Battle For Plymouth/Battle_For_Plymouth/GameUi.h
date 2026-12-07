@@ -47,7 +47,19 @@ private:
     float seconds = 0;
     unsigned frames = 0;
     std::string settingsPath;
-    bool doorInRange = false;
+    const char* interactionPrompt = nullptr;
+    const char* questObjective = nullptr;
+    const char* questMessage = nullptr;
+    bool swordCarried = false;
+    bool stampCarried = false;
+    float health = 1.0f;
+    float damageFlash = 0.0f;
+    int campBandits = 0;
+    bool swordReady = false;
+    bool combatReady = false;
+    bool meleeHit = false;
+    const char* guardFeedback = nullptr;
+    const char* crimeStatus = nullptr;
     GLuint compassMarkerTexture = 0;
     GLuint mapTexture = 0;
     GLuint mapFrameTexture = 0;
@@ -76,6 +88,11 @@ private:
     void drawMenuPlate(UiRect rect, float scale, float borderSize = 30.0f);
     UiRect mapImageRect() const;
 
+	bool questMarkerVisible = false;
+	float questMarkerDegrees = 0.0f;
+    float questMarkerX = 0.0f;
+    float questMarkerZ = 0.0f;
+
 public:
     GameUi(SDL_Window* window, UiCanvas& canvas, GameAudio& audio)
         : window(window), canvas(canvas), audio(audio) {}
@@ -95,7 +112,33 @@ public:
     const TravelPoint* takeTravelRequest();
     void finishTravel(bool arrived);
     void updateFps(float elapsed);
-    void setDoorInRange(bool inRange) { doorInRange = inRange; }
+    void setInteractionPrompt(const char* prompt) { interactionPrompt = prompt; }
+
+    void setQuestMarker(bool visible, float degreesFromCentre, float x, float z) {
+        questMarkerVisible = visible;
+        questMarkerDegrees = degreesFromCentre;
+        questMarkerX = x;
+        questMarkerZ = z;
+    }
+
+    void setQuestStatus(const char* objective, const char* message, bool hasSword, bool hasStamp) {
+        questObjective = objective;
+        questMessage = message;
+        swordCarried = hasSword;
+        stampCarried = hasStamp;
+    }
+    void setCombatStatus(float healthFraction, float damageFeedback, int remaining, bool onFoot, bool drawn,
+        bool hit, const char* guardMessage, const char* wantedMessage) {
+        health = healthFraction;
+        damageFlash = damageFeedback;
+        campBandits = remaining;
+        swordReady = drawn;
+        combatReady = onFoot;
+        meleeHit = hit;
+        guardFeedback = guardMessage;
+        crimeStatus = wantedMessage;
+    }
+
     void draw(float yaw, bool showCompass, float worldX = 0.0f, float worldZ = 0.0f,
         float staminaFraction = -1.0f);
 };

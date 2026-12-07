@@ -34,7 +34,7 @@ private:
     enum TextureMode {
         ColourOnly, AuthoredUV, Projected, Canvas, Thatch, PaintedGround, Limestone, CoastalFoliage,
         TreeLeaves, TreeBark, FireAmber, FireGold, Ocean, Stream, ForestCard, DevonBank, GrassClump,
-        ShrubFoliage, StreamBank
+        ShrubFoliage, StreamBank, FireAuthored, BushCard
     };
 
     struct Surface {
@@ -57,6 +57,8 @@ private:
         Bounds bounds;
         bool castsShadow = true;
         bool tree = false;
+        bool legacyHaystack = false;
+        int bushVariant = -1;
         float detailDrawDistance = 0.0f;
         float woodlandDrawDistance = 190.0f;
         std::vector<GroundTile> groundTiles;
@@ -71,6 +73,7 @@ private:
         Bounds bounds;
         bool doorLeaf = false;
         bool moored = false;
+        bool replaced = false;
     };
     struct AnimatedPlacement {
         Placement model;
@@ -78,17 +81,30 @@ private:
         SkeletalAnimation::Palette palette;
         double walkSeconds = 0.0;
         float walkBlend = 0.0f;
+        NpcActionPose action;
+        bool frozen = false;
         bool active = true;
+        std::unique_ptr<SkeletalAnimation::Palette> ragdollSource;
     };
     struct MapCell {
         Bounds bounds;
         std::vector<std::size_t> indices;
+        std::size_t pendingView = 0, resultView = 0;
+        bool occluded = false;
+    };
+    struct OcclusionView {
+        aiVector3D eye;
+        float yaw = 0.0f, pitch = 0.0f, distance = 0.0f;
+        int width = 0, height = 0;
     };
     std::vector<MapCell> mapCells;
     std::vector<GLuint> cellQueries;
+    OcclusionView queryView;
+    std::size_t viewRevision = 0;
     GLuint queryVao = 0;
     GLint queryPassLocation = -1, cellCentreLocation = -1, cellHalfLocation = -1;
     std::vector<std::size_t> loosePlacements;
+    std::vector<std::size_t> movingPlacements;
     std::vector<std::size_t> waterPlacements;
     std::size_t indexedPlacements = 0;
     struct WoodlandBatch {
@@ -96,6 +112,7 @@ private:
         std::size_t firstMatrix;
         GLsizei count;
         Bounds bounds;
+        std::size_t firstBush;
     };
     using WoodlandMatrix = std::array<float, 12>;
     std::vector<std::vector<WoodlandMatrix>> visibleByMesh;
@@ -109,6 +126,7 @@ private:
     std::vector<Mesh> meshes;
     std::vector<GLuint> textures;
     std::vector<Placement> placements;
+    std::array<std::vector<std::size_t>, 2> legacyHaystacks;
     std::vector<AnimatedPlacement> animatedPlacements;
     struct MillRotor {
         std::size_t placement;
@@ -127,6 +145,8 @@ private:
     GLuint waterDepthTexture = 0;
     Mesh forestCard;
     std::vector<Bounds> forestGroups;
+    Mesh bushCard;
+    std::vector<Bounds> bushBounds;
     static constexpr GLint waterDepthUnit = 8;
     GLint mapModeLocation = -1;
     GLint skinnedLocation = -1, jointLocation = -1, woodlandLocation = -1;
@@ -154,6 +174,7 @@ public:
     void loadForestCard(const wchar_t* path);
 
     bool loadWoodland(const char* path);
+    void loadBushCard(const wchar_t* path);
 
     bool loadInstances(const char* path, const std::vector<aiMatrix4x4>& transforms,
         std::vector<AnimatedActor>* actors = nullptr);
@@ -169,8 +190,13 @@ public:
 
     void animate(double elapsedSeconds);
     void setActorActive(const AnimatedActor& actor, bool active);
+    void setActorFrozen(const AnimatedActor& actor, bool frozen);
+    bool ragdollSegments(const AnimatedActor& actor, RagdollRig::Segments& segments) const;
+    void beginRagdoll(const AnimatedActor& actor);
+    void applyRagdoll(const AnimatedActor& actor, const RagdollRig::Deltas& deltas,
+        const aiVector3D& low, const aiVector3D& high, bool settled);
     void setActorPose(const AnimatedActor& actor, const aiMatrix4x4& transform,
-        double walkSeconds, float walkBlend);
+        double walkSeconds, float walkBlend, const NpcActionPose& action = {});
 
     std::size_t animatedCount() const;
 
@@ -185,12 +211,15 @@ public:
     void drawAnimatedShadows(GLint modelLocation, const aiMatrix4x4& lightClip) const;
 
     void draw(GLint modelLocation, GLint tintLocation, GLint textureModeLocation,
-        const aiVector3D& eye, float yaw, float pitch, float aspect, float sceneryDistance = 1400.0f);
+        const aiVector3D& eye, float yaw, float pitch, float aspect, int width, int height,
+        float sceneryDistance);
 
     void release();
 
 private:
     void indexMap();
+    void replaceLegacyHaystacks();
+    bool loadFoliageCard(Mesh& card, const wchar_t* path, TextureMode mode);
 
     template<class Visible, class Draw>
     void visitPlacements(Visible visible, Draw draw) const;

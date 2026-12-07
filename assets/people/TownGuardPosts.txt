@@ -1,0 +1,38 @@
+# Town watch posts. Coordinates are game-world X and Z in metres.
+# Facing is in degrees. Zero faces +Z and 90 faces +X.
+
+# Harbour Smithy and western lanes
+ -275    123     55
+ -264    132   -115
+ -343     96     90
+ -204    201     25
+
+# Old Town, St Andrew's, and the north road
+  -97     74     55
+  -70     70    -85
+  -90    138    115
+ -103    -77     90
+ -132   -217    165
+ -141   -435     90
+ -238   -868    230
+ -340   -828    120
+
+# Upper cross streets, Bretonside, and the east road
+   48    -39    125
+  213    -65     85
+  436    -80     65
+  813    214    -85
+
+# Sutton, Southside, and the castle approach
+  214     97     50
+  204    153     70
+  208    171     10
+   49    236    -45
+  -57    334     70
+   65    482     80
+  199    536    -90
+
+# Outlying markets
+ -646   -376     80
+ -724   -331    -50
+ 1138   -177   -115

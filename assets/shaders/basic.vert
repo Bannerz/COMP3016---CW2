@@ -8,6 +8,10 @@ uniform float uYaw;
 uniform float uAspect;
 
 uniform float uCameraZ;
+uniform bool uHeldSword;
+uniform bool uHeldFist;
+uniform float uSwordSwing;
+uniform float uSwordGuard;
 
 uniform vec3 uMapEye;
 
@@ -20,8 +24,9 @@ out vec3 vPosition;
 layout(location = 1) in vec2 aUV;
 out vec2 vUV;
 
-layout(location = 2) in vec3 aMapColor;
+layout(location = 2) in vec4 aMapColor;
 out vec3 vMapColor;
+out float vBloodAlpha;
 layout(location = 3) in vec3 aSurfaceNormal;
 out vec3 vSurfaceNormal;
 layout(location = 4) in vec4 aGrassRootScale;
@@ -37,12 +42,14 @@ layout(location = 11) in vec4 aWoodlandRowZ;
 uniform bool uWoodlandInstances;
 uniform bool uMapInstances;
 uniform bool uGrassPass;
+uniform bool uBloodPass;
 uniform float uGrassTime;
 uniform float uSkyTime;
 uniform int uMapTextureMode;
 const int FIRE_AMBER = 10;
 const int FIRE_GOLD = 11;
 const int FOREST_CARD = 14;
+const int BUSH_CARD = 20;
 
 uniform bool uMapPreview;
 uniform mat4 uModel;
@@ -73,18 +80,32 @@ vec3 rotatePitch(vec3 direction, float angle)
         s * direction.y + c * direction.z);
 }
 
+vec4 mapClipPosition(vec3 world)
+{
+    // Forward is negative Z in view space. Positive pitch looks down.
+    vec3 view = rotatePitch(rotateYaw(world - uMapEye, uMapYaw), uMapPitch);
+    const float nearPlane = 0.1;
+    const float farPlane = 4500.0;
+    return vec4(view.x * focalScale / uAspect, view.y * focalScale,
+        -(farPlane + nearPlane) / (farPlane - nearPlane) * view.z
+            - (2.0 * farPlane * nearPlane) / (farPlane - nearPlane), -view.z);
+}
+
 void main()
 {
+    if (uBloodPass) {
+        vUV = aUV;
+        vMapColor = aMapColor.rgb;
+        vBloodAlpha = aMapColor.a;
+        gl_Position = mapClipPosition(aPosition);
+        return;
+    }
     if (uOcclusionPass) {
         // A closed box drawn as a strip. Its depth is tested but never written.
         const int corners[14] = int[14](0, 1, 2, 3, 7, 1, 5, 0, 4, 2, 6, 7, 4, 5);
         int i = corners[gl_VertexID];
         vec3 corner = vec3(i & 1, (i >> 1) & 1, (i >> 2) & 1) * 2.0 - 1.0;
-        vec3 p = uCellCentre + corner * uCellHalf - uMapEye;
-        vec3 view = rotatePitch(rotateYaw(p, uMapYaw), uMapPitch);
-        const float nearZ = 0.5, farZ = 4500.0;
-        gl_Position = vec4(view.x * focalScale / uAspect, view.y * focalScale,
-            -((farZ + nearZ) * view.z + 2.0 * farZ * nearZ) / (farZ - nearZ), -view.z);
+        gl_Position = mapClipPosition(uCellCentre + corner * uCellHalf);
         return;
     }
     vec4 localPosition = vec4(aPosition, 1.0);
@@ -117,7 +138,7 @@ void main()
         return;
     }
 
-    vMapColor = aMapColor;
+    vMapColor = aMapColor.rgb;
     vSurfaceNormal = vec3(0.0);
 
     //map vertices go from mesh-local space to world space, then to camera space.
@@ -153,7 +174,7 @@ void main()
         } else if (uWoodlandInstances || uMapInstances) {
             world = vec3(dot(aWoodlandRowX, localPosition), dot(aWoodlandRowY, localPosition),
                 dot(aWoodlandRowZ, localPosition));
-            if (uMapTextureMode == FOREST_CARD) {
+            if (uMapTextureMode == FOREST_CARD || uMapTextureMode == BUSH_CARD) {
                 vec3 base = vec3(aWoodlandRowX.w, aWoodlandRowY.w, aWoodlandRowZ.w);
                 vec2 eye = uMapEye.xz - base.xz;
                 vec2 right = normalize(vec2(eye.y, -eye.x));
@@ -178,45 +199,32 @@ void main()
 
         vPosition = world;
         vUV = aUV;
+        if (uMapInstances && uMapTextureMode == BUSH_CARD)
+            vUV.x = (aUV.x + aWoodlandRowZ.z) / 3.0;
 
-        // Forward is negative Z in view space. Positive pitch looks down.
-        vec3 view = rotatePitch(rotateYaw(world - uMapEye, uMapYaw), uMapPitch);
-        float nearPlane = 0.1;
-        float farPlane = 4500.0;
-
-        // The perspective divide uses -view.z, so distant geometry appears smaller.
-        gl_Position = vec4(
-            view.x * focalScale / uAspect,
-            view.y * focalScale,
-            -(farPlane + nearPlane) / (farPlane - nearPlane) * view.z
-                - (2.0 * farPlane * nearPlane) / (farPlane - nearPlane),
-            -view.z
-        );
+        gl_Position = mapClipPosition(world);
         return;
     }
 
-    float yaw = uYaw;
-    float pitch = radians(20.0);
+    vec3 viewPosition;
+    if (uHeldFist) {
+        viewPosition = (uModel * localPosition).xyz;
+        vSurfaceNormal = mat3(uModel) * localNormal;
+    } else if (uHeldSword) {
+        vec3 blade = rotateYaw(rotatePitch(aPosition * 0.49, radians(-19.0)), radians(-18.0));
+        float lean = mix(radians(20.0) + uSwordSwing, radians(67.0), uSwordGuard);
+        blade.xy = mat2(cos(lean), sin(lean), -sin(lean), cos(lean)) * blade.xy;
+        vec3 readyPosition = vec3(0.24 * uAspect - 0.36 * uSwordSwing, -0.29, -1.11);
+        vec3 guardPosition = vec3(0.13 * uAspect, -0.25, -1.01);
+        viewPosition = blade + mix(readyPosition, guardPosition, uSwordGuard);
+    } else {
+        vec3 turned = rotateYaw(aPosition, uYaw);
+        vec3 tilted = rotatePitch(turned, radians(20.0));
+        viewPosition = tilted - vec3(0.0, 0.0, uCameraZ);
+    }
 
-    //spin the sword around Y, leaving its vertical coordinate unchanged.
-    vec3 turned = vec3(
-        cos(yaw) * aPosition.x + sin(yaw) * aPosition.z,
-        aPosition.y,
-        -sin(yaw) * aPosition.x + cos(yaw) * aPosition.z
-    );
-
-    //apply a fixed tilt around X so the preview shows more than one side.
-    vec3 tilted = vec3(
-        turned.x,
-        cos(pitch) * turned.y - sin(pitch) * turned.z,
-        sin(pitch) * turned.y + cos(pitch) * turned.z
-    );
-
-    vPosition = tilted;
+    vPosition = viewPosition;
     vUV = aUV;
-
-    //the sword camera translates along Z and uses a shorter viewing range.
-    vec3 viewPosition = tilted - vec3(0.0,0.0, uCameraZ);
 
     float nearPlane = 0.1;
     float farPlane = 100.0;

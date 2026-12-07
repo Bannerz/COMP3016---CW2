@@ -6,8 +6,11 @@ out vec4 fragColor;
 in vec2 vUV;
 uniform sampler2D uBaseColor;
 uniform bool uUseTexture;
+uniform bool uHeldFist;
 
 in vec3 vMapColor;
+in float vBloodAlpha;
+uniform bool uBloodPass;
 in vec3 vSurfaceNormal;
 uniform bool uMapPreview;
 uniform bool uGrassPass;
@@ -51,6 +54,7 @@ uniform int uMapTextureMode;
 uniform int uFireCount;
 uniform vec4 uFirePositions[12]; // xyz centre, w radius
 uniform vec4 uFireDirections[12]; // xyz inward wall direction in local units, w distance fade
+uniform float uFireStrengths[12];
 uniform vec3 uMapEye;
 
 const int UV_TEXTURE = 1;
@@ -71,6 +75,8 @@ const int DEVON_BANK = 15;
 const int GRASS_CLUMP = 16;
 const int SHRUB_FOLIAGE = 17;
 const int STREAM_BANK = 18;
+const int FIRE_AUTHORED = 19;
+const int BUSH_CARD = 20;
 const float TREE_ALPHA_CUTOFF = 0.32;
 const float CLOUD_HEIGHT = 1500.0;
 const float CLOUD_PERIOD = 24.0;
@@ -865,6 +871,13 @@ vec3 distantLandscape(vec3 ray)
     return mix(sky, mix(vec3(0.14, 0.20, 0.16), horizonLight(ray), 0.38), nearLand);
 }
 
+float fireFlicker(vec2 position)
+{
+    float phase = dot(position, vec2(0.78, 1.13));
+    return 0.91 + 0.12 * sin(uSkyTime * 8.7 + phase)
+                + 0.07 * sin(uSkyTime * 14.0 - 1.29 * phase);
+}
+
 vec3 fireLighting(vec3 normal)
 {
     vec3 light = vec3(0.0);
@@ -879,11 +892,7 @@ vec3 fireLighting(vec3 normal)
         float roomSide = 1.0 - smoothstep(0.48, 0.60, dot(toFlame, direction.xyz));
         if (roomSide <= 0.0) continue;
         float facing = max(dot(normal, toFlame) * inversesqrt(max(distanceSquared, 0.01)), 0.0);
-        float phase = dot(source.xz, vec2(0.78, 1.13));
-        float flicker = 0.91 + 0.12 * sin(uSkyTime * 8.7 + phase)
-                            + 0.07 * sin(uSkyTime * 14.0 - 1.29 * phase);
-        float strength = mix(1.0, 5.0, step(7.0, source.w));
-        light += vec3(1.0, 0.40, 0.11) * strength * flicker * direction.w * roomSide
+        light += vec3(1.0, 0.40, 0.11) * uFireStrengths[i] * fireFlicker(source.xz) * direction.w * roomSide
             * fade * fade * (0.28 + 0.72 * facing) / (0.63 + 0.36 * distanceSquared);
     }
     return min(light, vec3(2.2, 0.88, 0.24));
@@ -891,6 +900,13 @@ vec3 fireLighting(vec3 normal)
 
 void main()
 {
+    if (uBloodPass) {
+        // Narrow the trailing end of the droplet and soften the silhouette.
+        vec2 drop = vec2(vUV.x / mix(0.40, 1.0, smoothstep(-1.0, 0.55, vUV.y)), vUV.y);
+        float coverage = 1.0 - smoothstep(0.40, 1.0, dot(drop, drop));
+        fragColor = vec4(displayColor(vMapColor), vBloodAlpha * coverage);
+        return;
+    }
     if (uOcclusionPass) return;
     vec4 branch = vec4(1.0);
     if (uWoodlandInstances && uBranchCutout) {
@@ -939,7 +955,7 @@ void main()
     }
 
     if (uMapPreview) {
-        if (uMapTextureMode == FOREST_CARD) {
+        if (uMapTextureMode == FOREST_CARD || uMapTextureMode == BUSH_CARD) {
             vec4 card = texture(uBaseColor, vUV);
             if (card.a < 0.37) discard;
             fragColor = outdoorColor(displayColor(card.rgb * (0.82 + 0.18 * cloudSunlight())));
@@ -949,6 +965,10 @@ void main()
         if (uMapTextureMode == FIRE_AMBER || uMapTextureMode == FIRE_GOLD) {
             vec3 hot = uMapTextureMode == FIRE_GOLD ? vec3(1.0, 0.83, 0.24) : vec3(1.0, 0.24, 0.019);
             fragColor = outdoorColor(hot);
+            return;
+        }
+        if (uMapTextureMode == FIRE_AUTHORED) {
+            fragColor = outdoorColor(displayColor(tint * fireFlicker(vPosition.xz) * 1.35));
             return;
         }
         if (uMapTextureMode == TREE_LEAVES) {
@@ -1065,6 +1085,10 @@ void main()
     // The sword preview uses its own BMP and orange fallback.
     vec3 lightDirection = normalize(vec3(-0.5, 0.7, 1.0));
     float brightness = 0.35 + 0.65 * max(dot(normal, lightDirection), 0.0);
+    if (uHeldFist) {
+        fragColor = vec4(displayColor(vMapColor * brightness), 1.0);
+        return;
+    }
     vec3 baseColor = uUseTexture ? texture(uBaseColor, vUV).rgb : vec3(1.0, 0.55, 0.15);
     fragColor = vec4(baseColor * brightness, 1.0);
 }
