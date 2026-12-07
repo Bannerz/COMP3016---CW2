@@ -18,6 +18,7 @@ from terrain_grading import TerrainGrade
 from landscape_polish import add_greenery, clear_existing_field_lanes, grass_pixels, ground_woody_plants, mask_sampler, place_watermills, plant_open_countryside, streams_in
 from paint_access_paths import paint_access_paths
 from field_hedges import add_field_hedges
+from field_crops import building_clearances, export_field_crops
 from wildflowers import plant_wildflowers
 from site_seating import harbour_surfaces, quay_sites, seat_sites
 from stream_channels import fit_stream
@@ -382,13 +383,15 @@ elif args.publish_world:
   staged.mkdir()
   copy2(path_mask,staged/path_mask.name)
   copy2(Path(ROOT)/'Boundary_Roads.png',staged/'Boundary_Roads.png')
+  export_field_crops(staged/'Field_Plots.bin', Path(ROOT)/'Planting_Exclusions.json',
+                     Path(ROOT)/'Boundary_Roads.png', path_mask, building_clearances(report_placements, catalog['assets']))
   os.environ['PLYMOUTH_EXPORT_DIR']=str(staged)
   os.environ['PLYMOUTH_EXPORT_REPORTS']=output
   os.environ['PLYMOUTH_EXPORT_AUDIO']=str(staged/'audio')
   runpy.run_path(os.path.join(HERE,'export_world.py'),run_name='__main__')
   export_fire(staged/'Interior_Fire.glb', {key:templates[key] for key in sorted(fire_keys)}, records)
 
-  required=('world.glb','world.json','terrain.bin','colliders.bin','interiors.bin','Interior_Fire.glb')
+  required=('chunks/index.bin','chunks/core.glb','world.json','terrain.bin','colliders.bin','interiors.bin','Interior_Fire.glb','Field_Plots.bin')
   if not all((staged/name).is_file() and (staged/name).stat().st_size for name in required):
    raise RuntimeError('The runtime world export is incomplete')
   report_progress(99, 'Publishing game assets')
@@ -396,7 +399,9 @@ elif args.publish_world:
   # Carry over files placed here by the developer alongside the generated world.
   for original in destination.rglob('*'):
    if original.is_file():
-    carried=staged/original.relative_to(destination)
+    relative=original.relative_to(destination)
+    if relative.parts[0] in ('chunks','world.glb','world_intermediate.glb'):continue
+    carried=staged/relative
     if not carried.exists():
      carried.parent.mkdir(parents=True,exist_ok=True)
      copy2(original,carried)
@@ -414,4 +419,6 @@ else:
  if args.physics_only:os.environ['PLYMOUTH_PHYSICS_ONLY']='1'
  runpy.run_path(os.path.join(HERE,'export_world.py'),run_name='__main__')
  if not args.physics_only:
+  export_field_crops(Path(output)/'Field_Plots.bin', Path(ROOT)/'Planting_Exclusions.json',
+                     Path(ROOT)/'Boundary_Roads.png', path_mask, building_clearances(report_placements, catalog['assets']))
   export_fire(Path(output)/'Interior_Fire.glb', {key:templates[key] for key in sorted(fire_keys)}, records)

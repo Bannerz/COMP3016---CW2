@@ -270,6 +270,8 @@ inline void Peasants::update(float dt, const aiVector3D& playerPosition, bool on
         person.brain.walkSeconds = fighter.walkTime;
         person.brain.walkBlend = fighter.walkBlend;
         const auto occupied = [&](const aiVector3D& position) {
+            if (onFoot && !player.npcMoveClear({fighter.position.x, fighter.position.y, fighter.position.z},
+                {position.x, position.y, position.z})) return true;
             for (const auto& other : townsfolk) {
                 if (&other == &person || other.spawn == noSpawn || other.fighter.health <= 0.0f) continue;
                 const auto delta = other.fighter.position - position;

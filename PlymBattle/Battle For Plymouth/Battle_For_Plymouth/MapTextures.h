@@ -14,6 +14,7 @@
 #include <limits>
 #include <map>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -22,10 +23,19 @@
 
 // Use Windows Imaging Component to decode the GLB's compressed base-colour images.
 class MapTextures {
+public:
+    struct SharedImages {
+        std::string directory;
+        std::map<std::string, std::string> names;
+        std::map<std::tuple<std::string, GLenum, GLenum>, GLuint> uploaded;
+    };
+
+private:
     using Factory = Microsoft::WRL::ComPtr<IWICImagingFactory>;
     Factory factory;
     HRESULT apartment = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     std::map<std::tuple<unsigned, GLenum, GLenum>, GLuint> cache;
+    SharedImages* shared = nullptr;
 
     static void check(HRESULT result, const char* operation)
     {
@@ -151,6 +161,27 @@ class MapTextures {
         return frame;
     }
 
+    GLuint sharedImage(const std::string& relative, GLenum wrapS, GLenum wrapT, std::vector<GLuint>& owned)
+    {
+        if (!shared || relative.compare(0, 9, "textures/") != 0 ||
+            relative.find("..") != std::string::npos) return 0;
+        auto item = shared->uploaded.emplace(std::make_tuple(relative, wrapS, wrapT), 0);
+        if (!item.second) return item.first->second;
+        const auto path = shared->directory + "/" + relative;
+        const std::wstring wide(path.begin(), path.end());
+        try {
+            auto frame = openPng(wide.c_str());
+            const bool opaque = relative.size() > 4 && relative.compare(relative.size() - 4, 4, ".jpg") == 0;
+            const GLuint texture = uploadFrame(frame.Get(), wrapS, wrapT, opaque);
+            owned.push_back(texture);
+            item.first->second = texture;
+            return texture;
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "World texture %s: %s\n", path.c_str(), error.what());
+            return 0;
+        }
+    }
+
 public:
     struct DensityImage {
         UINT width = 0, height = 0;
@@ -195,7 +226,7 @@ public:
         }
     }
 
-    MapTextures() = default;
+    explicit MapTextures(SharedImages* worldImages = nullptr) : shared(worldImages) {}
     MapTextures(const MapTextures&) = delete;
     MapTextures& operator=(const MapTextures&) = delete;
 
@@ -218,6 +249,7 @@ public:
         }
         const auto image = scene.GetEmbeddedTextureAndIndex(path.C_Str());
         if (!image.first) {
+            if (shared) return sharedImage(path.C_Str(), wrapMode(wrap[0]), wrapMode(wrap[1]), owned);
             std::fprintf(stderr, "Map texture missing from GLB: %s\n", path.C_Str());
             return 0;
         }
@@ -231,6 +263,10 @@ public:
             if (scene.mTextures[i]->mFilename == aiString(imageName)) {
                 return load(scene, i, GL_REPEAT, GL_REPEAT, owned);
             }
+        }
+        if (shared) {
+            const auto name = shared->names.find(imageName);
+            if (name != shared->names.end()) return sharedImage(name->second, GL_REPEAT, GL_REPEAT, owned);
         }
         return 0;
     }

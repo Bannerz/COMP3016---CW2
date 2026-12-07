@@ -1,0 +1,19 @@
+# Harbour Smithy to the camp clearing. X, Z and worn half-width in metres.
+# Smithy yard and the grassy way out of town.
+-281 141 1.25
+-296 140 1.38
+-316 135 1.24
+-332 132 1.18
+-350 120 1.30
+-361 114 1.52
+# Existing westbound country lane.
+-368 108 1.95
+-390 115 1.90
+-413 126 1.84
+-424 134 1.80
+-449 143 1.71
+# Turn off the lane onto the camp's approach.
+-455 142 1.42
+-477 120 1.25
+-489 106 1.04
+-488 94 0.86

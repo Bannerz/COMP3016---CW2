@@ -91,6 +91,13 @@ def make_branches(name, material, rng, layers):
     return mesh
 
 
+def make_young_hazel(name, material, rng):
+    return make_branches(name, material, rng, [
+        (6, 0.04, -0.03, 0.44, 1.14, 0.36), (14, 0.36, 0.77, 0.74, 0.75, 0.54),
+        (15, 0.38, 1.16, 0.69, 0.87, 0.54), (11, 0.22, 1.59, 0.56, 0.84, 0.49),
+        (5, 0.04, 1.90, 0.27, 0.76, 0.43)])
+
+
 def lane_verges(routes, zones, ground, grassy, near_approach, buildings, trees, existing_shrubs):
     """Follow the original track ribbons and leave room for junctions and gateways."""
     plots = []
@@ -272,10 +279,7 @@ def main():
         (15, 0.35, -0.67, 0.65, 0.57, 0.56), (16, 0.29, -0.42, 0.67, 0.79, 0.58),
         (13, 0.26, -0.10, 0.58, 0.78, 0.56), (9, 0.12, 0.08, 0.45, 0.87, 0.51),
         (4, 0.05, 0.17, 0.22, 0.95, 0.46)]) for i in range(3)]
-    saplings = [make_branches(f"Young hazel {i+1}", material, rng, [
-        (6, 0.04, -0.03, 0.44, 1.14, 0.36), (14, 0.36, 0.77, 0.74, 0.75, 0.54),
-        (15, 0.38, 1.16, 0.69, 0.87, 0.54), (11, 0.22, 1.59, 0.56, 0.84, 0.49),
-        (5, 0.04, 1.90, 0.27, 0.76, 0.43)]) for i in range(2)]
+    saplings = [make_young_hazel(f"Young hazel {i+1}", material, rng) for i in range(2)]
     carpet = make_branches("Woodland ground leaves", material, rng, [
         (12, 0.25, -0.04, 0.62, 0.20, 0.45), (7, 0.12, -0.02, 0.45, 0.36, 0.40)])
     rng = Random(5907)  # Keep planting positions independent of mesh detail.

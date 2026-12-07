@@ -1,0 +1,21 @@
+# Form (B verge, R rock shelf), centre X/Z, half-length, half-width, rise and bearing in degrees.
+# Back lanes and the smithy trail. Low banks sit outside the walked centreline.
+B -309 143 11 2.25 0.33 -14
+B -339 136 12 2.45 0.49 -27
+B -375 104 13 2.40 0.43 -18
+B -407 131 15 2.55 0.52 -24
+B -435 144 10 2.65 0.44 -20
+B -469 129 10 2.35 0.35 42
+# Woodland and meadow outcrops below the old lane.
+R -400 150 12 6.2 2.25 -37
+R -462 110 10 5.8 2.52 27
+R -469 83 9 5.2 1.89 -24
+# Stone exposures on the Hoe, near the streams, and on the northern and eastern ridges.
+R -244 704 13 7.4 2.45 26
+R -218 747 9 4.5 1.55 -16
+R -758 -575 13 6.5 3.10 -46
+R 1199 -442 11 6.0 2.35 18
+R 228 -1001 14 6.6 3.15 52
+R 930 -644 15 7.8 3.45 -21
+R -584 648 11 6.5 2.35 31
+R 579 1264 9 5.2 2.55 -31

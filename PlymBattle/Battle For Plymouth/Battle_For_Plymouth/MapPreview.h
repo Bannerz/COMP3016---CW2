@@ -21,6 +21,7 @@
 
 #include "MapTextures.h"
 #include "SkeletalAnimation.h"
+#include "TerrainLod.h"
 
 class MapPreview {
 public:
@@ -28,13 +29,17 @@ public:
         std::size_t first = 0, count = 0;
         aiMatrix4x4 inverseSpawn;
     };
+    struct PackedPlacement {
+        unsigned prototype;
+        aiMatrix4x4 transform;
+    };
 
 private:
     // Values match the map material modes in basic.frag.
     enum TextureMode {
         ColourOnly, AuthoredUV, Projected, Canvas, Thatch, PaintedGround, Limestone, CoastalFoliage,
         TreeLeaves, TreeBark, FireAmber, FireGold, Ocean, Stream, ForestCard, DevonBank, GrassClump,
-        ShrubFoliage, StreamBank, FireAuthored, BushCard
+        ShrubFoliage, StreamBank, FireAuthored, BushCard, TerrainReliefGround
     };
 
     struct Surface {
@@ -73,8 +78,11 @@ private:
         Bounds bounds;
         bool doorLeaf = false;
         bool moored = false;
+        bool rotating = false;
         bool replaced = false;
     };
+    TerrainLod terrainLod;
+    std::size_t terrainPlacement = static_cast<std::size_t>(-1);
     struct AnimatedPlacement {
         Placement model;
         double phase;
@@ -98,6 +106,7 @@ private:
         int width = 0, height = 0;
     };
     std::vector<MapCell> mapCells;
+    std::map<std::pair<int, int>, std::size_t> mapCellIndices;
     std::vector<GLuint> cellQueries;
     OcclusionView queryView;
     std::size_t viewRevision = 0;
@@ -182,7 +191,9 @@ public:
     bool upload(const aiScene* scene,
         const std::function<bool(unsigned, unsigned)>& progress = {},
         const std::vector<aiMatrix4x4>& transforms = {},
-        std::vector<AnimatedActor>* actors = nullptr);
+        std::vector<AnimatedActor>* actors = nullptr,
+        MapTextures::SharedImages* sharedImages = nullptr,
+        const std::vector<PackedPlacement>* packed = nullptr);
 
     bool hasDoor(const std::string& nodeName) const;
 

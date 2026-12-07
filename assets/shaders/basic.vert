@@ -42,6 +42,8 @@ layout(location = 11) in vec4 aWoodlandRowZ;
 uniform bool uWoodlandInstances;
 uniform bool uMapInstances;
 uniform bool uGrassPass;
+uniform bool uCropPass;
+uniform vec2 uCropSize;
 uniform bool uBloodPass;
 uniform float uGrassTime;
 uniform float uSkyTime;
@@ -61,6 +63,11 @@ uniform mat4 uLightViewProjection;
 uniform bool uSkyPass;
 uniform bool uCloudBakePass;
 uniform int uGroundBakePass;
+uniform bool uTerrainGridPass;
+uniform sampler2D uWaterTerrain;
+uniform ivec2 uTerrainChunkOrigin;
+uniform vec4 uTerrainGrid;
+uniform vec4 uTerrainPaintRegion;
 
 const float focalScale = 1.0 / tan(radians(60.0) * 0.5);
 
@@ -91,8 +98,56 @@ vec4 mapClipPosition(vec3 world)
             - (2.0 * farPlane * nearPlane) / (farPlane - nearPlane), -view.z);
 }
 
+float gridHeight(ivec2 point)
+{
+    // The PhysX heightfield stores centimetres and splits cells along the same diagonal.
+    return round(texelFetch(uWaterTerrain, point, 0).r * 100.0) * .01;
+}
+
+vec3 terrainPosition(vec2 grid, ivec2 size)
+{
+    ivec2 cell = min(ivec2(grid), size - 2);
+    vec2 f = grid - vec2(cell);
+    float east = gridHeight(cell + ivec2(1, 0));
+    float south = gridHeight(cell + ivec2(0, 1));
+    float y;
+    if (f.x + f.y <= 1.0) {
+        float top = gridHeight(cell);
+        y = top + (east - top) * f.x + (south - top) * f.y;
+    } else {
+        float bottom = gridHeight(cell + ivec2(1, 1));
+        y = bottom + (south - bottom) * (1.0 - f.x) + (east - bottom) * (1.0 - f.y);
+    }
+    vec2 world = uTerrainGrid.xy + grid * uTerrainGrid.zw;
+    return vec3(world.x, y, world.y);
+}
+
 void main()
 {
+    if (uTerrainGridPass) {
+        const int tilePoints = 33;
+        ivec2 local = ivec2(gl_VertexID % tilePoints, gl_VertexID / tilePoints);
+        ivec2 size = textureSize(uWaterTerrain, 0);
+        vec2 grid = min(vec2(uTerrainChunkOrigin + local) * .5, vec2(size - 1));
+        vec3 world = terrainPosition(grid, size);
+        if (uShadowPass) {
+            gl_Position = uLightViewProjection * vec4(world, 1.0);
+            return;
+        }
+        vec2 spacing = 1.0 / vec2(size);
+        vec2 uv = (grid + .5) * spacing;
+        float left = textureLod(uWaterTerrain, uv - vec2(spacing.x, 0.0), 0.0).r;
+        float right = textureLod(uWaterTerrain, uv + vec2(spacing.x, 0.0), 0.0).r;
+        float back = textureLod(uWaterTerrain, uv - vec2(0.0, spacing.y), 0.0).r;
+        float front = textureLod(uWaterTerrain, uv + vec2(0.0, spacing.y), 0.0).r;
+        vSurfaceNormal = normalize(vec3((left - right) / (2.0 * uTerrainGrid.z), 1.0,
+            (back - front) / (2.0 * uTerrainGrid.w)));
+        vPosition = world;
+        vUV = (world.xz - uTerrainPaintRegion.xy) * uTerrainPaintRegion.zw;
+        vMapColor = vec3(1.0);
+        gl_Position = mapClipPosition(world);
+        return;
+    }
     if (uBloodPass) {
         vUV = aUV;
         vMapColor = aMapColor.rgb;
@@ -140,6 +195,21 @@ void main()
 
     vMapColor = aMapColor.rgb;
     vSurfaceNormal = vec3(0.0);
+
+    if (uCropPass) {
+        float c = aGrassTurnColor.x, s = aGrassTurnColor.y;
+        vec2 offset = aPosition.xz * uCropSize.x;
+        offset = vec2(c * offset.x - s * offset.y, s * offset.x + c * offset.y);
+        vec3 world = aGrassRootScale.xyz +
+            vec3(offset.x, aPosition.y * uCropSize.y, offset.y) * aGrassRootScale.w;
+        float sway = sin(uSkyTime * 2.2 + dot(aGrassRootScale.xz, vec2(.42, .31)));
+        world.xz += vec2(1.0, .44) * (.055 * sway * aPosition.y * aPosition.y);
+        vPosition = world;
+        vUV = aUV;
+        vMapColor = vec3(.90 + .13 * (c * .5 + .5));
+        gl_Position = mapClipPosition(world);
+        return;
+    }
 
     //map vertices go from mesh-local space to world space, then to camera space.
     if (uMapPreview) {

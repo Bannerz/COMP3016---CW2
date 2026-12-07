@@ -48,10 +48,25 @@
     <ClCompile Include="GrassRenderer.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="FieldCrops.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="SmithyTrail.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="TerrainLod.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="TerrainRelief.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="FireLighting.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="MapPreview.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="WorldStream.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="PlayerPhysics.cpp">
@@ -96,6 +111,18 @@
     <ClInclude Include="GrassRenderer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="FieldCrops.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="SmithyTrail.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TerrainLod.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="TerrainRelief.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="FireLighting.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -119,6 +146,9 @@
     </ClInclude>
     <ClInclude Include="MapPreview.h">
       <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="WorldStream.h">
+      <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ShadowMap.h">
       <Filter>Header Files</Filter>

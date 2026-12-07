@@ -53,7 +53,7 @@
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64' and !Exists('$(VCLibPackagePath).props') and Exists('$(VCInstallDir)vcpkg\scripts\buildsystems\msbuild\vcpkg.props')">
+  <PropertyGroup Condition="'$(Platform)'=='x64' and !Exists('$(VCLibPackagePath).props') and Exists('$(VCInstallDir)vcpkg\scripts\buildsystems\msbuild\vcpkg.props')">
     <VCLibPackagePath>$(VCInstallDir)vcpkg\scripts\buildsystems\msbuild\vcpkg</VCLibPackagePath>
     <UseBundledVcpkg>true</UseBundledVcpkg>
   </PropertyGroup>
@@ -75,9 +75,15 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
-  <PropertyGroup Label="Vcpkg" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+  <PropertyGroup Label="Vcpkg" Condition="'$(Platform)'=='x64'">
     <VcpkgEnableManifest>true</VcpkgEnableManifest>
+    <VcpkgTriplet>x64-windows</VcpkgTriplet>
     <VcpkgManifestInstalledBaseDir>$(MSBuildProjectDirectory)\..\..\..\build\vcpkg_installed\</VcpkgManifestInstalledBaseDir>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='x64'">
+    <GameAssimpSuffix Condition="'$(Configuration)'=='Debug'">d</GameAssimpSuffix>
+    <GameAssimpName>assimp-plymouth$(GameAssimpSuffix)</GameAssimpName>
+    <GamePhysXLibraryDir>$(ProjectDir)..\build-physx\output\bin\win.x86_64.vc143.md\$(Configuration.ToLowerInvariant())</GamePhysXLibraryDir>
   </PropertyGroup>
   <PropertyGroup>
     <GameRepositoryRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..\..\..'))</GameRepositoryRoot>
@@ -112,33 +118,41 @@
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>
   </ItemDefinitionGroup>
-  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+  <ItemDefinitionGroup Condition="'$(Platform)'=='x64'">
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;_CONSOLE;PX_PHYSX_STATIC_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_CONSOLE;PX_PHYSX_STATIC_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\glew-2.2.0\include;$(ProjectDir)..\assimp-local\include;$(ProjectDir)..\third_party\PhysX-106.1-physx-5.4.2\physx\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>$(ProjectDir)..\third_party\glew-2.2.0\lib\Release\x64\glew32s.lib;$(ProjectDir)..\assimp-local\lib\assimp-plymouthd.lib;PhysX_static.lib;PhysXCommon_static.lib;PhysXFoundation_static.lib;PhysXCooking_static.lib;PhysXExtensions_static.lib;PhysXCharacterKinematic_static.lib;PhysXPvdSDK_static.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>$(ProjectDir)..\build-physx\output\bin\win.x86_64.vc143.md\debug;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>$(ProjectDir)..\third_party\glew-2.2.0\lib\Release\x64\glew32s.lib;$(ProjectDir)..\assimp-local\lib\$(GameAssimpName).lib;PhysX_static.lib;PhysXCommon_static.lib;PhysXFoundation_static.lib;PhysXCooking_static.lib;PhysXExtensions_static.lib;PhysXCharacterKinematic_static.lib;PhysXPvdSDK_static.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(GamePhysXLibraryDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>
-      <WarningLevel>Level3</WarningLevel>
+      <Optimization>MaxSpeed</Optimization>
+      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
-      <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <ConformanceMode>true</ConformanceMode>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <Link>
-      <SubSystem>Console</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+      <OptimizeReferences>true</OptimizeReferences>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <!-- The bundled static GLEW requests LIBCMT. Use the game's DLL CRT. -->
+      <IgnoreSpecificDefaultLibraries>LIBCMT;%(IgnoreSpecificDefaultLibraries)</IgnoreSpecificDefaultLibraries>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
@@ -152,8 +166,13 @@
     <ClCompile Include="UiCanvas.cpp" />
     <ClCompile Include="LoadingScreen.cpp" />
     <ClCompile Include="GrassRenderer.cpp" />
+    <ClCompile Include="FieldCrops.cpp" />
+    <ClCompile Include="SmithyTrail.cpp" />
+    <ClCompile Include="TerrainLod.cpp" />
+    <ClCompile Include="TerrainRelief.cpp" />
     <ClCompile Include="FireLighting.cpp" />
     <ClCompile Include="MapPreview.cpp" />
+    <ClCompile Include="WorldStream.cpp" />
     <ClCompile Include="PlayerPhysics.cpp" />
     <ClCompile Include="PlayerLocomotion.cpp" />
   </ItemGroup>
@@ -164,6 +183,10 @@
   <ItemGroup>
     <ClInclude Include="MapDoors.h" />
     <ClInclude Include="GrassRenderer.h" />
+    <ClInclude Include="FieldCrops.h" />
+    <ClInclude Include="SmithyTrail.h" />
+    <ClInclude Include="TerrainLod.h" />
+    <ClInclude Include="TerrainRelief.h" />
     <ClInclude Include="FireLighting.h" />
     <ClInclude Include="CloudField.h" />
     <ClInclude Include="GroundDetail.h" />
@@ -177,6 +200,7 @@
     <ClInclude Include="NpcRagdoll.h" />
     <ClInclude Include="UiCanvas.h" />
     <ClInclude Include="MapPreview.h" />
+    <ClInclude Include="WorldStream.h" />
     <ClInclude Include="TerrainData.h" />
     <ClInclude Include="MapTextures.h" />
     <ClInclude Include="Peasants.h" />
@@ -195,7 +219,11 @@
       <GameAsset Include="$(GameAssetsRoot)**\*" Exclude="$(GameAssetsRoot)**\*~;$(GameAssetsRoot).world-export-*\**\*;$(GameAssetsRoot)people\fbx\**\*;$(GameAssetsRoot)people\texture\**\*" />
     </ItemGroup>
     <Copy SourceFiles="@(GameAsset)" DestinationFiles="@(GameAsset->'$(OutDir)assets\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <ItemGroup Condition="Exists('$(GameAssetsRoot)world\chunks\index.bin')">
+      <StaleWorldAsset Include="$(OutDir)assets\world\world.glb;$(OutDir)assets\world\chunks\**\*" Exclude="@(GameAsset->'$(OutDir)assets\%(RecursiveDir)%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <Delete Files="@(StaleWorldAsset)" />
     <Copy SourceFiles="$(GameRepositoryRoot)Plymouth_Editor\Boundary_Roads.png" DestinationFolder="$(OutDir)assets\world" SkipUnchangedFiles="true" Condition="Exists('$(GameRepositoryRoot)Plymouth_Editor\Boundary_Roads.png')" />
-    <Copy SourceFiles="$(ProjectDir)..\assimp-local\bin\assimp-plymouthd.dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'" />
+    <Copy SourceFiles="$(ProjectDir)..\assimp-local\bin\$(GameAssimpName).dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'$(Platform)' == 'x64'" />
   </Target>
 </Project>

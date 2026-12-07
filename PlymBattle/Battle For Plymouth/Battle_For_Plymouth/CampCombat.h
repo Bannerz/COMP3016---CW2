@@ -41,6 +41,7 @@ class CampCombat {
         const aiVector3D& feet;
         aiVector3D forward;
         PlayerLocomotion& locomotion;
+        bool onFoot;
     };
 
     enum class Crime { None, Assault, Murder };
@@ -74,7 +75,7 @@ class CampCombat {
 
     static void pose(MapPreview& map, const NpcCombatant& npc, bool armed);
     bool move(NpcCombatant& npc, const aiVector3D& target, float speed, float dt,
-        const PlayerPhysics& player, bool armed) const;
+        const PlayerPhysics& player, bool armed, bool playerOnFoot) const;
     void updateActor(NpcCombatant& npc, float dt, const Defender& defender, bool armed,
         const PlayerPhysics& player, MapPreview& map, float pursuitSpeed = 2.75f);
     void receiveStrike(NpcCombatant& npc, const Defender& defender, bool armed);
@@ -84,6 +85,11 @@ class CampCombat {
 public:
     void load(MapPreview& map, const PlayerPhysics& player);
     void loadTownGuards(MapPreview& map, const PlayerPhysics& player);
+    template<class Visitor>
+    void visitCombatants(const Visitor& visitor) const {
+        for (const auto& bandit : bandits) visitor(bandit);
+        for (const auto& post : townGuards) visitor(post.fighter);
+    }
     const char* crimeStatus() const;
     void startSwing(PlayerLocomotion& locomotion, bool withSword);
     void cancelSwing() { swinging = false; }

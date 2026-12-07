@@ -2,6 +2,18 @@
 #include "TerrainData.h"
 
 namespace {
+constexpr float npcRadius = 0.32f;
+constexpr float npcHalfHeight = 0.52f;
+
+float distanceToNpcSpineSquared(float x, float z, float low, float high, const physx::PxVec3& npcFeet)
+{
+    const float bottom = npcFeet.y + npcRadius;
+    const float top = bottom + 2.0f * npcHalfHeight;
+    const float gap = std::max({0.0f, bottom - high, low - top});
+    const float dx = x - npcFeet.x, dz = z - npcFeet.z;
+    return dx * dx + dz * dz + gap * gap;
+}
+
 class IgnoreController : public physx::PxQueryFilterCallback {
     const physx::PxRigidActor* controllerActor;
 
@@ -294,7 +306,7 @@ bool PlayerPhysics::createWorldBoundary()
         && wall(centre - PxVec3(0, 0, size.z + thickness), PxBoxGeometry(size.x + thickness, height, thickness));
 }
 
-bool PlayerPhysics::sampleTerrain(float x, float z, float& height) const
+bool PlayerPhysics::sampleTerrain(float x, float z, float& height, float* rockExposure) const
 {
     if (!ground) return false;
     const float row = (x - groundOrigin.x) / groundGeometry.rowScale;
@@ -303,6 +315,43 @@ bool PlayerPhysics::sampleTerrain(float x, float z, float& height) const
         return false;
     }
     height = groundOrigin.y + groundGeometry.heightField->getHeight(row, column) * groundGeometry.heightScale;
+    if (rockExposure) *rockExposure = 0;
+    for (const auto& patch : relief) {
+        float raised, rock = 0;
+        if (patch.sample(x, z, raised, rockExposure ? &rock : nullptr) && raised > height) {
+            height = raised;
+            if (rockExposure) *rockExposure = rock;
+        }
+    }
+    return true;
+}
+
+bool PlayerPhysics::installTerrainRelief(const std::vector<physx::PxVec3>& points,
+    const std::vector<physx::PxU32>& indices, std::vector<TerrainPatch> patches,
+    const std::function<bool()>& uploadSurface)
+{
+    using namespace physx;
+    if (!scene || !relief.empty() || indices.empty()) return false;
+    PxTriangleMeshDesc desc;
+    desc.points.count = static_cast<PxU32>(points.size());
+    desc.points.stride = sizeof(PxVec3);
+    desc.points.data = points.data();
+    desc.triangles.count = static_cast<PxU32>(indices.size() / 3);
+    desc.triangles.stride = 3 * sizeof(PxU32);
+    desc.triangles.data = indices.data();
+    PxTriangleMesh* mesh = PxCreateTriangleMesh(PxCookingParams(physics->getTolerancesScale()), desc,
+        physics->getPhysicsInsertionCallback());
+    if (!mesh) return false;
+    auto* surface = PxCreateStatic(*physics, PxTransform(PxIdentity), PxTriangleMeshGeometry(mesh), *material);
+    mesh->release();
+    if (!surface) return false;
+    if (!uploadSurface()) {
+        surface->release();
+        return false;
+    }
+    scene->addActor(*surface);
+    boxActors.push_back(surface);
+    relief = std::move(patches);
     return true;
 }
 
@@ -328,6 +377,11 @@ void PlayerPhysics::terrainHeightRange(float x, float z, float span, float& low,
             low = std::min(low, y);
             high = std::max(high, y);
         }
+    }
+    for (const auto& patch : relief) {
+        if (x + span >= patch.minX && x <= patch.minX + (patch.width - 1) * patch.step &&
+            z + span >= patch.minZ && z <= patch.minZ + (patch.depth - 1) * patch.step)
+            high = std::max(high, patch.maximum);
     }
 }
 
@@ -487,6 +541,8 @@ bool PlayerPhysics::start(const char* terrainPath, const char* collidersPath,
     capsule.material = material;
     controller = manager->createController(capsule);
     if (!controller) return false;
+    npcObstacles = manager->createObstacleContext();
+    if (!npcObstacles) return false;
 
     // Start above the exported farm spawn and let the capsule settle.
     controller->setFootPosition(PxExtendedVec3(-560.0, 10.5, -190.0));
@@ -522,6 +578,12 @@ bool PlayerPhysics::trySetFeet(const physx::PxVec3& position, float maximumDrop)
         below, PxHitFlag::eDEFAULT, query, &filter) || below.block.hadInitialOverlap()) {
         return false;
     }
+    const float separation = geometry.radius + capsule->getContactOffset() + npcRadius;
+    for (const auto& npc : npcBodies) {
+        if (npc.handle != PX_INVALID_OBSTACLE_HANDLE && distanceToNpcSpineSquared(position.x, position.z,
+            pose.p.y - geometry.halfHeight - below.block.distance, pose.p.y + geometry.halfHeight,
+            npc.feet) < separation * separation) return false;
+    }
 
     if (!controller->setFootPosition(PxExtendedVec3(position.x, position.y, position.z))) {
         return false;
@@ -530,6 +592,46 @@ bool PlayerPhysics::trySetFeet(const physx::PxVec3& position, float maximumDrop)
     grounded = false;
     verticalSpeed = 0.0f;
     return true;
+}
+
+void PlayerPhysics::syncNpcBodies(const std::vector<NpcBody>& bodies)
+{
+    using namespace physx;
+    if (!npcObstacles) return;
+    // Controller obstacles block movement without entering scene raycasts or ragdoll simulation.
+    for (const auto& body : bodies) {
+        if (body.actor >= npcBodies.size()) npcBodies.resize(body.actor + 1);
+        auto& entry = npcBodies[body.actor];
+        entry.seen = true;
+        if (entry.handle != PX_INVALID_OBSTACLE_HANDLE && entry.feet == body.feet) continue;
+        entry.feet = body.feet;
+        PxCapsuleObstacle capsule;
+        capsule.mPos = PxExtendedVec3(body.feet.x, body.feet.y + npcRadius + npcHalfHeight, body.feet.z);
+        capsule.mRot = PxQuat(PxHalfPi, PxVec3(0, 0, 1));
+        capsule.mRadius = npcRadius;
+        capsule.mHalfHeight = npcHalfHeight;
+        if (entry.handle == PX_INVALID_OBSTACLE_HANDLE) entry.handle = npcObstacles->addObstacle(capsule);
+        else npcObstacles->updateObstacle(entry.handle, capsule);
+    }
+    for (auto& body : npcBodies) {
+        if (!body.seen && body.handle != PX_INVALID_OBSTACLE_HANDLE) {
+            npcObstacles->removeObstacle(body.handle);
+            body.handle = PX_INVALID_OBSTACLE_HANDLE;
+        }
+        body.seen = false;
+    }
+}
+
+bool PlayerPhysics::npcMoveClear(const physx::PxVec3& from, const physx::PxVec3& to) const
+{
+    const auto* capsule = static_cast<const physx::PxCapsuleController*>(controller);
+    const auto centre = capsule->getPosition();
+    const float half = capsule->getHeight() * 0.5f;
+    const float low = static_cast<float>(centre.y) - half, high = static_cast<float>(centre.y) + half;
+    const float x = static_cast<float>(centre.x), z = static_cast<float>(centre.z);
+    const float separation = capsule->getRadius() + capsule->getContactOffset() + npcRadius;
+    const float next = distanceToNpcSpineSquared(x, z, low, high, to);
+    return next >= separation * separation || next >= distanceToNpcSpineSquared(x, z, low, high, from);
 }
 
 void PlayerPhysics::update(float vx, float vz, bool jump, float dt)
@@ -555,14 +657,14 @@ void PlayerPhysics::update(float vx, float vz, bool jump, float dt)
         const bool followingGround = grounded && verticalSpeed <= 0.0f && !jump;
         PxControllerCollisionFlags hit = controller->move(
             travel,
-            minimumMove, step, PxControllerFilters());
+            minimumMove, step, PxControllerFilters(), npcObstacles);
 
         // Gravity alone drops less than a sprinting capsule travels down a slope.
         const float horizontal = std::sqrt(travel.x * travel.x + travel.z * travel.z);
         if (followingGround && horizontal > minimumMove &&
             !hit.isSet(PxControllerCollisionFlag::eCOLLISION_DOWN)) {
             const float snap = std::min(0.16f, horizontal * 0.85f + 0.015f);
-            hit |= controller->move(PxVec3(0, -snap, 0), minimumMove, step, PxControllerFilters());
+            hit |= controller->move(PxVec3(0, -snap, 0), minimumMove, step, PxControllerFilters(), npcObstacles);
         }
         grounded = hit.isSet(PxControllerCollisionFlag::eCOLLISION_DOWN);
         if (grounded && verticalSpeed < 0.0f) verticalSpeed = 0.0f;
@@ -602,6 +704,7 @@ bool PlayerPhysics::isGrounded() const
 
 PlayerPhysics::~PlayerPhysics()
 {
+    if (npcObstacles) npcObstacles->release();
     if (manager) manager->release();
     if (ground) ground->release();
 

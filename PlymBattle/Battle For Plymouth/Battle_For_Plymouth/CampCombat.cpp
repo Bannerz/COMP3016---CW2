@@ -204,7 +204,7 @@ void CampCombat::pose(MapPreview& map, const NpcCombatant& npc, bool armed)
 }
 
 bool CampCombat::move(NpcCombatant& npc, const aiVector3D& target, float speed, float dt,
-    const PlayerPhysics& player, bool armed) const
+    const PlayerPhysics& player, bool armed, bool playerOnFoot) const
 {
     const float distance = distanceXZ(target, npc.position);
     if (distance < 0.12f) return false;
@@ -227,6 +227,8 @@ bool CampCombat::move(NpcCombatant& npc, const aiVector3D& target, float speed, 
             }))) continue;
         if (!player.sampleStandingGround(next.x, next.z, next.y, true) ||
             std::abs(next.y - npc.position.y) > 0.35f) continue;
+        if (playerOnFoot && !player.npcMoveClear({npc.position.x, npc.position.y, npc.position.z},
+            {next.x, next.y, next.z})) continue;
         if (armed && !player.clearMeleePath({npc.position.x, npc.position.y + 1.0f, npc.position.z},
             {next.x, next.y + 1.0f, next.z})) continue;
         npc.position = next;
@@ -394,13 +396,13 @@ void CampCombat::updateActor(NpcCombatant& npc, float dt, const Defender& defend
     bool walking = false;
     if (npc.reaction == Reaction::Peaceful) {
         npc.windup = 0.0f;
-        walking = move(npc, npc.home, 1.45f, dt, player, armed);
+        walking = move(npc, npc.home, 1.45f, dt, player, armed, defender.onFoot);
     } else if (npc.flinch <= 0.0f && !defeated()) {
         if (npc.reaction == Reaction::Flee) {
             const auto away = npc.position - feet;
             const aiVector3D target = away.SquareLength() > 0.01f ?
                 npc.position + away : npc.position + aiVector3D(0.0f, 0.0f, 1.0f);
-            walking = move(npc, target, 4.2f, dt, player, armed);
+            walking = move(npc, target, 4.2f, dt, player, armed, defender.onFoot);
         } else {
             const float distance = distanceXZ(feet, npc.position);
             npc.yaw = std::atan2(feet.x - npc.position.x, feet.z - npc.position.z);
@@ -417,7 +419,7 @@ void CampCombat::updateActor(NpcCombatant& npc, float dt, const Defender& defend
                     }
                 }
             } else if (distance > (armed ? 1.47f : 1.23f)) {
-                walking = move(npc, feet, pursuitSpeed, dt, player, armed);
+                walking = move(npc, feet, pursuitSpeed, dt, player, armed, defender.onFoot);
             } else if (npc.recovery <= 0.0f) {
                 npc.leftPunch = !npc.leftPunch;
                 npc.windup = windupTime;
@@ -451,7 +453,7 @@ void CampCombat::update(float dt, bool onFoot, const aiVector3D& feet, float eye
     hitFlash = std::max(0.0f, hitFlash - dt);
     blockedFlash = std::max(0.0f, blockedFlash - dt);
     guardBreak = std::max(0.0f, guardBreak - dt);
-    const Defender defender{feet, {std::sin(yaw), 0.0f, -std::cos(yaw)}, locomotion};
+    const Defender defender{feet, {std::sin(yaw), 0.0f, -std::cos(yaw)}, locomotion, onFoot};
     if (swinging) {
         const auto& attack = swordSwing ? sword : fist;
         const float previous = swingElapsed;

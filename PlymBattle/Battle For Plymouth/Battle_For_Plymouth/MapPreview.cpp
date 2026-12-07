@@ -193,6 +193,7 @@ void MapPreview::collectNodes(const aiNode* node, const aiMatrix4x4& parent, uns
         const bool waterwheel = nodeName.find("Waterwheel_and_axle") != std::string::npos;
         if (waterwheel || nodeName.find("Wind_Sails_and_shaft") != std::string::npos) {
             millRotors.push_back({placements.size(), waterwheel});
+            placement.rotating = true;
             meshes[meshIndex].castsShadow = false;
         }
         if (moored) {
@@ -258,6 +259,35 @@ void MapPreview::loadWaterDepth(const char* terrainPath)
         terrain.minX - 0.5f * terrain.stepX, terrain.minZ - 0.5f * terrain.stepZ,
         1.0f / (terrain.width * terrain.stepX), 1.0f / (terrain.depth * terrain.stepZ));
     glProgramUniform1i(shaderProgram, glGetUniformLocation(shaderProgram, "uWaterTerrainReady"), 1);
+
+    const float spanX = (terrain.width - 1) * terrain.stepX, spanZ = (terrain.depth - 1) * terrain.stepZ;
+    for (std::size_t i = 0; i < placements.size(); ++i) {
+        const auto& placement = placements[i];
+        if (meshes[placement.meshIndex].surface.mode != PaintedGround) continue;
+        const auto& bounds = placement.bounds;
+        constexpr float tolerance = .12f;
+        if (std::abs(bounds.centre.x - bounds.half.x - terrain.minX) > tolerance ||
+            std::abs(bounds.centre.z - bounds.half.z - terrain.minZ) > tolerance ||
+            std::abs(2.0f * bounds.half.x - spanX) > tolerance ||
+            std::abs(2.0f * bounds.half.z - spanZ) > tolerance) continue;
+        const float paint[] = {terrain.minX, terrain.minZ, 1.0f / spanX, 1.0f / spanZ};
+        if (terrainLod.create(shaderProgram, terrain, paint)) {
+            terrainPlacement = i;
+            const auto references = std::count_if(placements.begin(), placements.end(), [&](const Placement& other) {
+                return other.meshIndex == placement.meshIndex;
+            });
+            if (references == 1) {
+                auto& mesh = meshes[placement.meshIndex];
+                glDeleteVertexArrays(1, &mesh.vao);
+                glDeleteBuffers(1, &mesh.vbo);
+                glDeleteBuffers(1, &mesh.ebo);
+                mesh.vao = mesh.vbo = mesh.ebo = 0;
+                mesh.groundTiles.clear();
+            }
+            ++staticShadowRevision;
+        }
+        break;
+    }
 }
 
 bool MapPreview::loadFoliageCard(Mesh& card, const wchar_t* path, TextureMode mode)
@@ -405,15 +435,30 @@ bool MapPreview::loadInstances(const char* path, const std::vector<aiMatrix4x4>&
 
 bool MapPreview::upload(const aiScene* scene,
     const std::function<bool(unsigned, unsigned)>& progress,
-    const std::vector<aiMatrix4x4>& transforms, std::vector<AnimatedActor>* actors)
+    const std::vector<aiMatrix4x4>& transforms, std::vector<AnimatedActor>* actors,
+    MapTextures::SharedImages* sharedImages, const std::vector<PackedPlacement>* packed)
 {
     if (!scene || !scene->mRootNode) return false;
-    MapTextures textureLoader;
+    std::vector<const aiNode*> prototypes;
+    if (packed) {
+        for (const auto& placement : *packed) {
+            if (placement.prototype >= scene->mNumMeshes) return false;
+            if (placement.prototype >= prototypes.size()) prototypes.resize(placement.prototype + 1);
+            auto& node = prototypes[placement.prototype];
+            if (!node) {
+                const auto name = "Prototype " + std::to_string(placement.prototype);
+                node = scene->mRootNode->FindNode(name.c_str());
+                if (!node || !node->mNumMeshes) return false;
+            }
+        }
+    }
+    MapTextures textureLoader(sharedImages);
     std::size_t authoredMeshes = 0;
     std::size_t fallbackMeshes = 0;
     const auto meshOffset = static_cast<unsigned>(meshes.size());
     const auto firstPlacement = placements.size();
     const auto firstAnimated = animatedPlacements.size();
+    GLuint reliefPaint = 0;
     meshes.resize(meshOffset + scene->mNumMeshes);
     for (unsigned i = 0; i < scene->mNumMeshes; ++i) {
         if (progress && i % 12 == 0 && !progress(i, scene->mNumMeshes)) return false;
@@ -434,7 +479,8 @@ bool MapPreview::upload(const aiScene* scene,
             meshName[variantOffset] >= '1' && meshName[variantOffset] <= '3')
             mesh.bushVariant = meshName[variantOffset] - '1';
         const bool wildflower = name.find("Wildflower cutout |") == 0;
-        mesh.tree = name.find("Tree leaves |") == 0 || name.find("Tree bark |") == 0 ||
+        const bool fieldSapling = name.find("Tree leaves | Field boundary sapling") == 0;
+        mesh.tree = (!fieldSapling && name.find("Tree leaves |") == 0) || name.find("Tree bark |") == 0 ||
             name.find("Woodland | supplied ") == 0;
         if (wildflower) mesh.detailDrawDistance = 118.0f;
         else if (name.find("Detail foliage | supplied ") == 0) mesh.detailDrawDistance = 245.0f;
@@ -442,9 +488,15 @@ bool MapPreview::upload(const aiScene* scene,
         if (meshName.find("Woodland ground leaves") == 0) mesh.woodlandDrawDistance = 100.0f;
         const bool ocean = name.find("Muted estuarine water") == 0;
         const bool stream = name.find("Freshwater stream") == 0;
+        const bool relief = name == "Plymouth ground | relief";
         mesh.castsShadow = !ocean && !stream && !wildflower;
         unsigned uvChannel = 0;
-        const auto texture = ocean || stream ? 0 : textureLoader.authored(*scene, *source, uvChannel, textures);
+        if (relief && !reliefPaint) {
+            float region[4];
+            reliefPaint = groundPaint(region);
+        }
+        const auto texture = relief ? reliefPaint : ocean || stream ? 0 :
+            textureLoader.authored(*scene, *source, uvChannel, textures);
         if (ocean || stream) {
             mesh.surface = {0, ocean ? Ocean : Stream};
         } else if (texture) {
@@ -452,6 +504,7 @@ bool MapPreview::upload(const aiScene* scene,
             if (wildflower || name.find("Tree leaves |") == 0) mode = TreeLeaves;
             if (name.find("Tree bark |") == 0) mode = TreeBark;
             if (name.find("Plymouth terrain | painted ground") == 0) mode = PaintedGround;
+            if (relief) mode = TerrainReliefGround;
             if (name.find("Hoe limestone |") == 0) mode = Limestone;
             mesh.surface = {texture, mode};
             ++authoredMeshes;
@@ -471,7 +524,7 @@ bool MapPreview::upload(const aiScene* scene,
 
         // Preserve the normals on terrain, natural rock and standalone models.
         const bool useSurfaceNormals = source->HasNormals() &&
-            (!transforms.empty() || mesh.surface.mode == PaintedGround || mesh.surface.mode == Limestone ||
+            (!transforms.empty() || relief || mesh.surface.mode == PaintedGround || mesh.surface.mode == Limestone ||
                 mesh.surface.mode == TreeBark || mesh.surface.mode == StreamBank ||
                 name.find("Hayrick | layered straw") == 0);
         const int components = useSurfaceNormals ? 11 : 8;
@@ -557,6 +610,19 @@ bool MapPreview::upload(const aiScene* scene,
     }
 
     // Copy the placement data before the local importer releases its scene.
+    if (packed) {
+        for (const auto& placement : *packed) {
+            const auto& node = *prototypes[placement.prototype];
+            for (unsigned i = 0; i < node.mNumMeshes; ++i) {
+                const unsigned meshIndex = meshOffset + node.mMeshes[i];
+                const auto& model = placement.transform;
+                placements.push_back({meshIndex, model, model, transformBounds(meshes[meshIndex].bounds, model)});
+            }
+        }
+        indexMap();
+        ++staticShadowRevision;
+        return placements.size() > firstPlacement;
+    }
     if (!transforms.empty()) {
         for (const auto& transform : transforms) {
             const auto first = animatedPlacements.size();
@@ -748,18 +814,23 @@ void MapPreview::setDoorAngle(const std::string& nodeName, const aiVector3D& hin
 
 GLuint MapPreview::groundPaint(float (&region)[4]) const
 {
+    const Placement* terrain = nullptr;
+    float area = 0.0f;
     for (const Placement& placement : placements) {
         const Mesh& mesh = meshes[placement.meshIndex];
         if (mesh.surface.mode != PaintedGround || !mesh.indexCount) continue;
         const auto& b = placement.bounds;
-        if (b.half.x <= 0.0f || b.half.z <= 0.0f) return 0;
-        region[0] = b.centre.x - b.half.x;
-        region[1] = b.centre.z - b.half.z;
-        region[2] = 1.0f / (2.0f * b.half.x);
-        region[3] = 1.0f / (2.0f * b.half.z);
-        return mesh.surface.texture;
+        if (b.half.x * b.half.z <= area) continue;
+        area = b.half.x * b.half.z;
+        terrain = &placement;
     }
-    return 0;
+    if (!terrain) return 0;
+    const auto& b = terrain->bounds;
+    region[0] = b.centre.x - b.half.x;
+    region[1] = b.centre.z - b.half.z;
+    region[2] = 1.0f / (2.0f * b.half.x);
+    region[3] = 1.0f / (2.0f * b.half.z);
+    return meshes[terrain->meshIndex].surface.texture;
 }
 
 void MapPreview::drawShadows(GLint modelLocation, const aiMatrix4x4& lightClip, bool includeDoors) const
@@ -768,6 +839,7 @@ void MapPreview::drawShadows(GLint modelLocation, const aiMatrix4x4& lightClip, 
     GLuint leafTexture = 0;
     glUniform1i(mapModeLocation, ColourOnly);
     const auto drawCaster = [&](const Placement& placement) {
+        if (terrainLod.ready() && &placement == &placements[terrainPlacement]) return;
         if (placement.moored) return;
         if (!includeDoors && placement.doorLeaf) return;
         const Mesh& mesh = meshes[placement.meshIndex];
@@ -792,6 +864,12 @@ void MapPreview::drawShadows(GLint modelLocation, const aiMatrix4x4& lightClip, 
             }
         }
     };
+    if (terrainLod.ready()) {
+        const float width = std::sqrt(lightClip.a1 * lightClip.a1 + lightClip.a2 * lightClip.a2 + lightClip.a3 * lightClip.a3);
+        terrainLod.draw([&](const aiVector3D& centre, const aiVector3D& half) {
+            return intersectsLightBox({centre, half}, lightClip);
+        }, {}, width < 1.0f / 200.0f ? 2 : 1);
+    }
     visitPlacements([&](const Bounds& b) { return intersectsLightBox(b, lightClip); }, drawCaster);
     glUniform1i(mapModeLocation, ColourOnly);
     glActiveTexture(GL_TEXTURE1); // ShadowMap binds the finished depth image here.
@@ -889,9 +967,18 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
         bindMaterial(mesh);
         uploadModel(modelLocation, placement.transform);
         glBindVertexArray(mesh.vao);
-        glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+        if (mesh.groundTiles.empty()) {
+            glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+            return;
+        }
+        for (const auto& tile : mesh.groundTiles) {
+            if (!visible(transformBounds(tile.bounds, placement.transform))) continue;
+            glDrawElements(GL_TRIANGLES, tile.indexCount, GL_UNSIGNED_INT,
+                reinterpret_cast<const void*>(tile.firstIndex * sizeof(unsigned)));
+        }
     };
     const auto drawVisible = [&](const Placement& placement) {
+        if (terrainLod.ready() && &placement == &placements[terrainPlacement]) return;
         const Mesh& mesh = meshes[placement.meshIndex];
         const auto mode = mesh.surface.mode;
         const bool landscape = mode == PaintedGround || mode == Ocean || mode == Stream;
@@ -905,6 +992,29 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
         if (batch.empty()) activeMeshes.push_back(placement.meshIndex);
         batch.push_back(instanceRows(placement.transform));
     };
+    const auto flushBatches = [&] {
+        if (activeMeshes.empty()) return;
+        frameMatrices.clear();
+        for (const auto m : activeMeshes) {
+            const auto& batch = visibleByMesh[m];
+            frameMatrices.insert(frameMatrices.end(), batch.begin(), batch.end());
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, mapInstanceBuffer);
+        glBufferData(GL_ARRAY_BUFFER, frameMatrices.size() * sizeof(WoodlandMatrix),
+            frameMatrices.data(), GL_STREAM_DRAW);
+        glUniform1i(mapInstanceLocation, 1);
+        std::size_t first = 0;
+        for (const auto m : activeMeshes) {
+            auto& batch = visibleByMesh[m];
+            bindMaterial(meshes[m]);
+            drawInstances(meshes[m], mapInstanceBuffer, first, static_cast<GLsizei>(batch.size()));
+            for (GLuint attribute = 9; attribute < 12; ++attribute) glDisableVertexAttribArray(attribute);
+            first += batch.size();
+            batch.clear();
+        }
+        glUniform1i(mapInstanceLocation, 0);
+        activeMeshes.clear();
+    };
 
     // Occlusion is valid only for the same pixel projection and static depth.
     // Skip the query pass while moving and keep using frustum culling.
@@ -916,37 +1026,42 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
     }
     const bool queryEnabled = sameView && viewRevision != 0 && width > 0 && height > 0 &&
         queryPassLocation >= 0 && queryVao;
+    if (terrainLod.ready()) {
+        bindMaterial(meshes[placements[terrainPlacement].meshIndex]);
+        terrainLod.draw([&](const aiVector3D& centre, const aiVector3D& half) {
+            return visible({centre, half});
+        }, eye);
+    }
     for (const auto i : loosePlacements) drawVisible(placements[i]);
     std::vector<std::size_t> cellsToQuery;
+    std::vector<std::size_t> distantCells;
     for (std::size_t i = 0; i < mapCells.size(); ++i) {
         auto& cell = mapCells[i];
         if (!visible(cell.bounds, sceneryDistance)) continue;
         const auto delta = cell.bounds.centre - eye;
         // Nearby cells supply occluders and may intersect the near clip plane.
-        if (delta * forward < 100.0f + cell.bounds.half.Length() || queryPassLocation < 0) {
-            for (const auto index : cell.indices) drawVisible(placements[index]);
+        if (!queryEnabled || delta * forward < 100.0f + cell.bounds.half.Length()) {
+            for (const auto index : cell.indices) batchVisible(placements[index]);
             continue;
         }
-        if (queryEnabled) {
-            if (cell.pendingView) {
-                GLuint available = GL_FALSE;
-                glGetQueryObjectuiv(cellQueries[i], GL_QUERY_RESULT_AVAILABLE, &available);
-                if (available) {
-                    if (cell.pendingView == viewRevision) {
-                        GLuint samples = GL_FALSE;
-                        glGetQueryObjectuiv(cellQueries[i], GL_QUERY_RESULT, &samples);
-                        cell.resultView = viewRevision;
-                        cell.occluded = samples == GL_FALSE;
-                    }
-                    cell.pendingView = 0;
+        if (cell.pendingView) {
+            GLuint available = GL_FALSE;
+            glGetQueryObjectuiv(cellQueries[i], GL_QUERY_RESULT_AVAILABLE, &available);
+            if (available) {
+                if (cell.pendingView == viewRevision) {
+                    GLuint samples = GL_FALSE;
+                    glGetQueryObjectuiv(cellQueries[i], GL_QUERY_RESULT, &samples);
+                    cell.resultView = viewRevision;
+                    cell.occluded = samples == GL_FALSE;
                 }
+                cell.pendingView = 0;
             }
-            if (!cell.pendingView && cell.resultView != viewRevision) cellsToQuery.push_back(i);
-            if (cell.resultView == viewRevision && cell.occluded) continue;
         }
-        for (const auto index : cell.indices) batchVisible(placements[index]);
+        if (!cell.pendingView && cell.resultView != viewRevision) cellsToQuery.push_back(i);
+        if (cell.resultView != viewRevision || !cell.occluded) distantCells.push_back(i);
     }
     if (!cellsToQuery.empty()) {
+        flushBatches(); // Build opaque near depth before testing distant cells.
         glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
         glDepthMask(GL_FALSE);
         glUniform1i(queryPassLocation, 1);
@@ -965,37 +1080,21 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glDepthMask(GL_TRUE);
     }
+    for (const auto i : distantCells)
+        for (const auto index : mapCells[i].indices) batchVisible(placements[index]);
     // Moving geometry cannot contribute depth to a cached occlusion result.
     for (const auto i : movingPlacements) batchVisible(placements[i]);
-    if (!activeMeshes.empty()) {
-        // Stream visible transforms once, then draw each shared mesh once.
-        frameMatrices.clear();
-        for (const auto m : activeMeshes) {
-            const auto& batch = visibleByMesh[m];
-            frameMatrices.insert(frameMatrices.end(), batch.begin(), batch.end());
-        }
-        glBindBuffer(GL_ARRAY_BUFFER, mapInstanceBuffer);
-        glBufferData(GL_ARRAY_BUFFER, frameMatrices.size() * sizeof(WoodlandMatrix),
-            frameMatrices.data(), GL_STREAM_DRAW);
-        glUniform1i(mapInstanceLocation, 1);
-        std::size_t first = 0;
-        for (const auto m : activeMeshes) {
-            auto& batch = visibleByMesh[m];
-            bindMaterial(meshes[m]);
-            drawInstances(meshes[m], mapInstanceBuffer, first, static_cast<GLsizei>(batch.size()));
-            // This VAO is also used by ordinary and shadow draws after the stream is resized.
-            for (GLuint attribute = 9; attribute < 12; ++attribute) glDisableVertexAttribArray(attribute);
-            first += batch.size();
-            batch.clear();
-        }
-        glUniform1i(mapInstanceLocation, 0);
-        activeMeshes.clear();
-    }
+    flushBatches();
     for (auto i = indexedPlacements; i < placements.size(); ++i) drawVisible(placements[i]);
     if (!animatedPlacements.empty()) {
         glUniform1i(skinnedLocation, 1);
         for (const auto& instance : animatedPlacements) {
-            if (!instance.active || !visible(instance.model.bounds, sceneryDistance)) continue;
+            if (!instance.active) continue;
+            const auto& bounds = instance.model.bounds;
+            // Poses can extend beyond the rest mesh bounds. Let the GPU clip close actors.
+            const float closeRange = bounds.half.Length() + 2.0f;
+            if ((bounds.centre - eye).SquareLength() > closeRange * closeRange &&
+                !visible(bounds, sceneryDistance)) continue;
             const Mesh& mesh = meshes[instance.model.meshIndex];
             uploadPose(instance, mesh);
             drawPlacement(instance.model, mesh);
@@ -1078,6 +1177,8 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
 
 void MapPreview::release()
 {
+    terrainLod.release();
+    terrainPlacement = static_cast<std::size_t>(-1);
     glDeleteVertexArrays(1, &forestCard.vao);
     glDeleteBuffers(1, &forestCard.vbo);
     glDeleteBuffers(1, &forestCard.ebo);
@@ -1102,18 +1203,9 @@ void MapPreview::release()
 
 void MapPreview::indexMap()
 {
-    // Large surfaces and moving door leaves use their actual bounds each frame.
-    std::vector<bool> moving(placements.size(), false);
-    for (const auto& door : doorPlacements)
-        for (const auto index : door.second) moving[index] = true;
-    for (const auto& rotor : millRotors) moving[rotor.placement] = true;
+    // Streaming adds placements to existing cells without rebuilding their indices.
     constexpr float cellSize = 64.0f;
-    std::map<std::pair<int, int>, std::vector<std::size_t>> cells;
-    loosePlacements.clear();
-    movingPlacements.clear();
-    waterPlacements.clear();
-    mapCells.clear();
-    for (std::size_t i = 0; i < placements.size(); ++i) {
+    for (std::size_t i = indexedPlacements; i < placements.size(); ++i) {
         if (placements[i].replaced) continue;
         const auto mode = meshes[placements[i].meshIndex].surface.mode;
         if (mode == Ocean || mode == Stream) {
@@ -1121,7 +1213,8 @@ void MapPreview::indexMap()
             continue;
         }
         const auto& b = placements[i].bounds;
-        if (moving[i] || placements[i].moored || mode == FireAmber || mode == FireGold) {
+        if (placements[i].doorLeaf || placements[i].rotating || placements[i].moored ||
+            mode == FireAmber || mode == FireGold) {
             movingPlacements.push_back(i);
             continue;
         }
@@ -1129,25 +1222,29 @@ void MapPreview::indexMap()
             loosePlacements.push_back(i);
             continue;
         }
-        cells[{int(std::floor(b.centre.x / cellSize)), int(std::floor(b.centre.z / cellSize))}].push_back(i);
-    }
-    for (auto& item : cells) {
-        auto& indices = item.second;
-        auto low = placements[indices.front()].bounds.centre;
-        auto high = low;
-        for (const auto i : indices) {
-            const auto& b = placements[i].bounds;
+        const auto key = std::make_pair(int(std::floor(b.centre.x / cellSize)),
+            int(std::floor(b.centre.z / cellSize)));
+        const auto item = mapCellIndices.emplace(key, mapCells.size());
+        if (item.second) {
+            mapCells.push_back({b, {i}});
+        } else {
+            auto& cell = mapCells[item.first->second];
+            auto low = cell.bounds.centre - cell.bounds.half;
+            auto high = cell.bounds.centre + cell.bounds.half;
             includePoint(low, high, b.centre - b.half);
             includePoint(low, high, b.centre + b.half);
+            cell.bounds = {(low + high) * .5f, (high - low) * .5f};
+            cell.indices.push_back(i);
         }
-        mapCells.push_back({{(low + high) * 0.5f, (high - low) * 0.5f}, std::move(indices)});
     }
+    if (indexedPlacements != placements.size()) ++viewRevision;
     indexedPlacements = placements.size();
     visibleByMesh.resize(meshes.size());
     if (!mapInstanceBuffer) glGenBuffers(1, &mapInstanceBuffer);
-    glDeleteQueries(static_cast<GLsizei>(cellQueries.size()), cellQueries.data());
+    const auto oldQueries = cellQueries.size();
     cellQueries.resize(mapCells.size());
-    glGenQueries(static_cast<GLsizei>(cellQueries.size()), cellQueries.data());
+    if (cellQueries.size() > oldQueries)
+        glGenQueries(static_cast<GLsizei>(cellQueries.size() - oldQueries), cellQueries.data() + oldQueries);
     if (!queryVao) glGenVertexArrays(1, &queryVao);
 }
 

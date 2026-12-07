@@ -249,12 +249,13 @@ class MapDoors {
 
     void update(float deltaTime, MapPreview& map, PlayerPhysics& player)
     {
-        const float doorSpeed = 1.8f;
+        if (deltaTime <= 0.0f) return;
+        const float maximumStep = 1.8f * deltaTime;
 
         for (auto& doorway : doorways) {
             for (auto& leaf : doorway.leaves) {
                 const float difference = leaf.targetAngle - leaf.currentAngle;
-                const float maximumStep = doorSpeed * deltaTime;
+                if (difference == 0.0f) continue;
 
                 if (std::abs(difference) <= maximumStep) {
                     leaf.currentAngle = leaf.targetAngle;

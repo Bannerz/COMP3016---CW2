@@ -12,6 +12,7 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector
 
 from landscape_polish import mask_sampler
+from boundary_saplings import BoundarySaplings, planning_matrix
 
 
 CLEARANCE = 0.16
@@ -61,23 +62,18 @@ class Clearance:
         return None
 
 
-def hedge_mesh(name, seed, height, width):
+def hedge_mesh(name, seed, height, width, saplings=None):
+    # Preserve the original module envelopes so old placements and gap checks stay valid.
+    if saplings is None:
+        saplings = BoundarySaplings()
     rng = Random(seed)
-    vertices, faces, colours = [], [], []
-    leaf = ((.061, .105, .022), (.105, .166, .035), (.153, .218, .051), (.197, .257, .065))
-
-    def face(points, colour):
-        start = len(vertices)
-        vertices.extend(points)
-        faces.append(tuple(range(start, len(vertices))))
-        colours.extend((*colour, 1) for _ in points)
+    vertices = []
 
     # Wood and foliage are modelled separately so the bottom has visible stems.
-    bark = (.086, .055, .026)
     def stem(start, tip, radius):
         section = [Vector((math.cos(i*math.tau/4), math.sin(i*math.tau/4), 0)) * radius for i in range(4)]
         for a, b in zip(section, section[1:] + section[:1]):
-            face((start + a, start + b, tip + b*.28, tip + a*.28), bark)
+            vertices.extend((start + a, start + b, tip + b*.28, tip + a*.28))
 
     for x in (-.72, -.44, -.09, .26, .58, .78):
         start = Vector((x, rng.uniform(-.12, .12), 0))
@@ -101,24 +97,12 @@ def hedge_mesh(name, seed, height, width):
         tip = Vector((math.cos(angle), math.sin(angle), rng.uniform(-.85, .85))).normalized()
         length = rng.uniform(.092, .220)
         half_leaf = tip.cross(Vector((0, 0, 1))).normalized() * length * .53
-        tint = rng.choice(leaf)
-        face((origin - tip*length*.40, origin + half_leaf,
-              origin + tip*length*.60 + Vector((0, 0, .022)), origin - half_leaf), tint)
+        rng.randrange(4)  # Preserve the original footprint seed sequence.
+        vertices.extend((origin - tip*length*.40, origin + half_leaf,
+                         origin + tip*length*.60 + Vector((0, 0, .022)), origin - half_leaf))
 
-    mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata(vertices, [], faces)
-    attr = mesh.color_attributes.new(name='Hedge foliage', type='BYTE_COLOR', domain='POINT')
-    attr.data.foreach_set('color', [channel for colour in colours for channel in colour])
-    material = bpy.data.materials.get('Field hedge leaves')
-    if material is None:
-        material = bpy.data.materials.new('Field hedge leaves')
-        material.use_nodes = True
-        colour = material.node_tree.nodes.new('ShaderNodeVertexColor')
-        colour.layer_name = attr.name
-        material.node_tree.links.new(colour.outputs['Color'],
-                                     material.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
-    mesh.materials.append(material)
-    return mesh, corner_points(*bounds(vertices))
+    low, high = bounds(vertices)
+    return saplings.fit_bounds(name, low, high), corner_points(low, high)
 
 
 def index_woodland(path, clearance):
@@ -256,7 +240,8 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
     index_woodland(woodland, clearance)
 
     use_layout = layout is not None and layout.get('editor_has_hedgerows')
-    variants = [] if use_layout else [hedge_mesh(*variant) for variant in HEDGE_VARIANTS]
+    saplings = BoundarySaplings()
+    variants = [] if use_layout else [hedge_mesh(*variant, saplings) for variant in HEDGE_VARIANTS]
     collection = bpy.data.collections.new('Field hedgerows')
     world.collection.children.link(collection)
     road = mask_sampler(terrain, roads)
@@ -276,6 +261,7 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
         obj['collision_kind'] = 'none'
         clearance.add(box, clearance_owner or boundary, 'other hedge')
         sections.append({'name': obj.name, 'guide' if inferred else 'wall': boundary, 'model': mesh.name,
+                         'source_model': mesh.get('field_boundary_source', mesh.name),
                          'bounds': box, 'matrix': [list(row) for row in matrix]})
 
     def clear_route(matrix, box):
@@ -301,7 +287,7 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
             if wall is None:
                 rejected['missing wall'] += 1
                 continue
-            matrix = marker.matrix_world.copy()
+            matrix = planning_matrix(marker)
             if not seat(matrix):
                 rejected['terrain'] += 1
                 continue
@@ -315,7 +301,7 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
                     or clearance.obstruction(box, wall.name) or not clear_route(matrix, box)):
                 rejected['edited placement without clearance'] += 1
                 continue
-            add_section(marker.get('editor_field_hedge_name',marker.name), wall.name, marker.data, matrix, box)
+            add_section(marker.get('editor_field_hedge_name',marker.name), wall.name, saplings.fit(marker.data), matrix, box)
             accepted[wall.name].append((corners,axes))
 
     for wall in sorted(walls, key=lambda obj: obj.name) if not use_layout else ():
@@ -404,7 +390,7 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
                for centre,other,other_axes in accepted[guide]):
             rejected['inferred bend spacing'] += 1
             return
-        add_section(name, guide, mesh, matrix, box, inferred=True, clearance_owner=owner)
+        add_section(name, guide, saplings.fit(mesh), matrix, box, inferred=True, clearance_owner=owner)
         accepted[guide].append((matrix.translation.copy(),corners,axes))
 
     if guides and layout.get('editor_has_inferred_hedgerows'):
@@ -417,14 +403,14 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
             if not guide or not marker.get('editor_enabled',True):
                 continue
             place_inferred(marker.get('editor_field_hedge_name',marker.name),guide,marker.data,
-                           [Vector(p) for p in marker.bound_box],marker.matrix_world.copy())
+                           [Vector(p) for p in marker.bound_box],planning_matrix(marker))
     elif guides:
         hedge_meshes = {obj.data.name:obj.data for obj in layout.objects if obj.get('editor_field_hedge')}
         inferred_variants = []
         for variant in HEDGE_VARIANTS:
             mesh = hedge_meshes.get(variant[0])
             inferred_variants.append((mesh,corner_points(*bounds(v.co for v in mesh.vertices)))
-                                     if mesh is not None else hedge_mesh(*variant))
+                                     if mesh is not None else hedge_mesh(*variant, saplings))
         inferred_rng = Random(7753)
         slope_offsets = [Vector(v) for v in ((1,0),(-1,0),(0,1),(0,-1))]
         for source, runs in sorted(guides.items(),key=lambda item: hedge_row(item[0])):
@@ -444,7 +430,7 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
 
     # Use a shared module for small links. Allow its canopy to overlap the
     # boundary it joins, with all road, gate and scenery checks still active.
-    mesh, local_corners = hedge_mesh(*HEDGE_VARIANTS[1])
+    mesh, local_corners = hedge_mesh(*HEDGE_VARIANTS[1], saplings)
     length = max(c.x for c in local_corners) - min(c.x for c in local_corners)
     closed = wall_links = guide_links = 0
     for index, (a, b, first, second) in enumerate(gaps):

@@ -5,6 +5,29 @@
 #include <fstream>
 #include <vector>
 
+struct TerrainPatch {
+    unsigned width = 0, depth = 0;
+    float minX = 0, minZ = 0, step = 0;
+    float maximum = 0;
+    std::vector<float> heights, exposure;
+
+    bool sample(float x, float z, float& height, float* rock) const {
+        const float u = (x - minX) / step, v = (z - minZ) / step;
+        if (u < 0 || v < 0 || u >= width - 1 || v >= depth - 1) return false;
+        const auto col = static_cast<unsigned>(u), row = static_cast<unsigned>(v);
+        const std::size_t a = std::size_t(row) * width + col;
+        const float s = u - col, t = v - row;
+        const auto interpolate = [&](const std::vector<float>& values) {
+            const float east = values[a + 1], south = values[a + width];
+            if (s + t <= 1.0f) return values[a] * (1.0f - s - t) + east * s + south * t;
+            return values[a + width + 1] * (s + t - 1.0f) + east * (1.0f - t) + south * (1.0f - s);
+        };
+        height = interpolate(heights);
+        if (rock) *rock = interpolate(exposure);
+        return true;
+    }
+};
+
 struct TerrainData {
     std::uint32_t width = 0, depth = 0;
     float minX = 0, minZ = 0, stepX = 0, stepZ = 0;

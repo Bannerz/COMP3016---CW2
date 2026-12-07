@@ -12,6 +12,9 @@
 #include <utility>
 #include <vector>
 
+class FieldCrops;
+class SmithyTrail;
+
 class GrassRenderer {
     static constexpr float chunkSize = 16.0f;
     static constexpr int cellsPerSide = 128;
@@ -68,6 +71,8 @@ class GrassRenderer {
     };
 
     MapTextures::DensityImage mask, woodlandMask, pathMask;
+    const FieldCrops* fields = nullptr;
+    const SmithyTrail* trail = nullptr;
     physx::PxBounds3 terrain = physx::PxBounds3::empty();
     physx::PxBounds3 planted = physx::PxBounds3::empty();
     struct Chunk {
@@ -92,7 +97,7 @@ class GrassRenderer {
 
 public:
     void load(const wchar_t* path, const PlayerPhysics& player, const wchar_t* woodlandPath = nullptr,
-        const wchar_t* paths = nullptr);
+        const wchar_t* paths = nullptr, const FieldCrops* fieldCrops = nullptr, const SmithyTrail* smithyTrail = nullptr);
 
     void draw(const PlayerPhysics& player, const physx::PxVec3& eye,
         float yaw, float pitch, float aspect, GLint passLocation, GLint timeLocation, float time,

@@ -1,9 +1,11 @@
 """Export the visible Blender world, preserving shared meshes and vertex colours."""
 import bpy,os,json,math,struct,numpy as np,random,wave
+from pathlib import Path
 from mathutils import Vector,Matrix
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from export_progress import report_progress
+from pack_world import pack_world
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS=os.path.abspath(os.environ.get('PLYMOUTH_EXPORT_DIR',os.path.join(ROOT,'assets')));os.makedirs(ASSETS,exist_ok=True)
 REPORTS=os.environ.get('PLYMOUTH_EXPORT_REPORTS',ASSETS)
@@ -112,6 +114,8 @@ print('ENTRY_EXPORT',interior_stats,'doors',len(door_manifest),flush=True)
 
 def export_graphics():
  import hashlib
+ from boundary_saplings import raise_boundary_saplings
+ raise_boundary_saplings(objects)
  # Prepare shared game copies of the supplied models. Keep the editable Blender
  # scene's full-detail geometry and textures intact: this export session is never saved.
  # Keep authored UV materials, including the separate bark and leaf cutouts on trees.
@@ -149,7 +153,8 @@ def export_graphics():
     simplified.validate()
     simplified.update()
    temp.modifiers.clear();temp.data=simplified;bpy.data.meshes.remove(mesh);mesh=simplified
-  image_detail=any(m and m.name.startswith('Wildflower cutout |') for m in mesh.materials)
+  image_detail=any(m and m.name.startswith(('Wildflower cutout |', 'Tree leaves | Field boundary sapling'))
+                   for m in mesh.materials)
   if (role!='detail' or image_detail) and mesh.uv_layers.active and any(m and m.use_nodes and any(n.type=='TEX_IMAGE' and n.image for n in m.node_tree.nodes) for m in mesh.materials):
    # Templates carry duplicate copies of the same packed images. Share them by content.
    for material in mesh.materials:
@@ -233,14 +238,17 @@ def export_graphics():
  bpy.ops.object.select_all(action='DESELECT')
  for o in objects:o.select_set(True)
  bpy.context.view_layer.objects.active=terrain
- filepath=os.path.join(ASSETS,'world.glb')
+ filepath=os.path.join(ASSETS,'world_intermediate.glb')
  # Preserve stream flow coordinates as well as UVs used by image materials.
  for o in objects:
   if o.type=='MESH' and not any(m in image_materials for m in o.data.materials):
    for layer in list(o.data.uv_layers):
     if layer.name!='Stream flow':o.data.uv_layers.remove(layer)
- report_progress(85, 'Writing world.glb. This can take a while.')
+ report_progress(85, 'Exporting world models from Blender')
  bpy.ops.export_scene.gltf(filepath=filepath,export_format='GLB',use_selection=True,use_active_scene=True,export_yup=True,export_apply=False,export_texcoords=True,export_normals=True,export_materials='EXPORT',export_cameras=False,export_lights=False,export_animations=False)
+ report_progress(94, 'Packing shared models and spatial placements')
+ pack_world(Path(filepath), Path(ASSETS)/'chunks')
+ Path(filepath).unlink()
 
 if not os.environ.get("PLYMOUTH_PHYSICS_ONLY"):export_graphics()
 

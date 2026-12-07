@@ -2,23 +2,24 @@
 
 ## Game assets and build
 
-For a fresh Windows checkout, install Visual Studio 2026 with **Desktop development with C++**, the MSVC x64 target tools, CMake tools, and vcpkg. From a Visual Studio Developer PowerShell, run the following from the repository root to build the bundled Assimp and PhysX libraries.
+For a fresh Windows checkout, install Visual Studio 2026 with **Desktop development with C++**, the MSVC x64 target tools, CMake tools, and vcpkg. Run these commands from the repository root in a Visual Studio Developer PowerShell. Set `$configuration` to match the x64 configuration you plan to build.
 
 ```powershell
 $game = "PlymBattle/Battle For Plymouth"
+$configuration = "Release"
 cmake -S "$game/third_party/assimp-5.4.3" -B "$game/build-assimp" -G "Visual Studio 18 2026" -A x64 -DBUILD_SHARED_LIBS=ON -DASSIMP_BUILD_ZLIB=ON -DASSIMP_BUILD_TESTS=OFF -DASSIMP_BUILD_ASSIMP_TOOLS=OFF -DLIBRARY_SUFFIX=-plymouth
-cmake --build "$game/build-assimp" --config Debug --target assimp --parallel
-cmake --install "$game/build-assimp" --config Debug --prefix "$game/assimp-local"
+cmake --build "$game/build-assimp" --config $configuration --target assimp --parallel
+cmake --install "$game/build-assimp" --config $configuration --prefix "$game/assimp-local"
 
 cmake -S "$game/physics" -B "$game/build-physx" -G "Visual Studio 18 2026" -A x64
-cmake --build "$game/build-physx" --config Debug --target build_physx --parallel
+cmake --build "$game/build-physx" --config $configuration --target build_physx --parallel
 ```
 
-Open the solution and build **Debug | x64**. Visual Studio uses the project's vcpkg manifest to restore SDL3. The first build needs internet access for that restore. Windows 11 on ARM can run the x64 bundle through emulation.
+Open the solution and build **Release | x64** for playtesting and performance measurements. Use **Debug | x64** for debugging after building the Debug libraries. Visual Studio uses the project's vcpkg manifest to restore SDL3. The first build needs internet access for that restore. Windows 11 on ARM can run the x64 bundle through emulation.
 
 Edit the files in the repository's `assets` folder. It contains `ui` for menus and HUD art, `weapons` for the sword preview, `people` for character models, `shaders` for GLSL, `terrain` for the grass mask, and `world` for the generated map, collision, metadata and ambience.
 
-The build writes the game and its DLLs to `build/x64/Debug` and copies new and changed assets into `build/x64/Debug/assets`. Run `Battle_For_Plymouth.exe` from that bundle. It resolves assets beside the executable, including when launched from another folder.
+The build writes the game and its DLLs to `build/x64/Release` or `build/x64/Debug` and copies assets into the matching `assets` subfolder. Run `Battle_For_Plymouth.exe` from that bundle. It resolves assets beside the executable, including when launched from another folder.
 
 For a game-and-source submission, use the `assets` folder from the build output. Put it, the executable and its DLLs at the root of the submitted project so the executable and Visual Studio project share the same copy.
 
@@ -54,13 +55,19 @@ To change the models or animation, keep your local copy of the pack's `fbx` and 
 
 ## Plymouth map source
 
-Open **Open_Map_Editor.cmd** with Blender 5.1 installed. The **Plymouth** tab in the 3D View sidebar lets you open a selected template, preview it and edit the lightweight layout. Save individual templates before using **Save layout and Export Map**.
+Run **Open_Map_Editor 5_1.cmd** for Blender 5.1 or **Open_Map_Editor 5_3.cmd** for Blender 5.3. The **Plymouth** tab in the 3D View sidebar lets you open a selected template, preview it and edit the lightweight layout. Save individual templates before using **Save layout and Export Map**.
 
 **Save layout and Export Map** publishes the completed runtime world to `assets/world` and writes its diagnostics to `Plymouth_Editor/export`. Build the game again to copy the updated world into the playable bundle. The generated world files are ignored by Git, so export the map after a fresh checkout.
+
+The world export stores shared model libraries and compact placement records in `assets/world/chunks`. The game warms the spawn area, then reads nearby scenery packs on a worker and uploads them on the OpenGL thread. Terrain, doors, water, mill parts and lighting anchors load first. Physics collision stays loaded across the world, so travel and door state remain available while scenery streams. Loaded scenery packs stay cached for the session. The loader also accepts an existing `assets/world/world.glb` when a packed export is absent.
+
+The smithy trail reads `assets/terrain/Smithy_Trail.txt`. Each row gives an X coordinate, a Z coordinate and the worn half-width in metres. The loader uses the route to shade the ground, thin the grass and position the visible markers and verge plants. Run `Plymouth_Editor/scripts/export_smithy_trail_plants.py` in background Blender to refresh the bundled plant models from their templates. Build again to copy route or plant changes into the game bundle.
 
 `Map_Layout.blend` is the editable map. `Templates` contains the models and their materials in `Buildings`, `Trees`, `Grass`, `Flowers` and `Props`. `World_Environment.blend` supplies the detailed terrain and static scenery during export. Keep these files and `catalog.json` together. Update the corresponding path in `catalog.json` if you move a template.
 
 `Plymouth_Editor/Terrain_Paint.png` is the shared ground texture for roads, tracks, fields and yards. To edit it in Blender, select the terrain in `Map_Layout.blend` and use Texture Paint. Save the image with **Image > Save** before exporting the map.
+
+The game draws the main terrain from the exported heightfield using four mesh resolutions. Nearby tiles use 2.5 m spacing, and flatter distant tiles reach 20 m spacing. Adjacent tiles share the same edge vertices. `assets/terrain/Terrain_Relief.txt` adds finer local verges and rock shelves at authored positions. Each row sets the form, X and Z, half-length, half-width, rise and bearing. The game fits those surfaces to the current export and creates PhysX collision from the same triangles.
 
 ## Ground materials and texture tiles
 

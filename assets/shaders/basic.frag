@@ -14,6 +14,14 @@ uniform bool uBloodPass;
 in vec3 vSurfaceNormal;
 uniform bool uMapPreview;
 uniform bool uGrassPass;
+uniform bool uCropPass;
+uniform float uCropDistance;
+uniform bool uFieldPlotsReady;
+uniform sampler2D uFieldMask;
+uniform sampler1D uFieldPlots;
+uniform bool uSmithyTrailReady;
+uniform sampler2D uSmithyTrail;
+uniform vec4 uSmithyTrailRegion;
 uniform bool uWoodlandInstances;
 uniform bool uBranchCutout;
 uniform sampler2D uBranchTexture;
@@ -62,6 +70,7 @@ const int PROJECTED_TEXTURE = 2;
 const int CANVAS = 3;
 const int THATCH = 4;
 const int PAINTED_GROUND = 5;
+const int TERRAIN_RELIEF = 21;
 const int LIMESTONE = 6;
 const int COASTAL_FOLIAGE = 7;
 const int TREE_LEAVES = 8;
@@ -387,7 +396,31 @@ float paintedGroundDetail(vec3 albedo)
         0.38 * tufts + 0.16 * grit, grass);
 }
 
-void shadeGround(inout vec3 albedo, inout vec3 surfaceNormal)
+vec4 smithyTrailMaterial(vec2 ground)
+{
+    if (!uSmithyTrailReady) return vec4(0.0);
+    vec2 uv = (ground - uSmithyTrailRegion.xy) * uSmithyTrailRegion.zw;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return vec4(0.0);
+    return textureLod(uSmithyTrail, uv, 0.0);
+}
+
+void shadeSmithyTrail(inout vec3 albedo, vec4 trail)
+{
+    if (trail.r <= 0.0) return;
+    float wear = groundNoise(vPosition.xz * 0.74);
+    float shade = clamp(0.65 + dot(albedo, vec3(.2126, .7152, .0722)) * 1.9, 0.64, 1.43);
+    vec3 packedEarth = mix(vec3(.137, .092, .054), vec3(.23, .165, .102), wear);
+    vec3 cobbles = mix(vec3(.116, .109, .089), vec3(.22, .214, .181), wear);
+    vec3 leafLitter = mix(vec3(.078, .051, .028), vec3(.158, .103, .045), wear);
+    vec3 surface = mix(mix(packedEarth, leafLitter, trail.a), cobbles, trail.g);
+    float closeDetail = 1.0 - smoothstep(17.0, 50.0, length(vPosition - uMapEye));
+    float closeRuts = trail.b * closeDetail;
+    surface *= 1.0 + (groundNoise(vPosition.xz * 4.6) - .5) * (.19 * closeDetail);
+    surface *= mix(vec3(1.0), vec3(.59, .55, .50), closeRuts * .82);
+    albedo = mix(albedo, surface * shade, trail.r * 0.83);
+}
+
+void shadeGround(inout vec3 albedo, inout vec3 surfaceNormal, vec4 trail)
 {
     if (!uGroundDetailReady) {
         albedo *= paintedGroundDetail(albedo);
@@ -399,6 +432,8 @@ void shadeGround(inout vec3 albedo, inout vec3 surfaceNormal)
     float pixelWidth = max(footprint.x, footprint.y);
     float distanceToEye = distance(vPosition, uMapEye);
     vec4 weights = groundMaterialWeights(albedo, ground);
+    float trailGravel = (1.0 - trail.g) * (1.0 - trail.a) * .24;
+    weights = mix(weights, vec4(0.0, 1.0 - trail.g - trailGravel, trailGravel, trail.g), trail.r);
     float tileBlend = (1.0 - smoothstep(54.0, 90.0, distanceToEye))
         * (1.0 - smoothstep(0.14, 0.36, pixelWidth));
     if (tileBlend > 0.0) {
@@ -429,6 +464,36 @@ void shadeGround(inout vec3 albedo, inout vec3 surfaceNormal)
     vec2 slope = (detail.gb * 2.0 - 1.0) * closeDetail * 0.83;
     vec3 bump = vec3(slope.x, 0.0, slope.y);
     surfaceNormal = normalize(surfaceNormal - (bump - surfaceNormal * dot(surfaceNormal, bump)));
+}
+
+void shadeFieldRows(inout vec3 albedo, inout vec3 normal)
+{
+    if (!uFieldPlotsReady) return;
+    vec2 dx = dFdx(vPosition.xz), dy = dFdy(vPosition.xz);
+    vec2 uv = (vPosition.xz + 1499.5) / 2995.0;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) return;
+    int plot = int(texture(uFieldMask, uv).r * 255.0 + 0.5);
+    if (plot == 0) return;
+    vec4 params = texelFetch(uFieldPlots, plot, 0);
+    float across = dot(vPosition.xz, params.xy) + params.z;
+    float filterWidth = abs(dot(dx, params.xy)) + abs(dot(dy, params.xy));
+    float strength = 1.0 - smoothstep(.19, .68, filterWidth);
+    float textureGrain = groundNoise(vPosition.xz * 2.2);
+    float phase = 6.2831853 * (across + (textureGrain - .5) * .08);
+    float crest = .5 + .5 * cos(phase);
+    int crop = clamp(int(params.w + .5), 0, 5);
+    if (crop == 0) {
+        vec3 earth = mix(vec3(.084, .050, .026), vec3(.25, .151, .074), crest * .78 + textureGrain * .22);
+        albedo = mix(albedo, earth, .71 * strength);
+        vec3 bump = vec3(params.x, 0.0, params.y) * (.29 * sin(phase) * strength);
+        normal = normalize(normal + bump);
+        return;
+    }
+    const vec3 rows[5] = vec3[5](vec3(.37,.25,.094), vec3(.33,.21,.080),
+        vec3(.26,.24,.081), vec3(.11,.20,.059), vec3(.27,.20,.084));
+    float betweenRows = smoothstep(.26, .79, crest);
+    vec3 bank = mix(vec3(.136,.087,.043), rows[crop - 1], betweenRows);
+    albedo = mix(albedo, bank * (.86 + .26 * textureGrain), .56 * strength);
 }
 
 vec2 shadowDepthSlope(mat4 clip, vec3 normal, float worldTexel)
@@ -945,6 +1010,14 @@ void main()
     if (dot(vSurfaceNormal, vSurfaceNormal) > 0.0001) {
         normal = normalize(vSurfaceNormal);
     }
+    if (uCropPass) {
+        vec4 plant = texture(uBaseColor, vUV);
+        float fade = smoothstep(uCropDistance * .73, uCropDistance, distance(vPosition, uMapEye));
+        if (plant.a <= mix(.30, 1.0, fade)) discard;
+        vec3 light = leafLighting(normal, plant.rgb, .37) + vec3(.08, .075, .055);
+        fragColor = outdoorColor(displayColor(plant.rgb * vMapColor * light));
+        return;
+    }
     if (uGrassPass) {
         // Both sides catch light. Keep the grass roots darker than the tips.
         float sun = dot(normal, uSunDirection);
@@ -986,10 +1059,13 @@ void main()
             fragColor = outdoorColor(displayColor(tint * branch.rgb * light));
             return;
         }
-        if (uMapTextureMode == PAINTED_GROUND) {
+        if (uMapTextureMode == PAINTED_GROUND || uMapTextureMode == TERRAIN_RELIEF) {
             vec3 albedo = texture(uBaseColor, vUV).rgb;
             vec3 surfaceNormal = normal;
-            shadeGround(albedo, surfaceNormal);
+            vec4 trail = smithyTrailMaterial(vPosition.xz);
+            shadeGround(albedo, surfaceNormal, trail);
+            shadeSmithyTrail(albedo, trail);
+            shadeFieldRows(albedo, surfaceNormal);
             float slopeRock = (1.0 - smoothstep(0.66, 0.88, normal.y)) * smoothstep(1.3, 4.0, vPosition.y);
             float strata = sin(vPosition.y * 2.8 + 1.8 * groundNoise(vPosition.xz * 0.14));
             vec3 bedrock = mix(vec3(0.115, 0.119, 0.101), vec3(0.23, 0.214, 0.18), strata * 0.5 + 0.5);
@@ -1011,11 +1087,23 @@ void main()
                 float exposedFace = (1.0 - smoothstep(0.64, 0.87, normal.y)) * smoothstep(1.8, 5.8, vPosition.y);
                 slopeRock = mix(slopeRock, exposedFace, headland);
             }
+            if (uMapTextureMode == TERRAIN_RELIEF && vMapColor.r > 0.0) {
+                float ledge = vPosition.y + .13 * vPosition.x - .07 * vPosition.z;
+                float joints = groundNoise(vec2(vPosition.x * .47 + vPosition.z * .29, ledge * .88));
+                float seam = 1.0 - smoothstep(.037, .18, abs(fract(ledge * 1.28 + joints * .32) - .5));
+                float grit = groundNoise(vec2(vPosition.x * 3.5 + vPosition.z * 1.4, ledge * 4.7));
+                float grey = (.68 + joints * .49 + grit * .14) * (1.0 - .32 * seam);
+                bedrock = mix(bedrock, grey * vec3(.215, .211, .190), vMapColor.r);
+                slopeRock = max(slopeRock, vMapColor.r * .97);
+                vec3 face = dot(geometricNormal, normal) < 0.0 ? -geometricNormal : geometricNormal;
+                surfaceNormal = normalize(mix(surfaceNormal, face, .70 * vMapColor.r));
+            }
             albedo = mix(albedo, bedrock, slopeRock * 0.91);
             // Receiver depth follows the triangle plane while lighting and bias stay smooth.
             vec3 receiverNormal = dot(geometricNormal, normal) < 0.0 ? -geometricNormal : geometricNormal;
             vec3 light = mapLighting(surfaceNormal, max(dot(surfaceNormal, uSunDirection), 0.0), normal, receiverNormal);
-            fragColor = outdoorColor(displayColor(albedo * tint * light));
+            vec3 groundTint = uMapTextureMode == TERRAIN_RELIEF ? uMapTint : tint;
+            fragColor = outdoorColor(displayColor(albedo * groundTint * light));
             return;
         }
         vec3 light = mapLighting(normal, max(dot(normal, uSunDirection), 0.0), normal) + fireLighting(normal);

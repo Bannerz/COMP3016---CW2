@@ -1015,3 +1015,55 @@ The OpenGL 4.1 map check rendered five areas without GL errors. Settlement strea
 **Verification** — A full export and Debug x64 build confirmed the flow coordinates on both water meshes and the wet-bank material on all 106 bank sections. Blender checked the bank collision winding and retained the authored water elevations. AI moved one Eastburn Mill NPC spawn by one metre after the new bank obstructed it. The PhysX clearance test then passed at all 197 spawn points.
 
 The OpenGL check rendered both mills and open stretches without GL errors and confirmed two active wake locations. Settlement streaming and the painted-route checks passed on the rebuilt map.
+
+### AI-89 — Streaming shared scenery across the whole map (7 December 2026)
+
+**My contribution** — I proposed exporting reusable models separately and placing them in code from exported data. I asked for the change across the entire map.
+
+**Representative prompt** — Replace the single world GLB with shared model files and placement data that the game can load by area. Apply it across the whole map and keep Blender as the scene editor.
+
+**AI contribution** — AI added an export step that groups models into spatial packs, records their placements in binary and stores shared textures once. The game loads the core world and spawn area first, then a worker reads nearby packs while the game is running. Terrain, doors, water and other named gameplay objects load first. The renderer batches nearby copies of the same model, and terrain tiles outside the camera view are skipped. Collision stays resident across the entire map, and scenery remains cached once loaded during a session.
+
+**Verification** — Release x64 built successfully, and the standard asset bundling target copied all 256 map pack files and removed obsolete generated files. The first conversion preserved 79,257 source placements and reduced visual map data from 203 MB to 145 MB. The OpenGL check loaded 19 of 96 scenery packs at spawn, loaded another pack asynchronously and checked all remaining packs. Three rendered views matched the original map within the test's image comparison threshold. PhysX and interaction checks exercised the Brookfield door and smith quest progression. The core export also retained the church audio zone and interior fire anchors.
+
+A separate full export from the saved Blender layout published a new set of packs, collision assets and world metadata. The OpenGL and PhysX checks passed on those fresh outputs as well.
+
+### AI-90 — NPC collision and close-range rendering (7 December 2026)
+
+**My contribution** — I reported that NPCs disappeared when approached and suggested that they needed collision boxes.
+
+**Representative prompt** — Fix NPCs disappearing close to the player and give them collision so the player cannot walk through them.
+
+**AI contribution** — AI added PhysX controller capsules for living townsfolk, the blacksmith, guards and bandits. Capsules follow their NPCs and are removed on death or when an NPC leaves the active area. The capsule also checks clearance when switching to walk mode or fast travelling. NPC walking checks for the player, and close character meshes use GPU clipping so animation can extend beyond the renderer's estimated bounds.
+
+**Verification** — Debug and Release x64 built successfully. In both configurations, a PhysX test sprinted into a capsule, moved it, and verified that the player could cross its former position after it was removed. It also checked that the capsules block overlapping landings while preserving ground queries and melee line of sight. OpenGL rendered the actual blacksmith mesh at the collision distance and closer.
+
+### AI-91 — Polishing the route from the smithy to the bandit camp (7 December 2026)
+
+**My contribution** — I used Kingdom Come: Deliverance II as a reference and pointed out how clumps of undergrowth close gaps and make the woods feel denser. I approved starting with the walk from the Harbour Smithy to the bandit camp.
+
+**Representative prompt** — Improve the walk to the bandit camp using the existing map and plants. Show a change from worn cobbles to a country lane and then to a narrower woodland track with denser undergrowth.
+
+**AI contribution** — AI traced a 252 m route from the smithy yard onto an existing lane and up to the camp. A local terrain mask blends cobbles, packed earth, damp ruts and leaf litter, and thins procedural grass on the worn track. AI grounded seven trail markers, added low hawthorn hedge stretches and placed 69 plants, including hazel groups with trunk collision at the woodland turn. The models reuse existing Blender templates.
+
+**Verification** — Debug and Release x64 built successfully. In both configurations, the PhysX controller walked 1,040 consecutive samples from the smithy to the end of the trail with the new trunk colliders installed. OpenGL rendered the cobbles, country lane and woodland turn without errors. A view outside the trail area was pixel-identical with and without the new ground treatment.
+
+### AI-92 — Terrain detail and distance-based mesh resolution (7 December 2026)
+
+**My contribution** — I asked for more varied terrain topology, specifically verges, small cliffs and outcrops. I suggested changing terrain detail with distance to reduce rendering overhead.
+
+**Representative prompt** — Give Plymouth more detailed ground shapes at walking height and simplify the distant terrain. Add grassy verges, limestone shelves and outcrops while keeping nearby routes usable.
+
+**AI contribution** — AI added four reusable terrain grids driven by the exported heightfield. Nearby tiles use 2.5 m spacing and distant tiles can use 20 m spacing. The four grids share their full border, and the renderer retains more detail on steep or coastal tiles. Local forms add finer raised banks and stepped limestone. Their render and PhysX meshes use the same triangles. The form builder checks existing paths, crop plots and nearby obstacles, and procedural grass follows the changed height while thinning over exposed rock.
+
+**Verification** — Debug and Release x64 built successfully. The tile audit checked all four grids for full coverage and the same 128 border edges. In one elevated OpenGL view, the map submitted 177,322 triangles, down from 410,578. The game installed five verges and six rock shelves in the tested export. PhysX landed on the raised shelf, and the controller still walked all 1,040 checked samples from the smithy to the camp.
+
+### AI-93 — Detailed saplings on the field boundaries (7 December 2026)
+
+**My contribution** — I asked to replace the bushes along the field boundaries with the detailed sapling models.
+
+**Representative prompt** — Replace the bush meshes along all field boundaries with the detailed saplings, using the existing row positions and gate gaps.
+
+**AI contribution** — AI reused the woodland's young hazel mesh generator and fitted its textured mesh to the dimensions of each original hedge module. It converted the editable Blender rows and applied the same model to generated modules and gap fillers. The exporter preserves the leaf cutouts and includes the field saplings in the spatial scenery packs.
+
+**Verification** — Blender compared all 25,643 editable boundary placements against the previous layout and confirmed matching transforms, row metadata and bounds. The shipped map retained all 24,938 established boundary placements, and OpenGL rendered the new foliage in three field areas. Each sapling uses 306 triangles, compared with roughly 3,500 per old module. Debug and Release x64 bundled matching copies of the 96 map packs.

@@ -1,6 +1,8 @@
 #define GLEW_STATIC
 
 #include "GrassRenderer.h"
+#include "FieldCrops.h"
+#include "SmithyTrail.h"
 
 GrassRenderer::Vertex GrassRenderer::Blade::point(float t, float across, float colour) const
 {
@@ -173,8 +175,11 @@ void GrassRenderer::populate(const PlayerPhysics& player, int chunkX, int chunkZ
                 std::uint32_t(chunkZ) * 0xc2b2ae35u ^ std::uint32_t(row * samples + column);
             const float x = originX + (column + randomUnit(seed)) * spacing;
             const float z = originZ + (row + randomUnit(seed)) * spacing;
-            const float painted = density(x, z, mask) * (1.0f - density(x, z, pathMask));
+            const float originalPath = density(x, z, pathMask);
+            const float trailWear = trail ? trail->wear(x, z) : 0.0f;
+            const float painted = density(x, z, mask) * (1.0f - std::max(originalPath, trailWear));
             if (painted <= 0.0f) continue;
+            if (fields && fields->covers(x, z)) continue;
             const float shaded = density(x, z, woodlandMask) * std::min(painted * 5.0f, 1.0f);
             // The grass mask still controls paths, yards and footprints in town.
             const float town = std::max(0.0f, std::min(1.0f,
@@ -182,8 +187,8 @@ void GrassRenderer::populate(const PlayerPhysics& player, int chunkX, int chunkZ
             const float coverage = std::min(1.0f, std::max(painted * (1.0f + 0.52f * town), shaded * 0.96f));
             if (randomUnit(seed) >= coverage) continue;
 
-            float y, heightX, heightZ;
-            if (!player.sampleTerrain(x, z, y) || y <= 0.55f ||
+            float y, heightX, heightZ, exposed;
+            if (!player.sampleTerrain(x, z, y, &exposed) || exposed > .38f || y <= 0.55f ||
                 !player.sampleTerrain(x + 1.0f, z, heightX) ||
                 !player.sampleTerrain(x, z + 1.0f, heightZ)) continue;
             const float riseX = heightX - y;
@@ -218,8 +223,10 @@ int GrassRenderer::chunkAt(float coordinate)
 }
 
 void GrassRenderer::load(const wchar_t* path, const PlayerPhysics& player, const wchar_t* woodlandPath,
-    const wchar_t* paths)
+    const wchar_t* paths, const FieldCrops* fieldCrops, const SmithyTrail* smithyTrail)
 {
+    fields = fieldCrops;
+    trail = smithyTrail;
     terrain = player.terrainBounds();
     if (terrain.isEmpty()) return;
     mask = MapTextures{}.loadDensityPng(path);

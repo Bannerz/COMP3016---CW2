@@ -9,7 +9,9 @@
 
 #include <cstring>
 #include <memory>
+#include <functional>
 #include "NpcRagdoll.h"
+#include "TerrainData.h"
 
 class PlayerPhysics {
     physx::PxDefaultAllocator allocator;
@@ -31,6 +33,14 @@ class PlayerPhysics {
     std::vector<physx::PxRigidStatic*> interiorActors;
     physx::PxControllerManager* manager = nullptr;
     physx::PxController* controller = nullptr;
+    physx::PxObstacleContext* npcObstacles = nullptr;
+    struct NpcObstacle {
+        physx::PxObstacleHandle handle = PX_INVALID_OBSTACLE_HANDLE;
+        physx::PxVec3 feet{0.0f};
+        bool seen = false;
+    };
+    std::vector<NpcObstacle> npcBodies;
+    std::vector<TerrainPatch> relief;
 
     bool extensionsReady = false;
     bool grounded = false;
@@ -46,9 +56,18 @@ class PlayerPhysics {
     void stepScene(float dt);
 
 public:
+    struct NpcBody {
+        std::size_t actor;
+        physx::PxVec3 feet;
+    };
+    void syncNpcBodies(const std::vector<NpcBody>& bodies);
+    bool npcMoveClear(const physx::PxVec3& from, const physx::PxVec3& to) const;
+
     physx::PxBounds3 terrainBounds() const;
 
-    bool sampleTerrain(float x, float z, float& height) const;
+    bool sampleTerrain(float x, float z, float& height, float* rockExposure = nullptr) const;
+    bool installTerrainRelief(const std::vector<physx::PxVec3>& points, const std::vector<physx::PxU32>& indices,
+        std::vector<TerrainPatch> patches, const std::function<bool()>& uploadSurface);
 
     // A heightfield triangle stays between the heights of its three vertices.
     void terrainHeightRange(float x, float z, float span, float& low, float& high) const;

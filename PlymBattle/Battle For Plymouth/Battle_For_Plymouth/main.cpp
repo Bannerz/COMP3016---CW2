@@ -25,11 +25,15 @@
 #include <PxPhysicsAPI.h>
 
 #include "MapPreview.h"
+#include "WorldStream.h"
 #include "PlayerPhysics.h"
 #include "PlayerLocomotion.h"
 #include "MapDoors.h"
 #include "Peasants.h"
 #include "GrassRenderer.h"
+#include "FieldCrops.h"
+#include "SmithyTrail.h"
+#include "TerrainRelief.h"
 #include "ShadowMap.h"
 #include "CloudField.h"
 #include "GroundDetail.h"
@@ -383,15 +387,20 @@ int main(int argc, char* argv[])
 
     // Assimp and PhysX prepare data on workers. OpenGL uploads and SDL events stay here.
     MapPreview map;
+    WorldStream world;
+    FieldCrops fieldCrops(shaderProgram);
     FireLighting fire;
     map.configureShader(shaderProgram);
     PlayerPhysics player;
     std::future<bool> collisionJob;
     bool showMap = false;
+    constexpr float startX = -80.0f, startZ = 235.0f;
+    const bool packedWorld = world.open("assets/world/chunks");
     if (loading.update(0.08f, true)) {
-        auto mapJob = std::async(std::launch::async, [] {
+        const auto mapPath = packedWorld ? world.corePath() : "assets/world/world.glb";
+        auto mapJob = std::async(std::launch::async, [mapPath] {
             auto importer = std::make_unique<Assimp::Importer>();
-            if (!importer->ReadFile("assets/world/world.glb", aiProcess_Triangulate)) {
+            if (!importer->ReadFile(mapPath, aiProcess_Triangulate)) {
                 std::fprintf(stderr, "Map import failed: %s\n", importer->GetErrorString());
                 importer.reset();
             }
@@ -413,9 +422,12 @@ int main(int argc, char* argv[])
             showMap = map.upload(imported->GetScene(), [&](unsigned done, unsigned total) {
                 const float fraction = total ? static_cast<float>(done) / total : 1.0f;
                 return loading.update(0.37f + 0.39f * fraction);
-            });
+            }, {}, nullptr, packedWorld ? &world.sharedImages() : nullptr);
             if (showMap && !loading.closed()) {
                 fire.load(shaderProgram, map, "assets/world/Interior_Fire.glb", *imported->GetScene());
+                if (packedWorld) world.preload(map, startX, startZ, 145.0f, [&] {
+                    return loading.update(0.76f, true);
+                });
             }
         }
     }
@@ -450,9 +462,9 @@ int main(int argc, char* argv[])
     GLint mapYawLocation = glGetUniformLocation(shaderProgram, "uMapYaw");
 
     //start above the town. The map uses Y for height and looks towards -Z at zero yaw.
-    float mapX = -80.0f;
+    float mapX = startX;
     float mapY = 75.0f;
-    float mapZ = 235.0f;
+    float mapZ = startZ;
     float mapYaw = 0.0f;
 
     GLint mapPitchLocation = glGetUniformLocation(shaderProgram, "uMapPitch");
@@ -483,6 +495,7 @@ int main(int argc, char* argv[])
 
     // Declare doors after player so their colliders are released before the PhysX scene.
     MapDoors doors;
+    SmithyTrail smithyTrail;
     GrassRenderer grass;
     Peasants peasants;
     CampCombat combat;
@@ -495,8 +508,9 @@ int main(int argc, char* argv[])
     if (canWalk && loading.update(0.92f, true)) {
         doors.load("assets/world/world.json", map, player);
         if (loading.update(0.96f, true)) {
+            if (!fieldCrops.load(player)) std::fprintf(stderr, "Could not load the field plot data.\n");
             grass.load(L"assets/terrain/Grass_Density.png", player, L"assets/terrain/Woodland_Cover.png",
-                L"assets/world/Access_Paths.png");
+                L"assets/world/Access_Paths.png", &fieldCrops, &smithyTrail);
         }
         if (loading.update(0.98f, true)) {
             peasants.load(map, player);
@@ -513,7 +527,7 @@ int main(int argc, char* argv[])
                 }
             }
             if (!campLoaded) std::fprintf(stderr, "Could not place the bandit camp.\n");
-            if (campLoaded) {
+            if (campLoaded && !smithyTrail.load(shaderProgram, map, player)) {
                 std::vector<aiMatrix4x4> trailMarkers;
                 for (aiVector3D point : {aiVector3D(-489.0f, 0.0f, 107.0f),
                     aiVector3D(-488.0f, 0.0f, 96.5f)}) {
@@ -526,10 +540,25 @@ int main(int argc, char* argv[])
                     !map.loadInstances("assets/objects/Bandit_Trail_Marker.glb", trailMarkers)) {
                     std::fprintf(stderr, "Could not place the bandit trail markers.\n");
                 }
-                combat.load(map, player);
             }
+            if (campLoaded) combat.load(map, player);
+            if (!installTerrainRelief(map, player, fieldCrops, smithyTrail))
+                std::fprintf(stderr, "Could not install local terrain relief.\n");
         }
     }
+
+    std::vector<PlayerPhysics::NpcBody> npcBodies;
+    const auto syncNpcBodies = [&] {
+        npcBodies.clear();
+        const auto append = [&](const NpcCombatant& npc) {
+            if (npc.actor.count && npc.health > 0.0f)
+                npcBodies.push_back({npc.actor.first, {npc.position.x, npc.position.y, npc.position.z}});
+        };
+        peasants.visitCombatants([&](const NpcCombatant& npc, bool) { append(npc); });
+        combat.visitCombatants(append);
+        player.syncNpcBodies(npcBodies);
+    };
+    if (canWalk) syncNpcBodies();
 
     if (showMap && !canWalk && !loading.closed()) {
         std::fprintf(stderr, "Player physics failed to start. Fly mode is available.\n");
@@ -660,6 +689,7 @@ int main(int argc, char* argv[])
             }
             arrived = validLanding && player.trySetFeet({destination->x, feetY, destination->z}, arrivalDropLimit);
             if (arrived) {
+                if (packedWorld) world.preload(map, destination->x, destination->z, 110.0f);
                 const auto feet = player.feet();
                 mapX = static_cast<float>(feet.x);
                 mapY = static_cast<float>(feet.y) + eyeHeight;
@@ -814,6 +844,7 @@ int main(int argc, char* argv[])
                 questMessage = campFight ? "The bandits regroup at camp." : "You recover after the fight.";
                 questMessageUntil = worldSeconds + 7.0;
             }
+            if (active) syncNpcBodies();
         }
         if (smithQuestAvailable && !peasants.smithAlive() && smithQuest.fail()) {
             ui.setInteractionPrompt(nullptr);
@@ -824,6 +855,8 @@ int main(int argc, char* argv[])
         ui.setCombatStatus(combat.healthFraction(), combat.damageFeedback(),
             combat.nearCamp() && banditsRemaining > 0 ? banditsRemaining : 0,
             canWalk && !flying, swordDrawn, combat.landedHit(), combat.guardFeedback(), combat.crimeStatus());
+        if (active && showMap && packedWorld)
+            world.update(map, mapX, mapZ, ui.viewDistance() + 80.0f);
         audio.update(ui.titleVisible(), !flying && church.contains(mapX, mapY - eyeHeight, mapZ),
             combat.inBattle());
         float markerX = 0.0f, markerZ = 0.0f;
@@ -939,6 +972,7 @@ int main(int argc, char* argv[])
             map.draw(modelLocation, mapTintLocation, mapTextureModeLocation,
                 aiVector3D(bobbedEyeX, bobbedEyeY, bobbedEyeZ), mapYaw, mapPitch,
                 aspect, pixelWidth, pixelHeight, ui.viewDistance());
+            fieldCrops.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ}, mapYaw, mapPitch, aspect, ui.grassDistance());
             grass.draw(player, physx::PxVec3(mapX, mapY, mapZ),
                 mapYaw, mapPitch, aspect, grassPassLocation, grassTimeLocation, seconds, ui.grassDistance());
 
@@ -991,6 +1025,8 @@ int main(int argc, char* argv[])
     cloudField.release();
     sunShadows.release();
     grass.release();
+    smithyTrail.release();
+    fieldCrops.release();
     blood.release();
     map.release();
     ui.release();
