@@ -11,3 +11,5 @@ __pycache__/
 /PlymBattle/Battle For Plymouth/assimp-local
 /PlymBattle/Battle For Plymouth/build-assimp
 /PlymBattle/Battle For Plymouth/build-physx
+/PlymBattle/Battle For Plymouth/third_party/SDL/
+/PlymBattle/Battle For Plymouth/vcpkg/

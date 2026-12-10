@@ -26,38 +26,39 @@
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup>
+    <GameVisualStudio Condition="'$(VisualStudioVersion)'=='17.0'">17</GameVisualStudio>
+    <GameVisualStudio Condition="'$(VisualStudioVersion)'=='18.0'">18</GameVisualStudio>
+    <GamePlatformToolset Condition="'$(GameVisualStudio)'=='17'">v143</GamePlatformToolset>
+    <GamePlatformToolset Condition="'$(GameVisualStudio)'=='18'">v145</GamePlatformToolset>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
+    <PlatformToolset Condition="'$(GamePlatformToolset)'!=''">$(GamePlatformToolset)</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
+    <PlatformToolset Condition="'$(GamePlatformToolset)'!=''">$(GamePlatformToolset)</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>true</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
+    <PlatformToolset Condition="'$(GamePlatformToolset)'!=''">$(GamePlatformToolset)</PlatformToolset>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <UseDebugLibraries>false</UseDebugLibraries>
-    <PlatformToolset>v145</PlatformToolset>
+    <PlatformToolset Condition="'$(GamePlatformToolset)'!=''">$(GamePlatformToolset)</PlatformToolset>
     <WholeProgramOptimization>true</WholeProgramOptimization>
     <CharacterSet>Unicode</CharacterSet>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
-  <PropertyGroup Condition="'$(Platform)'=='x64' and !Exists('$(VCLibPackagePath).props') and Exists('$(VCInstallDir)vcpkg\scripts\buildsystems\msbuild\vcpkg.props')">
-    <VCLibPackagePath>$(VCInstallDir)vcpkg\scripts\buildsystems\msbuild\vcpkg</VCLibPackagePath>
-    <UseBundledVcpkg>true</UseBundledVcpkg>
-  </PropertyGroup>
-  <Import Project="$(VCLibPackagePath).props" Condition="'$(UseBundledVcpkg)' == 'true'" />
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>
   <ImportGroup Label="Shared">
@@ -75,22 +76,23 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
-  <PropertyGroup Label="Vcpkg" Condition="'$(Platform)'=='x64'">
-    <VcpkgEnableManifest>true</VcpkgEnableManifest>
-    <VcpkgTriplet>x64-windows</VcpkgTriplet>
-    <VcpkgManifestInstalledBaseDir>$(MSBuildProjectDirectory)\..\..\..\build\vcpkg_installed\</VcpkgManifestInstalledBaseDir>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(Platform)'=='x64'">
-    <GameAssimpSuffix Condition="'$(Configuration)'=='Debug'">d</GameAssimpSuffix>
-    <GameAssimpName>assimp-plymouth$(GameAssimpSuffix)</GameAssimpName>
-    <GamePhysXLibraryDir>$(ProjectDir)..\build-physx\output\bin\win.x86_64.vc143.md\$(Configuration.ToLowerInvariant())</GamePhysXLibraryDir>
-  </PropertyGroup>
   <PropertyGroup>
     <GameRepositoryRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..\..\..'))</GameRepositoryRoot>
     <GameAssetsRoot>$(GameRepositoryRoot)assets\</GameAssetsRoot>
     <OutDir>$(GameRepositoryRoot)build\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(GameRepositoryRoot)build\obj\$(Platform)\$(Configuration)\</IntDir>
     <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+    <VcpkgEnabled>false</VcpkgEnabled>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Platform)'=='x64'">
+    <GameDependencies>$(GameRepositoryRoot)build\dependencies\$(PlatformToolset)\$(Configuration)</GameDependencies>
+    <GameAssimpSuffix Condition="'$(Configuration)'=='Debug'">d</GameAssimpSuffix>
+    <GameAssimpName>assimp-plymouth$(GameAssimpSuffix)</GameAssimpName>
+    <GameSdl>$(GameDependencies)\SDL3-3.4.16</GameSdl>
+    <GameCppInstallDir>$([MSBuild]::NormalizeDirectory('$(VCTargetsPath)', '..\..\..\..'))</GameCppInstallDir>
+    <GameBundledCMake>$(GameCppInstallDir)Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe</GameBundledCMake>
+    <GameCMake Condition="'$(GameCMake)'=='' and Exists('$(GameBundledCMake)')">$(GameBundledCMake)</GameCMake>
+    <GameCMake Condition="'$(GameCMake)'==''">cmake</GameCMake>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
@@ -124,13 +126,13 @@
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_CONSOLE;PX_PHYSX_STATIC_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
-      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\glew-2.2.0\include;$(ProjectDir)..\assimp-local\include;$(ProjectDir)..\third_party\PhysX-106.1-physx-5.4.2\physx\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\glew-2.2.0\include;$(GameDependencies)\assimp\include;$(GameSdl)\include;$(ProjectDir)..\third_party\PhysX-106.1-physx-5.4.2\physx\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>$(ProjectDir)..\third_party\glew-2.2.0\lib\Release\x64\glew32s.lib;$(ProjectDir)..\assimp-local\lib\$(GameAssimpName).lib;PhysX_static.lib;PhysXCommon_static.lib;PhysXFoundation_static.lib;PhysXCooking_static.lib;PhysXExtensions_static.lib;PhysXCharacterKinematic_static.lib;PhysXPvdSDK_static.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalLibraryDirectories>$(GamePhysXLibraryDir);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>$(ProjectDir)..\third_party\glew-2.2.0\lib\Release\x64\glew32s.lib;$(GameDependencies)\assimp\lib\$(GameAssimpName).lib;$(GameSdl)\lib\x64\SDL3.lib;PhysX_static.lib;PhysXCommon_static.lib;PhysXFoundation_static.lib;PhysXCooking_static.lib;PhysXExtensions_static.lib;PhysXCharacterKinematic_static.lib;PhysXPvdSDK_static.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(GameDependencies)\physx\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -159,6 +161,7 @@
     <ClCompile Include="main.cpp" />
     <ClCompile Include="CampCombat.cpp" />
     <ClCompile Include="FirstPersonHands.cpp" />
+    <ClCompile Include="FirstPersonShield.cpp" />
     <ClCompile Include="BloodSpray.cpp" />
     <ClCompile Include="NpcRagdoll.cpp" />
     <ClCompile Include="GameUi.cpp" />
@@ -192,10 +195,13 @@
     <ClInclude Include="GroundDetail.h" />
     <ClInclude Include="LoadingScreen.h" />
     <ClInclude Include="GameUi.h" />
+    <ClInclude Include="GameSave.h" />
     <ClInclude Include="GameAudio.h" />
     <ClInclude Include="SmithQuest.h" />
     <ClInclude Include="CampCombat.h" />
     <ClInclude Include="FirstPersonHands.h" />
+    <ClInclude Include="FirstPersonShield.h" />
+    <ClInclude Include="EquipmentQuest.h" />
     <ClInclude Include="BloodSpray.h" />
     <ClInclude Include="NpcRagdoll.h" />
     <ClInclude Include="UiCanvas.h" />
@@ -214,6 +220,12 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
+  <Target Name="PrepareGameDependencies" BeforeTargets="PrepareForBuild"
+          Condition="'$(Platform)'=='x64' and '$(DesignTimeBuild)'!='true'">
+    <Error Condition="'$(GameVisualStudio)'==''"
+           Text="Open the solution with Visual Studio 2022 or 2026. This build is running in Visual Studio or MSBuild $(VisualStudioVersion)." />
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)..\Build-Dependencies.ps1&quot; -Configuration $(Configuration) -Toolset $(PlatformToolset) -VisualStudio $(GameVisualStudio) -Destination &quot;$(GameDependencies)&quot; -CMake &quot;$(GameCMake)&quot;" />
+  </Target>
   <Target Name="BundleGameAssets" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true'">
     <ItemGroup>
       <GameAsset Include="$(GameAssetsRoot)**\*" Exclude="$(GameAssetsRoot)**\*~;$(GameAssetsRoot).world-export-*\**\*;$(GameAssetsRoot)people\fbx\**\*;$(GameAssetsRoot)people\texture\**\*" />
@@ -224,6 +236,9 @@
     </ItemGroup>
     <Delete Files="@(StaleWorldAsset)" />
     <Copy SourceFiles="$(GameRepositoryRoot)Plymouth_Editor\Boundary_Roads.png" DestinationFolder="$(OutDir)assets\world" SkipUnchangedFiles="true" Condition="Exists('$(GameRepositoryRoot)Plymouth_Editor\Boundary_Roads.png')" />
-    <Copy SourceFiles="$(ProjectDir)..\assimp-local\bin\$(GameAssimpName).dll" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'$(Platform)' == 'x64'" />
+    <Copy SourceFiles="$(GameDependencies)\assimp\bin\$(GameAssimpName).dll;$(GameSdl)\lib\x64\SDL3.dll"
+          DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'$(Platform)' == 'x64'" />
+    <Copy SourceFiles="$(GameSdl)\LICENSE.txt" DestinationFiles="$(OutDir)SDL-LICENSE.txt"
+          SkipUnchangedFiles="true" Condition="'$(Platform)' == 'x64'" />
   </Target>
 </Project>

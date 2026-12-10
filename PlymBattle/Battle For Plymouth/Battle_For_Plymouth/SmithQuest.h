@@ -18,6 +18,11 @@ class SmithQuest {
 
 public:
     enum class Interaction { None, BorrowSword, ChestGuarded, SearchChest, ReturnStamp };
+    int savedStage() const { return static_cast<int>(stage); }
+    void restoreProgress(int savedStage, bool borrowed) {
+        stage = static_cast<Stage>(savedStage);
+        swordBorrowed = borrowed;
+    }
 
     // Clear floor space beside the forge in the Harbour Smithy.
     static constexpr float smithX = -281.15f;

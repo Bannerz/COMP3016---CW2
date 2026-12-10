@@ -41,11 +41,14 @@
 #include "LoadingScreen.h"
 #include "GameUi.h"
 #include "GameAudio.h"
+#include "GameSave.h"
 
 #include "SmithQuest.h"
 #include "CampCombat.h"
 #include "BloodSpray.h"
 #include "FirstPersonHands.h"
+#include "FirstPersonShield.h"
+#include "EquipmentQuest.h"
 
 #pragma comment(lib, "opengl32.lib")
 
@@ -128,6 +131,9 @@ GLuint loadTexture(const char* path)
     return texture;
 }
 
+static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, GameAudio& audio,
+    const std::string& savePath, const GameSave* saved);
+
 int main(int argc, char* argv[])
 {
     if (!SDL_Init(SDL_INIT_VIDEO)) {
@@ -183,33 +189,57 @@ int main(int argc, char* argv[])
     }
     GameAudio audio;
     GameUi ui(window, uiCanvas, audio);
-    ChurchAudioZone church;
     ui.startupSplash();
     if (!ui.wantsQuit()) {
         ui.create();
         audio.update(true);
         audio.start();
     }
-    while (!ui.playing() && !ui.wantsQuit()) {
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) ui.handle(event);
-        if (!ui.playing() && !ui.wantsQuit()) {
-            ui.draw(0, false);
-            SDL_GL_SwapWindow(window);
-            SDL_Delay(15);
+    const auto savePath = GameSave::slotPath();
+    GameSave saved;
+    ui.setLoadAvailable(GameSave::read(savePath, saved));
+    while (!ui.wantsQuit()) {
+        if (!ui.startRequested()) {
+            SDL_Event event;
+            while (!ui.startRequested() && SDL_PollEvent(&event)) ui.handle(event);
+            if (ui.wantsQuit()) break;
+            if (!ui.startRequested()) {
+                ui.draw(0, false);
+                SDL_GL_SwapWindow(window);
+                SDL_Delay(15);
+                continue;
+            }
         }
+        const bool resumeFromDisk = ui.takeStartRequest() == GameUi::StartRequest::LoadGame;
+        if (resumeFromDisk && !GameSave::read(savePath, saved)) {
+            ui.setLoadAvailable(false);
+            ui.showMenuNotice("Could not read the saved game");
+            continue;
+        }
+        const char* notice = runWorld(window, uiCanvas, ui, audio, savePath, resumeFromDisk ? &saved : nullptr);
+        ui.worldClosed();
+        ui.showMenuNotice(notice);
+        audio.update(true);
     }
+    audio.stop();
+    ui.release();
+    uiCanvas.release();
+    SDL_GL_DestroyContext(context);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}
+
+static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, GameAudio& audio,
+    const std::string& savePath, const GameSave* saved)
+{
+    ChurchAudioZone church;
     SDL_GL_SetSwapInterval(0);
     LoadingScreen loading(uiCanvas, window);
-    if (ui.wantsQuit() || !loading.update(0.025f, true)) {
-        audio.stop();
+    if (!loading.update(0.025f, true)) {
         loading.release();
-        ui.release();
-        uiCanvas.release();
-        SDL_GL_DestroyContext(context);
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return 0;
+        ui.requestQuit();
+        return nullptr;
     }
 
     GLuint vertexShader = compileShader(GL_VERTEX_SHADER, "assets/shaders/basic.vert");
@@ -220,6 +250,8 @@ int main(int argc, char* argv[])
     glAttachShader(shaderProgram, vertexShader);
     glAttachShader(shaderProgram, fragmentShader);
     glLinkProgram(shaderProgram);
+    glDeleteShader(vertexShader);
+    glDeleteShader(fragmentShader);
 
     GLint linked = GL_FALSE;
     glGetProgramiv(shaderProgram, GL_LINK_STATUS, &linked);
@@ -241,8 +273,6 @@ int main(int argc, char* argv[])
 
     GLint cameraZLocation = glGetUniformLocation(shaderProgram, "uCameraZ");
     GLint heldSwordLocation = glGetUniformLocation(shaderProgram, "uHeldSword");
-    GLint swordSwingLocation = glGetUniformLocation(shaderProgram, "uSwordSwing");
-    GLint swordGuardLocation = glGetUniformLocation(shaderProgram, "uSwordGuard");
     float cameraZ = 3.0f;
 
     //upload the original box geometry before attempting to load the sword.
@@ -382,6 +412,8 @@ int main(int argc, char* argv[])
     }
 
     GLint baseColorLocation = glGetUniformLocation(shaderProgram, "uBaseColor");
+    FirstPersonShield shield;
+    const bool shieldLoaded = shield.load(shaderProgram, scene);
     GLint useTextureLocation = glGetUniformLocation(shaderProgram, "uUseTexture");
     GLint mapTextureModeLocation = glGetUniformLocation(shaderProgram, "uMapTextureMode");
 
@@ -425,7 +457,8 @@ int main(int argc, char* argv[])
             }, {}, nullptr, packedWorld ? &world.sharedImages() : nullptr);
             if (showMap && !loading.closed()) {
                 fire.load(shaderProgram, map, "assets/world/Interior_Fire.glb", *imported->GetScene());
-                if (packedWorld) world.preload(map, startX, startZ, 145.0f, [&] {
+                if (packedWorld) world.preload(map, saved ? saved->x : -560.0f,
+                    saved ? saved->z : -212.0f, 145.0f, [&] {
                     return loading.update(0.76f, true);
                 });
             }
@@ -564,9 +597,6 @@ int main(int argc, char* argv[])
         std::fprintf(stderr, "Player physics failed to start. Fly mode is available.\n");
     }
 
-    if (loading.update(1.0f, true)) ui.worldReady(showMap, canWalk);
-    loading.release();
-
     bool flying = true;
 
     constexpr float eyeHeight = 1.65f;
@@ -585,18 +615,105 @@ int main(int argc, char* argv[])
     using QuestInteraction = SmithQuest::Interaction;
     const bool smithQuestAvailable = peasants.smithLoaded() && campLoaded && swordModelLoaded;
     bool swordDrawn = false;
+    bool shieldDrawn = false;
+    EquipmentQuest shieldQuest;
+    EquipmentQuest armourQuest;
     const char* questMessage = nullptr;
     double questMessageUntil = 0.0;
+    const auto armourNeedsRepair = [&] { return armourQuest.collectedItem() && combat.armourFraction() < 1.0f; };
+    const auto shieldNeedsRepair = [&] { return shieldQuest.collectedItem() && combat.shieldFraction() < 1.0f; };
+    const auto repairPrompt = [&](const aiVector3D& feet) -> const char* {
+        const bool armour = armourNeedsRepair();
+        const bool shield = shieldNeedsRepair();
+        if ((!armour && !shield) || !peasants.smithAvailable()) return nullptr;
+        const auto smith = peasants.smithPosition();
+        if ((feet - smith).SquareLength() > 4.0f ||
+            !player.clearMeleePath({feet.x, feet.y + 1.25f, feet.z},
+                {smith.x, smith.y + 1.25f, smith.z})) return nullptr;
+        if (armour && shield) return "Repair gear";
+        return armour ? "Repair armour" : "Repair shield";
+    };
+
+    if (!loading.closed() && canWalk) {
+        for (auto spot : {aiVector3D(-642.0f, 0.0f, -382.0f),
+                          aiVector3D(-645.0f, 0.0f, -377.0f),
+                          aiVector3D(-637.0f, 0.0f, -385.0f)}) {
+            if (!player.sampleStandingGround(spot.x, spot.z, spot.y)) continue;
+            armourQuest.place(spot);
+            break;
+        }
+        if (shieldLoaded) {
+            for (auto spot : {aiVector3D(-565.0f, 0.0f, -220.0f),
+                              aiVector3D(-557.0f, 0.0f, -222.0f),
+                              aiVector3D(-566.0f, 0.0f, -211.0f)}) {
+                if (!player.sampleStandingGround(spot.x, spot.z, spot.y)) continue;
+                shieldQuest.place(spot);
+                break;
+            }
+        }
+        const auto moveToGround = [&](float x, float y, float z) {
+            if (!player.trySetFeet({x, y, z}, 1.5f)) return false;
+            const auto feet = player.feet();
+            mapX = static_cast<float>(feet.x);
+            mapY = static_cast<float>(feet.y) + eyeHeight;
+            mapZ = static_cast<float>(feet.z);
+            flying = false;
+            return true;
+        };
+        if (saved) {
+            smithQuest.restoreProgress(saved->questStage, saved->swordBorrowed);
+            swordDrawn = saved->swordDrawn;
+            shieldQuest.restore(saved->shieldOwned);
+            combat.restoreShield(saved->shieldCondition);
+            armourQuest.restore(saved->armourOwned);
+            combat.restoreArmour(saved->armourCondition);
+            shieldDrawn = shieldLoaded && saved->shieldDrawn;
+            locomotion.restoreStamina(saved->stamina);
+            combat.restoreProgress(saved->health, saved->banditHealth, map);
+            peasants.restoreSmithHealth(saved->smithHealth, map);
+            syncNpcBodies();
+            mapYaw = saved->yaw;
+            mapPitch = saved->pitch;
+            if (saved->flying) {
+                mapX = saved->x;
+                mapY = saved->y;
+                mapZ = saved->z;
+            } else if (!moveToGround(saved->x, saved->y, saved->z)) {
+                questMessage = "Saved position blocked. Returned to the farm.";
+                questMessageUntil = 6.0;
+            }
+        }
+        if ((!saved || !saved->flying) && flying) {
+            float ground = 0.0f;
+            if (player.sampleStandingGround(-560.0f, -212.0f, ground))
+                moveToGround(-560.0f, ground + 0.1f, -212.0f);
+            mapYaw = mapPitch = 0.0f;
+        }
+    }
+    const bool saveWorldUnavailable = saved && !canWalk;
+    float swordDeployment = swordDrawn ? 1.0f : 0.0f;
+    float shieldDeployment = shieldDrawn ? 1.0f : 0.0f;
+    const auto advanceDeployment = [](float progress, bool equipped, float dt, float duration) {
+        const float step = dt / duration;
+        return equipped ? std::min(progress + step, 1.0f) : std::max(progress - step, 0.0f);
+    };
+    const auto easeDeployment = [](float progress) {
+        return progress * progress * (3.0f - 2.0f * progress);
+    };
+    if (loading.update(1.0f, true) && !saveWorldUnavailable) ui.worldReady(showMap, canWalk);
+    loading.release();
+    if (loading.closed()) ui.requestQuit();
 
 
     //each frame processes input, updates the camera, draws and presents the result.
-    while (!loading.closed() && !ui.wantsQuit()) {
+    while (!saveWorldUnavailable && !ui.wantsQuit() && !ui.startRequested()) {
         SDL_Event event;
 
         bool jumpPressed = false;
         bool attackPressed = false;
+        bool manualTurn = false;
 
-        while (SDL_PollEvent(&event)) {
+        while (!ui.startRequested() && SDL_PollEvent(&event)) {
             if (ui.handle(event)) continue;
 
             if (showMap) {
@@ -611,7 +728,9 @@ int main(int argc, char* argv[])
                     SDL_GetWindowRelativeMouseMode(window)) {
                     //relative motion is already a delta. Only held-key movement uses frame time.
                     const float sensitivity = mouseSensitivity * ui.lookMultiplier();
-                    mapYaw += event.motion.xrel * sensitivity;
+                    const float yawDelta = event.motion.xrel * sensitivity;
+                    mapYaw += yawDelta;
+                    manualTurn = manualTurn || std::abs(yawDelta) > 0.006f;
                     mapPitch += event.motion.yrel * sensitivity;
 
                     //keep the camera from pitching through vertical and flipping over.
@@ -636,13 +755,56 @@ int main(int argc, char* argv[])
                     if (event.key.scancode == SDL_SCANCODE_SPACE && !flying) {
                         jumpPressed = true;
                     }
+                    if (event.key.scancode == SDL_SCANCODE_Q && !flying &&
+                        SDL_GetWindowRelativeMouseMode(window)) {
+                        combat.toggleFocus();
+                    }
 
-                    if (event.key.scancode == SDL_SCANCODE_1 && smithQuest.hasSword()) {
-                        swordDrawn = !swordDrawn;
-                        combat.cancelSwing();
-                        attackPressed = false;
+                    if (event.key.scancode == SDL_SCANCODE_1) {
+                        const bool hasSword = smithQuest.hasSword();
+                        const bool hasShield = shieldLoaded && shieldQuest.collectedItem() &&
+                            combat.shieldFraction() > 0.0f;
+                        if (hasSword || hasShield) {
+                            const bool draw = (hasSword && !swordDrawn) || (hasShield && !shieldDrawn);
+                            swordDrawn = hasSword && draw;
+                            shieldDrawn = hasShield && draw;
+                            combat.cancelSwing();
+                            attackPressed = false;
+                        }
+                    }
+                    if (event.key.scancode == SDL_SCANCODE_2 && !flying && shieldQuest.available()) {
+                        armourQuest.setTracking(false);
+                        shieldQuest.setTracking(true);
+                    }
+                    if (event.key.scancode == SDL_SCANCODE_3 && !flying && armourQuest.available()) {
+                        shieldQuest.setTracking(false);
+                        armourQuest.setTracking(!armourQuest.tracking());
                     }
                     if (event.key.scancode == SDL_SCANCODE_E && !flying) {
+                        const aiVector3D feetAtInteraction(mapX, mapY - eyeHeight, mapZ);
+                        if (shieldQuest.collect(feetAtInteraction)) {
+                            shieldDrawn = true;
+                            combat.restoreShield(1.0f);
+                            questMessage = "Watchman's Shield recovered. Press 1 to ready or stow your gear.";
+                            questMessageUntil = worldSeconds + 7.0;
+                            continue;
+                        }
+                        if (armourQuest.collect(feetAtInteraction)) {
+                            combat.restoreArmour(1.0f);
+                            questMessage = "Market Armour recovered and equipped.";
+                            questMessageUntil = worldSeconds + 7.0;
+                            continue;
+                        }
+                        if (repairPrompt(feetAtInteraction)) {
+                            const bool armour = armourNeedsRepair();
+                            const bool shield = shieldNeedsRepair();
+                            if (armour) combat.restoreArmour(1.0f);
+                            if (shield) combat.restoreShield(1.0f);
+                            questMessage = armour && shield ? "The blacksmith repaired your armour and shield." :
+                                armour ? "The blacksmith repaired your armour." : "The blacksmith repaired your shield.";
+                            questMessageUntil = worldSeconds + 6.0;
+                            continue;
+                        }
                         QuestInteraction interaction = QuestInteraction::None;
                         if (smithQuestAvailable) {
                             const auto feet = player.feet();
@@ -676,7 +838,34 @@ int main(int argc, char* argv[])
               
             }
         }
-        if (ui.wantsQuit()) break;
+        if (ui.wantsQuit() || ui.startRequested()) break;
+        if (ui.takeSaveRequest()) {
+            GameSave snapshot;
+            snapshot.x = mapX;
+            snapshot.y = flying ? mapY : static_cast<float>(player.feet().y);
+            snapshot.z = mapZ;
+            snapshot.yaw = std::remainder(mapYaw, 6.2831853f);
+            snapshot.pitch = mapPitch;
+            snapshot.flying = flying;
+            snapshot.health = combat.healthFraction();
+            snapshot.stamina = locomotion.staminaFraction();
+            snapshot.questStage = smithQuest.savedStage();
+            snapshot.swordBorrowed = smithQuest.hasSword();
+            snapshot.swordDrawn = swordDrawn;
+            snapshot.shieldOwned = shieldQuest.collectedItem();
+            snapshot.shieldDrawn = shieldDrawn;
+            snapshot.shieldCondition = combat.shieldFraction();
+            snapshot.armourOwned = armourQuest.collectedItem();
+            snapshot.armourCondition = combat.armourFraction();
+            snapshot.banditHealth = combat.savedBanditHealth();
+            snapshot.smithHealth = peasants.smithLoaded() ? peasants.smithHealth() : 150.0f;
+            if (snapshot.write(savePath)) {
+                ui.setLoadAvailable(true);
+                ui.showMenuNotice("Game saved");
+            } else {
+                ui.showMenuNotice("Could not save the game");
+            }
+        }
 
         bool arrived = false;
         if (const auto* destination = ui.takeTravelRequest()) {
@@ -710,12 +899,21 @@ int main(int argc, char* argv[])
         const float frameTime = static_cast<float>((frameCounter - previousCounter) * counterToSeconds);
         previousCounter = frameCounter;
         const bool active = ui.playing();
+        const float deltaTime = active && !arrived ? frameTime : 0.0f;
+        const float animationDt = std::min(deltaTime, 0.1f);
+        swordDeployment = advanceDeployment(swordDeployment, swordDrawn, animationDt,
+            swordDrawn ? 0.46f : 0.38f);
+        shieldDeployment = advanceDeployment(shieldDeployment, shieldDrawn, animationDt,
+            shieldDrawn ? 0.30f : 0.26f);
+        const bool swordReady = swordDrawn && swordDeployment == 1.0f;
+        const bool shieldReady = shieldDrawn && shieldDeployment == 1.0f;
+        const bool swordInMotion = swordDrawn ? !swordReady : swordDeployment > 0.0f;
         const bool canUseCombat = active && canWalk && !flying && !arrived &&
             SDL_GetWindowRelativeMouseMode(window);
-        combat.setGuard(canUseCombat && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0,
-            swordDrawn);
-        if (canUseCombat && attackPressed) combat.startSwing(locomotion, swordDrawn);
-        const float deltaTime = active && !arrived ? frameTime : 0.0f;
+        combat.setGuard(canUseCombat && (!swordInMotion || shieldReady) &&
+            (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK) != 0, swordReady, shieldReady);
+        if (canUseCombat && attackPressed && !swordInMotion)
+            combat.startSwing(locomotion, swordReady);
         worldSeconds += deltaTime;
         ui.updateFps(frameTime);
 
@@ -736,6 +934,10 @@ int main(int argc, char* argv[])
                 if (doors.inRange(player)) interactionPrompt = "Interact";
                 break;
             }
+            const aiVector3D promptFeet(mapX, mapY - eyeHeight, mapZ);
+            if (shieldQuest.inReach(promptFeet)) interactionPrompt = "Take shield";
+            else if (armourQuest.inReach(promptFeet)) interactionPrompt = "Collect armour";
+            else if (const char* repair = repairPrompt(promptFeet)) interactionPrompt = repair;
         }
         ui.setInteractionPrompt(interactionPrompt);
 
@@ -758,6 +960,7 @@ int main(int argc, char* argv[])
             if (keys[SDL_SCANCODE_LEFT])  turn -= 1.0f;
             if (keys[SDL_SCANCODE_RIGHT]) turn += 1.0f;
             mapYaw += turn * 1.2f * deltaTime;
+            manualTurn = manualTurn || turn != 0.0f;
 
             float forward = 0.0f;
             float strafe = 0.0f;
@@ -822,8 +1025,16 @@ int main(int argc, char* argv[])
 
         blood.update(movementDt);
         if (canWalk) {
+            const bool assistLook = canUseCombat && !sprintHeld && std::abs(mapPitch) < 0.95f;
+            mapYaw = combat.assistYaw(movementDt, assistLook, manualTurn, {mapX, mapY, mapZ},
+                mapYaw, player, peasants);
             combat.update(movementDt, !flying, {mapX, mapY - eyeHeight, mapZ},
                 eyeHeight, mapYaw, mapPitch, player, map, peasants, locomotion);
+            if (shieldDrawn && combat.shieldFraction() == 0.0f) {
+                shieldDrawn = false;
+                questMessage = "Shield broken. The blacksmith can repair it.";
+                questMessageUntil = worldSeconds + 6.0;
+            }
             aiVector3D hitPoint, hitDirection;
             if (combat.takeHitEffect(hitPoint, hitDirection)) blood.burst(hitPoint, hitDirection);
             if (combat.defeated()) {
@@ -854,7 +1065,11 @@ int main(int argc, char* argv[])
         const int banditsRemaining = combat.remaining();
         ui.setCombatStatus(combat.healthFraction(), combat.damageFeedback(),
             combat.nearCamp() && banditsRemaining > 0 ? banditsRemaining : 0,
-            canWalk && !flying, swordDrawn, combat.landedHit(), combat.guardFeedback(), combat.crimeStatus());
+            canWalk && !flying, swordDrawn, combat.landedHit(), combat.hasFocus(),
+            combat.guardFeedback(), combat.crimeStatus());
+        ui.setShieldStatus(shieldQuest.available(), shieldQuest.collectedItem() ? combat.shieldFraction() : -1.0f,
+            shieldDrawn);
+        ui.setArmourStatus(armourQuest.available(), armourQuest.collectedItem() ? combat.armourFraction() : -1.0f);
         if (active && showMap && packedWorld)
             world.update(map, mapX, mapZ, ui.viewDistance() + 80.0f);
         audio.update(ui.titleVisible(), !flying && church.contains(mapX, mapY - eyeHeight, mapZ),
@@ -862,15 +1077,26 @@ int main(int argc, char* argv[])
         float markerX = 0.0f, markerZ = 0.0f;
         const auto smithPosition = peasants.smithPosition();
         smithQuest.setSmithPosition(smithPosition.x, smithPosition.y, smithPosition.z);
-        const bool hasMarker = smithQuestAvailable && smithQuest.markerPosition(markerX, markerZ);
+        const bool trackArmour = armourQuest.tracking();
+        const EquipmentQuest* trackedEquipment = trackArmour ? &armourQuest :
+            shieldQuest.tracking() ? &shieldQuest : nullptr;
+        bool hasMarker = smithQuestAvailable && smithQuest.markerPosition(markerX, markerZ);
+        if (trackedEquipment) {
+            markerX = trackedEquipment->location().x;
+            markerZ = trackedEquipment->location().z;
+            hasMarker = true;
+        }
         float degreesFromCentre = 0.0f;
         if (hasMarker) {
             const float bearing = std::atan2(markerX - mapX, mapZ - markerZ);
             degreesFromCentre = std::remainder((bearing - mapYaw) * 57.2957795f, 360.0f);
         }
         ui.setQuestMarker(hasMarker, degreesFromCentre, markerX, markerZ);
-        ui.setQuestStatus(smithQuestAvailable ?
-                smithQuest.objective(banditsRemaining > 0, combat.nearCamp()) : nullptr,
+        const char* objective = smithQuestAvailable ?
+            smithQuest.objective(banditsRemaining > 0, combat.nearCamp()) : nullptr;
+        if (trackedEquipment) objective = trackArmour ? "Collect the armour at Brookside Market" :
+            "Find the watchman's shield near Brookfield Farm";
+        ui.setQuestStatus(objective,
             worldSeconds < questMessageUntil ? questMessage : nullptr,
             smithQuest.hasSword(), smithQuest.hasStamp());
         if (ui.titleVisible()) {
@@ -972,6 +1198,7 @@ int main(int argc, char* argv[])
             map.draw(modelLocation, mapTintLocation, mapTextureModeLocation,
                 aiVector3D(bobbedEyeX, bobbedEyeY, bobbedEyeZ), mapYaw, mapPitch,
                 aspect, pixelWidth, pixelHeight, ui.viewDistance());
+            if (shieldQuest.available()) shield.drawPickup(shieldQuest.location());
             fieldCrops.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ}, mapYaw, mapPitch, aspect, ui.grassDistance());
             grass.draw(player, physx::PxVec3(mapX, mapY, mapZ),
                 mapYaw, mapPitch, aspect, grassPassLocation, grassTimeLocation, seconds, ui.grassDistance());
@@ -986,23 +1213,51 @@ int main(int argc, char* argv[])
             glDepthFunc(GL_LESS);
             glDepthMask(GL_TRUE);
             blood.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ}, mapYaw, mapPitch);
-            if (!flying && swordDrawn) {
+            if (canWalk && !flying) {
                 glClear(GL_DEPTH_BUFFER_BIT);
-                glBindVertexArray(vao);
-                glActiveTexture(GL_TEXTURE0);
-                glBindTexture(GL_TEXTURE_2D, swordTexture);
-                glUniform1i(useTextureLocation, swordTexture != 0);
                 glUniform1i(mapPreviewLocation, 0);
-                glUniform1i(heldSwordLocation, 1);
-                glUniform1f(swordSwingLocation, combat.swingAngle());
-                glUniform1f(swordGuardLocation, combat.guardPose());
-                glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
-                glUniform1i(heldSwordLocation, 0);
-                glUniform1i(mapPreviewLocation, 1);
-            } else if (canWalk && !flying) {
-                glUniform1i(mapPreviewLocation, 0);
-                hands.draw(combat.punchExtension(), combat.punchingLeft(), combat.guardPose(),
-                    verticalBob, horizontalBob);
+                if (swordDeployment > 0.0f) {
+                    const float swing = combat.swingAngle();
+                    const float stow = 1.0f - easeDeployment(swordDeployment);
+                    const float guard = combat.guardPose() * (1.0f - easeDeployment(shieldDeployment));
+                    const float bobScale = 1.0f - 0.55f * guard;
+                    const aiVector3D ready(0.24f * aspect - 0.36f * swing, 0.015f, -1.11f);
+                    const aiVector3D guarding(0.13f * aspect, -0.025f, -1.01f);
+                    const aiVector3D atHip(0.48f * aspect, -1.65f, -1.11f);
+                    const auto held = ready + (guarding - ready) * guard;
+                    aiMatrix4x4 translation, roll, yaw, pitch, bladeScale;
+                    aiMatrix4x4::Translation(held + (atHip - held) * stow +
+                        aiVector3D(1.5f * horizontalBob, verticalBob, 0.0f) * (bobScale * (1.0f - stow)),
+                        translation);
+                    aiMatrix4x4::RotationZ((0.349066f + swing) * (1.0f - guard) +
+                        1.169371f * guard + 3.0f * horizontalBob * bobScale - 1.05f * stow, roll);
+                    aiMatrix4x4::RotationY(-0.314159f + 0.35f * stow, yaw);
+                    aiMatrix4x4::RotationX(-0.331613f + 0.50f * stow, pitch);
+                    aiMatrix4x4::Scaling({0.49f, 0.49f, 0.49f}, bladeScale);
+                    const auto pose = translation * roll * yaw * pitch;
+                    const auto swordModel = pose * bladeScale;
+                    glUniformMatrix4fv(modelLocation, 1, GL_TRUE, &swordModel.a1);
+                    glBindVertexArray(vao);
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_2D, swordTexture);
+                    glUniform1i(useTextureLocation, swordTexture != 0);
+                    glUniform1i(heldSwordLocation, 1);
+                    glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+                    glUniform1i(heldSwordLocation, 0);
+
+                    // Seat the fist at the centre of the leather grip in the sword mesh.
+                    aiMatrix4x4 grip, handScale;
+                    aiMatrix4x4::Translation(bladeScale * aiVector3D(0.0f, -0.737f, 0.0f) +
+                        aiVector3D(0.010f, 0.0f, 0.019f), grip);
+                    aiMatrix4x4::Scaling({0.76f, 0.76f, 0.76f}, handScale);
+                    hands.drawGrip(pose * grip * handScale, false);
+                } else {
+                    hands.draw(combat.punchExtension(), combat.punchingLeft(),
+                        combat.guardPose() * (1.0f - easeDeployment(shieldDeployment)),
+                        verticalBob, horizontalBob, shieldDeployment > 0.0f);
+                }
+                if (shieldDeployment > 0.0f) shield.draw(combat.guardPose(), combat.shieldRecoil(),
+                    aspect, verticalBob, horizontalBob, hands, easeDeployment(shieldDeployment));
                 glUniform1i(mapPreviewLocation, 1);
             }
         }
@@ -1021,6 +1276,7 @@ int main(int argc, char* argv[])
     glDeleteBuffers(1, &ebo);
     glDeleteTextures(1, &swordTexture);
     hands.release();
+    shield.release();
     groundDetail.release();
     cloudField.release();
     sunShadows.release();
@@ -1029,11 +1285,7 @@ int main(int argc, char* argv[])
     fieldCrops.release();
     blood.release();
     map.release();
-    ui.release();
-    uiCanvas.release();
-    audio.stop();
-    SDL_GL_DestroyContext(context);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
-    return 0;
+    glUseProgram(0);
+    glDeleteProgram(shaderProgram);
+    return saveWorldUnavailable ? "Could not load the saved world" : nullptr;
 }

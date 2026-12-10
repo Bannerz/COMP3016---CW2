@@ -37,6 +37,7 @@ bool FirstPersonHands::load(GLuint program, const char* path)
 
     heldLocation = glGetUniformLocation(program, "uHeldFist");
     modelLocation = glGetUniformLocation(program, "uModel");
+    shieldGripLocation = glGetUniformLocation(program, "uShieldGrip");
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     glGenBuffers(1, &vertices);
@@ -60,13 +61,13 @@ bool FirstPersonHands::load(GLuint program, const char* path)
 }
 
 void FirstPersonHands::draw(float extension, bool leftPunch, float guard,
-    float verticalBob, float lateralBob) const
+    float verticalBob, float lateralBob, bool offHandOccupied) const
 {
     if (!indexCount || std::max(extension, guard) <= 0.01f) return;
-    glClear(GL_DEPTH_BUFFER_BIT);
     glUniform1i(heldLocation, 1);
     glBindVertexArray(vao);
     for (const float side : {-1.0f, 1.0f}) {
+        if (offHandOccupied && side < 0.0f) continue;
         const bool striking = (side < 0.0f) == leftPunch;
         const float reach = striking ? extension : 0.0f;
         const float support = striking ? 0.0f : extension * 0.12f;
@@ -91,4 +92,16 @@ void FirstPersonHands::release()
     glDeleteVertexArrays(1, &vao);
     glDeleteBuffers(1, &vertices);
     glDeleteBuffers(1, &indices);
+}
+
+void FirstPersonHands::drawGrip(const aiMatrix4x4t<float>& transform, bool bendShieldSleeve) const
+{
+    if (!indexCount) return;
+    glUniform1i(heldLocation, 1);
+    glUniform1i(shieldGripLocation, bendShieldSleeve);
+    glBindVertexArray(vao);
+    glUniformMatrix4fv(modelLocation, 1, GL_TRUE, &transform.a1);
+    glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+    glUniform1i(shieldGripLocation, 0);
+    glUniform1i(heldLocation, 0);
 }

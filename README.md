@@ -2,20 +2,13 @@
 
 ## Game assets and build
 
-For a fresh Windows checkout, install Visual Studio 2026 with **Desktop development with C++**, the MSVC x64 target tools, CMake tools, and vcpkg. Run these commands from the repository root in a Visual Studio Developer PowerShell. Set `$configuration` to match the x64 configuration you plan to build.
+Open `PlymBattle/Battle For Plymouth/Battle For Plymouth.sln` in **Visual Studio 2022 or 2026** with **Desktop development with C++**, the MSVC x64 tools, a Windows SDK and **C++ CMake tools for Windows**. The build uses the CMake included with Visual Studio when available. On lab PCs, use a writable local checkout. Build **Release | x64** for playtesting or **Debug | x64** for debugging.
 
-```powershell
-$game = "PlymBattle/Battle For Plymouth"
-$configuration = "Release"
-cmake -S "$game/third_party/assimp-5.4.3" -B "$game/build-assimp" -G "Visual Studio 18 2026" -A x64 -DBUILD_SHARED_LIBS=ON -DASSIMP_BUILD_ZLIB=ON -DASSIMP_BUILD_TESTS=OFF -DASSIMP_BUILD_ASSIMP_TOOLS=OFF -DLIBRARY_SUFFIX=-plymouth
-cmake --build "$game/build-assimp" --config $configuration --target assimp --parallel
-cmake --install "$game/build-assimp" --config $configuration --prefix "$game/assimp-local"
+If double-clicking the solution opens Visual Studio 2019, start Visual Studio 2022 or 2026 from the Start menu and open the solution from **File > Open > Project/Solution**. On a fresh checkout, build once to install the Assimp headers used by IntelliSense.
 
-cmake -S "$game/physics" -B "$game/build-physx" -G "Visual Studio 18 2026" -A x64
-cmake --build "$game/build-physx" --config $configuration --target build_physx --parallel
-```
+The first build compiles Assimp and PhysX from the source in the repository, restores the SDL3 x64 development files and caches the results under `build/dependencies`. It uses the local Visual Studio toolset and may take several minutes. For an offline build, place the official [SDL3-devel-3.4.16-VC.zip](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.16) at `build/dependencies/downloads/SDL3-devel-3.4.16-VC.zip` before building. The setup verifies its SHA-256 checksum.
 
-Open the solution and build **Release | x64** for playtesting and performance measurements. Use **Debug | x64** for debugging after building the Debug libraries. Visual Studio uses the project's vcpkg manifest to restore SDL3. The first build needs internet access for that restore. Windows 11 on ARM can run the x64 bundle through emulation.
+For a playable lab checkout, copy the exported `assets/world` folder from a working checkout before building, or export it in Blender as described below. That folder contains generated game data and is excluded from Git. If you have the lab assets ZIP, extract it at the repository root to restore both the map and the SDL3 download cache.
 
 Edit the files in the repository's `assets` folder. It contains `ui` for menus and HUD art, `weapons` for the sword preview, `people` for character models, `shaders` for GLSL, `terrain` for the grass mask, and `world` for the generated map, collision, metadata and ambience.
 
@@ -25,7 +18,15 @@ For a game-and-source submission, use the `assets` folder from the build output.
 
 ## Menus and HUD
 
-The startup screen credits OpenGL, PhysX, SDL and C++. Press a key or click to skip it. Choose **Play** on the title screen to load the map. PNGs in `assets/loading` fill the screen and crossfade in numbered order when their filenames end in `-1.png`, `-2.png` and so on. The lower-right ring and rotating tips stay visible over the pictures. Use the mouse or the arrow keys and Enter in menus. Press **Escape** to pause or resume. **Quit to menu** returns to the title screen and keeps the current world available through **Resume**.
+The startup screen credits OpenGL, PhysX, SDL and C++. Press a key or click to skip it. The title screen uses the Sutton Harbour painting from `assets/loading`. Choose **New Game** to start at Brookfield Farm or **Load Game** to open the saved checkpoint. The loading screens cycle through the numbered paintings with the progress ring and rotating tips. Use the mouse or the arrow keys and Enter in menus. Press **Escape** to pause or resume. **Quit to Menu** keeps the current world available through **Resume**.
+
+Pick **Save Game** from the pause menu to write the local checkpoint. It stores the player’s location, health, stamina, sword, shield, armour condition, quest progress, and camp bandit and blacksmith health. **New Game** starts a new session. Use **Save Game** when you want that session to replace the previous checkpoint.
+
+In melee, gold brackets beside the crosshair show when the camera is tracking an attacker. Press **Q** to toggle the assist. Turning the mouse or sprinting lets you look away.
+
+On foot, press **2** to track the Watchman’s Shield near Brookfield Farm. Press **E** beside the shield to collect it. Press **1** to equip or stow your sword and usable shield together, or toggle the one you have. Hold **right click** to block with the shield at half the usual stamina cost. Successful blocks wear down the shield. Press **E** near the blacksmith to repair a worn or broken shield. Open the map with **M** to view your inventory and the condition of both the armour and shield.
+
+Press **3** to track the Market Armour quest at Brookside Market. Press **E** at the quest location to collect and equip the armour. It reduces incoming damage by up to 40% while it has condition left. Successful full blocks preserve its condition. The armour bar appears above health after collection and displays **Armour broken** when it reaches zero. Press **E** near the blacksmith at the Harbour Smithy to restore worn or broken armour to full condition.
 
 **Options** is available from the title screen and the pause menu. Mouse sensitivity, VSync, the FPS counter, scenery and grass distances, and the shadow toggle are saved per Windows user. The compass tracks your heading in both walk and fly mode. On foot, an invisible PhysX boundary keeps the player inside the playable terrain. Fly mode can still survey the edges.
 

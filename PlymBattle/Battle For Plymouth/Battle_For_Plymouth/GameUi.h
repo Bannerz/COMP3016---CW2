@@ -8,6 +8,7 @@ class GameAudio;
 
 class GameUi {
 public:
+    enum class StartRequest { None, NewGame, LoadGame };
     struct TravelPoint {
         const char* name;
         const char* description;
@@ -18,21 +19,25 @@ public:
 
 private:
     enum class Screen { Title, Play, Pause, Options, Map };
+    enum class MenuAction { Resume, NewGame, LoadGame, SaveGame, Map, Options, Title, Quit };
     struct Picture {
         GLuint texture = 0;
         float aspect = 1;
-        int pixelWidth = 0;
     };
     SDL_Window* window;
     UiCanvas& canvas;
     GameAudio& audio;
-    Picture titleLogo;
+    Picture titleArtwork;
     GLuint menuButtonTexture = 0;
     GLuint menuPlateTexture = 0;
     Screen screen = Screen::Title;
     Screen optionsParent = Screen::Title;
     Screen mapParent = Screen::Play;
     bool ready = false;
+    bool loadAvailable = false;
+    bool saveRequested = false;
+    StartRequest requestedStart = StartRequest::None;
+    const char* menuNotice = nullptr;
     bool quit = false;
     bool verticalSync = true;
     bool fpsEnabled = false;
@@ -53,11 +58,17 @@ private:
     bool swordCarried = false;
     bool stampCarried = false;
     float health = 1.0f;
+    float armourCondition = -1.0f;
+    float shieldCondition = -1.0f;
     float damageFlash = 0.0f;
     int campBandits = 0;
     bool swordReady = false;
+    bool shieldQuestAvailable = false;
+    bool shieldReady = false;
+    bool armourQuestAvailable = false;
     bool combatReady = false;
     bool meleeHit = false;
+    bool targetLocked = false;
     const char* guardFeedback = nullptr;
     const char* crimeStatus = nullptr;
     GLuint compassMarkerTexture = 0;
@@ -80,6 +91,9 @@ private:
     void save() const;
     int rowCount() const;
     UiRect itemRect(int index) const;
+    MenuAction menuAction(int index) const;
+    bool confirmRestart(const char* action) const;
+    void drawTitleBackground(float width, float height);
     void compass(float width, float scale, float yaw);
     void openMap();
     void handleMap(const SDL_Event& event);
@@ -104,15 +118,31 @@ public:
     bool mapVisible() const { return screen == Screen::Map; }
     bool titleVisible() const { return screen == Screen::Title || (screen == Screen::Options && optionsParent == Screen::Title); }
     bool wantsQuit() const { return quit; }
+    void requestQuit() { quit = true; }
+    bool startRequested() const { return requestedStart != StartRequest::None; }
+    StartRequest takeStartRequest();
+    bool takeSaveRequest();
+    void setLoadAvailable(bool available) { loadAvailable = available; }
+    void showMenuNotice(const char* notice) { menuNotice = notice; }
     float lookMultiplier() const { return sensitivity / 100.0f; }
     float viewDistance() const;
     float grassDistance() const;
     bool shadows() const { return shadowsEnabled; }
     void worldReady(bool canShowMap = false, bool canTravel = false);
+    void worldClosed();
     const TravelPoint* takeTravelRequest();
     void finishTravel(bool arrived);
     void updateFps(float elapsed);
     void setInteractionPrompt(const char* prompt) { interactionPrompt = prompt; }
+    void setShieldStatus(bool available, float condition, bool equipped) {
+        shieldQuestAvailable = available;
+        shieldCondition = condition;
+        shieldReady = equipped;
+    }
+    void setArmourStatus(bool questAvailable, float condition) {
+        armourQuestAvailable = questAvailable;
+        armourCondition = condition;
+    }
 
     void setQuestMarker(bool visible, float degreesFromCentre, float x, float z) {
         questMarkerVisible = visible;
@@ -128,13 +158,14 @@ public:
         stampCarried = hasStamp;
     }
     void setCombatStatus(float healthFraction, float damageFeedback, int remaining, bool onFoot, bool drawn,
-        bool hit, const char* guardMessage, const char* wantedMessage) {
+        bool hit, bool locked, const char* guardMessage, const char* wantedMessage) {
         health = healthFraction;
         damageFlash = damageFeedback;
         campBandits = remaining;
         swordReady = drawn;
         combatReady = onFoot;
         meleeHit = hit;
+        targetLocked = locked;
         guardFeedback = guardMessage;
         crimeStatus = wantedMessage;
     }

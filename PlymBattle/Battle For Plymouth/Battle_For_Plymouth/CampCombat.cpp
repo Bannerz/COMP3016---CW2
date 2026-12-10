@@ -38,6 +38,20 @@ void flinchAway(NpcCombatant& npc, const aiVector3D& push, float duration)
     npc.flinch = npc.flinchDuration = duration;
     npc.flinchDirection = push;
 }
+
+void rememberPlayer(NpcCombatant& npc, const aiVector3D& position, float seconds)
+{
+    npc.lastSeen = position;
+    npc.searchRemaining = seconds;
+    npc.searchLegTime = 0.0f;
+    npc.searchPoint = 0;
+}
+
+void stopPursuit(NpcCombatant& npc)
+{
+    npc.reaction = Reaction::Peaceful;
+    npc.searchRemaining = npc.windup = 0.0f;
+}
 }
 
 const std::array<CampCombat::GuardPost, 4> CampCombat::guardPosts{{
@@ -130,7 +144,7 @@ void CampCombat::startSwing(PlayerLocomotion& locomotion, bool withSword)
     swingElapsed = 0.0f;
     swinging = true;
     swordSwing = withSword;
-    if (!withSword) leftPunch = !leftPunch;
+    if (!withSword) leftPunch = !shieldGuard && !leftPunch;
 }
 
 const char* CampCombat::guardFeedback() const
@@ -138,6 +152,11 @@ const char* CampCombat::guardFeedback() const
     if (guardBreak > 0.0f) return "Guard broken";
     if (blockedFlash > 0.0f) return partialBlock ? "Partial block" : "Blocked";
     return nullptr;
+}
+
+float CampCombat::shieldRecoil() const
+{
+    return smoothUnit(shieldRecoilTime / shieldRecoilDuration);
 }
 
 float CampCombat::swingAngle() const
@@ -267,6 +286,7 @@ void CampCombat::hit(const aiVector3D& eye, float yaw, float pitch, PlayerPhysic
     const float previousHealth = target->health;
     const aiVector3D push(std::sin(yaw), 0.0f, -std::cos(yaw));
     target->health = std::max(0.0f, previousHealth - attack.damage);
+    if (focusEnabled && target->health > 0.0f) focusedActor = target->actor.first;
     target->windup = 0.0f;
     flinchAway(*target, push, 0.38f);
     target->recovery = 0.55f;
@@ -291,6 +311,10 @@ void CampCombat::hit(const aiVector3D& eye, float yaw, float pitch, PlayerPhysic
         target->reactionTime = 0.85f;
     }
     if (role == Target::Civilian) peasants.provoke(*target);
+    if (target->health > 0.0f && target->reaction != Reaction::Flee) {
+        target->reaction = Reaction::Fight;
+        rememberPlayer(*target, eye, 14.0f);
+    }
     const auto sawAttack = [&](const NpcCombatant& npc, float sightRange) {
         constexpr float sightCosine = 0.34f; // About 70 degrees either side of where the NPC is facing.
         if (&npc == target || npc.health <= 0.0f ||
@@ -302,9 +326,10 @@ void CampCombat::hit(const aiVector3D& eye, float yaw, float pitch, PlayerPhysic
         return player.clearMeleePath(witnessEye, {hitPoint.x, hitPoint.y, hitPoint.z}) &&
             player.clearMeleePath(witnessEye, {eye.x, eye.y, eye.z});
     };
-    const auto rallyWitness = [](NpcCombatant& npc) {
+    const auto rallyWitness = [&](NpcCombatant& npc) {
         npc.reaction = Reaction::Fight;
-        npc.reactionTime = 14.0f;
+        npc.reactionTime = 32.0f;
+        rememberPlayer(npc, eye, 14.0f);
     };
     for (auto& bandit : bandits)
         if (sawAttack(bandit, 10.0f)) rallyWitness(bandit);
@@ -327,12 +352,16 @@ void CampCombat::hit(const aiVector3D& eye, float yaw, float pitch, PlayerPhysic
     for (auto& post : townGuards) {
         auto& guard = post.fighter;
         if (guard.health <= 0.0f) continue;
-        if (!std::any_of(reports.begin(), reports.end(), [&](const aiVector3D& reporter) {
+        const auto report = std::find_if(reports.begin(), reports.end(), [&](const aiVector3D& reporter) {
             return (guard.position - reporter).SquareLength() <= callRange * callRange;
-        })) continue;
+        });
+        if (report == reports.end()) continue;
         post.crime = std::max(post.crime, crime);
-        guard.reaction = Reaction::Fight;
-        guard.reactionTime = post.crime == Crime::Murder ? 48.0f : 24.0f;
+        if (guard.reaction != Reaction::Fight) {
+            guard.reaction = Reaction::Search;
+            rememberPlayer(guard, *report, 18.0f);
+        }
+        guard.reactionTime = post.crime == Crime::Murder ? 72.0f : 48.0f;
     }
 }
 
@@ -351,12 +380,16 @@ void CampCombat::receiveStrike(NpcCombatant& npc, const Defender& defender, bool
     const float distance = towardAttacker.Length();
     if (guarding && distance > 0.01f && defender.forward * towardAttacker >= 0.5f * distance) {
         static constexpr float feedbackTime = 0.55f;
-        if (defender.locomotion.spendBlockStamina(armed)) {
+        const bool withShield = shieldGuard && shieldCondition > 0.0f;
+        if (defender.locomotion.spendBlockStamina(armed, withShield)) {
             blockedFlash = feedbackTime;
-            partialBlock = armed && !swordGuard;
+            if (withShield) {
+                shieldRecoilTime = shieldRecoilDuration;
+                shieldCondition = std::max(0.0f, shieldCondition - (armed ? 10.0f : 5.0f));
+            }
+            partialBlock = armed && !swordGuard && !withShield;
             if (partialBlock) {
-                health = std::max(0.0f, health - 10.0f);
-                damageFlash = 0.32f;
+                applyPlayerDamage(10.0f, 0.32f);
             } else {
                 flinchAway(npc, towardAttacker / distance, 0.22f);
             }
@@ -365,8 +398,73 @@ void CampCombat::receiveStrike(NpcCombatant& npc, const Defender& defender, bool
         guarding = false;
         guardBreak = 0.85f;
     }
-    health = std::max(0.0f, health - (armed ? 20.0f : 12.0f));
-    damageFlash = 0.55f;
+    applyPlayerDamage(armed ? 20.0f : 12.0f, 0.55f);
+}
+
+void CampCombat::applyPlayerDamage(float incoming, float flashTime)
+{
+    constexpr float mitigation = 0.40f;
+    // A hit can only use the remaining condition. Excess damage gets through.
+    const float protectedDamage = std::min(incoming, armourCondition);
+    armourCondition -= protectedDamage;
+    health = std::max(0.0f, health - (incoming - mitigation * protectedDamage));
+    damageFlash = flashTime;
+}
+
+void CampCombat::updatePursuit(NpcCombatant& npc, float dt, const Defender& defender,
+    const PlayerPhysics& player, const Pursuit& pursuit)
+{
+    if (npc.health <= 0.0f) return;
+    if (!defender.onFoot || distanceXZ(npc.position, npc.home) > pursuit.leash + 3.0f) {
+        stopPursuit(npc);
+        return;
+    }
+
+    const auto& feet = defender.feet;
+    const auto delta = feet - npc.position;
+    const float distance = std::hypot(delta.x, delta.z);
+    const bool alerted = npc.reaction == Reaction::Fight || npc.reaction == Reaction::Search;
+    const float range = alerted ? pursuit.sightRange : pursuit.noticeRange;
+    const bool checkingDirection = npc.reaction == Reaction::Search && distance > 2.0f;
+    const float facing = std::sin(npc.yaw) * delta.x + std::cos(npc.yaw) * delta.z;
+    const bool seesPlayer = distance <= range && std::abs(delta.y) < 2.7f &&
+        (!checkingDirection || facing >= -0.1f * distance) &&
+        distanceXZ(feet, npc.home) <= pursuit.leash &&
+        player.clearMeleePath({npc.position.x, npc.position.y + 1.55f, npc.position.z},
+            {defender.eye.x, defender.eye.y, defender.eye.z});
+    if (seesPlayer) {
+        npc.reaction = Reaction::Fight;
+        rememberPlayer(npc, feet, pursuit.searchTime);
+    } else if (alerted) {
+        npc.searchRemaining = std::max(0.0f, npc.searchRemaining - dt);
+        if (npc.searchRemaining > 0.0f) {
+            npc.reaction = Reaction::Search;
+            npc.windup = 0.0f;
+        } else {
+            stopPursuit(npc);
+        }
+    }
+}
+
+bool CampCombat::searchArea(NpcCombatant& npc, float dt, const PlayerPhysics& player, bool armed) const
+{
+    // Go to the last sighting first, then check nearby spots. Each attempt has
+    // a time limit so a wall or inaccessible spot cannot stall the search.
+    const aiVector3D offsets[] = {
+        {2.7f, 0.0f, 0.0f}, {0.0f, 0.0f, 2.7f}, {-2.7f, 0.0f, 0.0f}, {0.0f, 0.0f, -2.7f}
+    };
+    const auto destination = npc.searchPoint == 0 ? npc.lastSeen :
+        npc.lastSeen + offsets[(npc.actor.first + npc.searchPoint - 1) % 4];
+    npc.searchLegTime += dt;
+    const float timeLimit = npc.searchPoint == 0 ? 6.0f : 2.0f;
+    if (distanceXZ(npc.position, destination) <= 0.55f || npc.searchLegTime >= timeLimit) {
+        ++npc.searchPoint;
+        npc.searchLegTime = 0.0f;
+    } else if (move(npc, destination, 2.65f, dt, player, armed, true)) {
+        return true;
+    }
+    npc.yaw += 1.8f * dt;
+    return false;
 }
 
 void CampCombat::updateActor(NpcCombatant& npc, float dt, const Defender& defender, bool armed,
@@ -398,7 +496,9 @@ void CampCombat::updateActor(NpcCombatant& npc, float dt, const Defender& defend
         npc.windup = 0.0f;
         walking = move(npc, npc.home, 1.45f, dt, player, armed, defender.onFoot);
     } else if (npc.flinch <= 0.0f && !defeated()) {
-        if (npc.reaction == Reaction::Flee) {
+        if (npc.reaction == Reaction::Search) {
+            walking = searchArea(npc, dt, player, armed);
+        } else if (npc.reaction == Reaction::Flee) {
             const auto away = npc.position - feet;
             const aiVector3D target = away.SquareLength() > 0.01f ?
                 npc.position + away : npc.position + aiVector3D(0.0f, 0.0f, 1.0f);
@@ -452,8 +552,9 @@ void CampCombat::update(float dt, bool onFoot, const aiVector3D& feet, float eye
     damageFlash = std::max(0.0f, damageFlash - dt);
     hitFlash = std::max(0.0f, hitFlash - dt);
     blockedFlash = std::max(0.0f, blockedFlash - dt);
+    shieldRecoilTime = std::max(0.0f, shieldRecoilTime - dt);
     guardBreak = std::max(0.0f, guardBreak - dt);
-    const Defender defender{feet, {std::sin(yaw), 0.0f, -std::cos(yaw)}, locomotion, onFoot};
+    const Defender defender{feet, eye, {std::sin(yaw), 0.0f, -std::cos(yaw)}, locomotion, onFoot};
     if (swinging) {
         const auto& attack = swordSwing ? sword : fist;
         const float previous = swingElapsed;
@@ -464,18 +565,15 @@ void CampCombat::update(float dt, bool onFoot, const aiVector3D& feet, float eye
 
     for (auto& bandit : bandits) {
         if (!bandit.actor.count) continue;
-        const float distance = distanceXZ(feet, bandit.position);
-        const bool sameLevel = std::abs(feet.y - bandit.position.y) < 2.5f;
-        const bool engaged = onFoot && sameLevel && distanceXZ(feet, bandit.home) < 18.0f &&
-            (bandit.reaction != Reaction::Peaceful || (distance < 8.5f &&
-                player.clearMeleePath({bandit.position.x, bandit.position.y + 1.55f, bandit.position.z},
-                    {eye.x, eye.y, eye.z})));
-        if (bandit.reaction == Reaction::Flee) bandit.reactionTime -= dt;
-        if (!engaged) bandit.reaction = Reaction::Peaceful;
-        else if (bandit.reaction != Reaction::Flee || bandit.reactionTime <= 0.0f ||
-            distanceXZ(bandit.home, bandit.position) > 9.0f)
-            bandit.reaction = Reaction::Fight;
-        updateActor(bandit, dt, defender, true, player, map);
+        if (bandit.reaction == Reaction::Flee) {
+            bandit.reactionTime -= dt;
+            if (!onFoot) stopPursuit(bandit);
+            else if (bandit.reactionTime <= 0.0f || distanceXZ(bandit.home, bandit.position) > 9.0f)
+                bandit.reaction = Reaction::Fight;
+        }
+        if (bandit.reaction != Reaction::Flee)
+            updatePursuit(bandit, dt, defender, player, {10.5f, 28.0f, 44.0f, 16.0f});
+        updateActor(bandit, dt, defender, true, player, map, 4.65f);
     }
 
     townBattle = false;
@@ -488,43 +586,120 @@ void CampCombat::update(float dt, bool onFoot, const aiVector3D& feet, float eye
         }
         if (post.crime != Crime::None) {
             guard.reactionTime -= dt;
-            const float leash = post.crime == Crime::Murder ? 78.0f : 52.0f;
-            if (guard.reactionTime <= 0.0f || distanceXZ(feet, guard.home) > leash)
+            if (guard.reactionTime <= 0.0f)
                 post.crime = Crime::None;
         }
-        // Keep the alert alive briefly in fly mode while the guard returns to their post.
-        guard.reaction = onFoot && post.crime != Crime::None && std::abs(feet.y - guard.position.y) < 4.0f
-            ? Reaction::Fight : Reaction::Peaceful;
+        const float leash = post.crime == Crime::Murder ? 100.0f : 70.0f;
+        if (post.crime != Crime::None)
+            updatePursuit(guard, dt, defender, player, {14.0f, 35.0f, leash, 18.0f});
+        else
+            stopPursuit(guard);
         wanted = std::max(wanted, post.crime);
-        if (guard.reaction == Reaction::Fight) {
+        if (guard.reaction == Reaction::Fight || guard.reaction == Reaction::Search) {
             townBattle = true;
         } else if (distanceXZ(guard.position, guard.home) < 0.12f && guard.walkBlend <= 0.0f) {
             if (guard.yaw == post.postYaw && guard.flinch <= 0.0f) continue;
             guard.yaw = post.postYaw;
         }
-        updateActor(guard, dt, defender, true, player, map, 4.35f);
+        updateActor(guard, dt, defender, true, player, map, 5.2f);
     }
     peasants.visitCombatants([&](NpcCombatant& npc, bool isSmith) {
         if (npc.health > 0.0f && npc.reaction != Reaction::Peaceful) {
             npc.reactionTime -= dt;
-            const float leash = npc.reaction == Reaction::Flee ? 25.0f : 16.0f;
-            if (!onFoot || npc.reactionTime <= 0.0f || distanceXZ(npc.home, npc.position) > leash ||
-                (npc.reaction == Reaction::Fight && distanceXZ(feet, npc.position) > 18.0f)) {
-                npc.reaction = Reaction::Peaceful;
-                npc.windup = npc.recovery = npc.flinch = 0.0f;
+            if (!onFoot || npc.reactionTime <= 0.0f ||
+                (npc.reaction == Reaction::Flee && distanceXZ(npc.home, npc.position) > 25.0f)) {
+                stopPursuit(npc);
+                npc.recovery = npc.flinch = 0.0f;
+            } else if (npc.reaction != Reaction::Flee) {
+                updatePursuit(npc, dt, defender, player, {0.0f, 23.0f, 32.0f, 12.0f});
             }
         }
         if (npc.health <= 0.0f || isSmith || npc.reaction != Reaction::Peaceful)
-            updateActor(npc, dt, defender, false, player, map);
-        townBattle = townBattle || (npc.health > 0.0f && npc.reaction == Reaction::Fight);
+            updateActor(npc, dt, defender, false, player, map, 4.1f);
+        townBattle = townBattle || (npc.health > 0.0f &&
+            (npc.reaction == Reaction::Fight || npc.reaction == Reaction::Search));
     });
     guardBlend += ((guarding ? 1.0f : 0.0f) - guardBlend) * (1.0f - std::exp(-18.0f * dt));
+}
+
+float CampCombat::assistYaw(float dt, bool enabled, bool manualTurn, const aiVector3D& eye, float yaw,
+    const PlayerPhysics& player, Peasants& peasants)
+{
+    if (!enabled || !focusEnabled) {
+        focusedActor = noFocusedActor;
+        freeLookTime = 0.0f;
+        return yaw;
+    }
+    freeLookTime = manualTurn ? 0.14f : std::max(0.0f, freeLookTime - dt);
+    if (freeLookTime > 0.0f || dt <= 0.0f) return yaw;
+
+    constexpr float fullTurn = 6.2831853f;
+    constexpr float acquireAngle = 0.90f;
+    constexpr float retainAngle = 1.12f;
+    constexpr float acquireDistance = 6.0f;
+    constexpr float retainDistance = 8.0f;
+    const NpcCombatant* nearest = nullptr;
+    float nearestDistance = acquireDistance;
+    float offset = 0.0f;
+    bool retained = false;
+    const auto consider = [&](const NpcCombatant& npc) {
+        if (retained || !npc.actor.count || npc.health <= 0.0f || npc.reaction != Reaction::Fight) return;
+        const auto torso = npc.position + aiVector3D(0.0f, 1.25f, 0.0f);
+        const auto delta = torso - eye;
+        if (std::abs(delta.y) > 1.8f) return;
+        const float distance = std::hypot(delta.x, delta.z);
+        const bool current = focusedActor == npc.actor.first;
+        if (distance < 0.05f || distance > (current ? retainDistance : nearestDistance)) return;
+        const float angle = std::remainder(std::atan2(delta.x, -delta.z) - yaw, fullTurn);
+        if (std::abs(angle) > (current ? retainAngle : acquireAngle)) return;
+        if (!player.clearMeleePath({eye.x, eye.y, eye.z}, {torso.x, torso.y, torso.z})) return;
+        nearest = &npc;
+        nearestDistance = distance;
+        offset = angle;
+        retained = current;
+    };
+    visitCombatants(consider);
+    peasants.visitCombatants([&](const NpcCombatant& npc, bool) { consider(npc); });
+    if (!nearest) {
+        focusedActor = noFocusedActor;
+        return yaw;
+    }
+    focusedActor = nearest->actor.first;
+    // Leave room for manual aim and turn gradually when the player stops steering.
+    constexpr float deadZone = 0.04f;
+    const float correction = std::copysign(std::max(0.0f, std::abs(offset) - deadZone), offset);
+    const float maxStep = 2.10f * dt;
+    const float step = correction * (1.0f - std::exp(-6.5f * dt));
+    return yaw + std::max(-maxStep, std::min(maxStep, step));
 }
 
 int CampCombat::remaining() const
 {
     return static_cast<int>(std::count_if(bandits.begin(), bandits.end(),
         [](const NpcCombatant& bandit) { return bandit.health > 0.0f; }));
+}
+
+std::array<float, CampCombat::guardPosts.size()> CampCombat::savedBanditHealth() const
+{
+    std::array<float, guardPosts.size()> saved{};
+    for (std::size_t i = 0; i < saved.size(); ++i) saved[i] = bandits[i].health;
+    return saved;
+}
+
+void CampCombat::restoreProgress(float healthFraction, const std::array<float, guardPosts.size()>& banditHealth,
+    MapPreview& map)
+{
+    health = healthFraction * 100.0f;
+    for (std::size_t i = 0; i < bandits.size(); ++i) {
+        auto& bandit = bandits[i];
+        if (!bandit.actor.count) continue;
+        bandit.health = std::min(banditHealth[i], guardPosts[i].health);
+        if (bandit.health <= 0.0f) {
+            bandit.fall = 1.0f;
+            pose(map, bandit, true);
+            map.setActorFrozen(bandit.actor, true);
+        }
+    }
 }
 
 bool CampCombat::inBattle() const
@@ -547,7 +722,10 @@ bool CampCombat::recoverFromDefeat(PlayerPhysics& player, MapPreview& map)
     health = 100.0f;
     damageFlash = hitFlash = 0.0f;
     guardBlend = blockedFlash = guardBreak = 0.0f;
+    shieldRecoilTime = 0.0f;
     guarding = false;
+    focusedActor = noFocusedActor;
+    freeLookTime = 0.0f;
     inRangeOfCamp = false;
     townBattle = false;
     wanted = Crime::None;
@@ -560,6 +738,7 @@ bool CampCombat::recoverFromDefeat(PlayerPhysics& player, MapPreview& map)
     cancelSwing();
     for (std::size_t i = 0; i < bandits.size(); ++i) {
         auto& bandit = bandits[i];
+        stopPursuit(bandit);
         if (!resetCamp || !bandit.actor.count) continue;
         const auto actor = bandit.actor;
         const auto home = bandit.home;

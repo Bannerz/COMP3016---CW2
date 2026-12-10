@@ -7,6 +7,7 @@ in vec2 vUV;
 uniform sampler2D uBaseColor;
 uniform bool uUseTexture;
 uniform bool uHeldFist;
+uniform bool uHeldShield;
 
 in vec3 vMapColor;
 in float vBloodAlpha;
@@ -1175,6 +1176,11 @@ void main()
     float brightness = 0.35 + 0.65 * max(dot(normal, lightDirection), 0.0);
     if (uHeldFist) {
         fragColor = vec4(displayColor(vMapColor * brightness), 1.0);
+        return;
+    }
+    if (uHeldShield) {
+        vec3 colour = uUseTexture ? texture(uBaseColor, vUV).rgb : vMapColor;
+        fragColor = vec4(displayColor(colour * brightness), 1.0);
         return;
     }
     vec3 baseColor = uUseTexture ? texture(uBaseColor, vUV).rgb : vec3(1.0, 0.55, 0.15);

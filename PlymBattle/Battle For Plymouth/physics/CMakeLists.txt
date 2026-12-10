@@ -17,6 +17,8 @@ set(PX_OUTPUT_LIB_DIR "${CMAKE_BINARY_DIR}/output")
 set(PX_OUTPUT_BIN_DIR "${CMAKE_BINARY_DIR}/output")
 
 add_subdirectory("${PHYSX_ROOT_DIR}/source/compiler/cmake" sdk EXCLUDE_FROM_ALL)
-add_custom_target(build_physx DEPENDS
+set(PLYMOUTH_PHYSX_LIBRARIES
     PhysX PhysXCommon PhysXFoundation PhysXCooking
     PhysXExtensions PhysXCharacterKinematic PhysXPvdSDK)
+add_custom_target(build_physx DEPENDS ${PLYMOUTH_PHYSX_LIBRARIES})
+install(TARGETS ${PLYMOUTH_PHYSX_LIBRARIES} ARCHIVE DESTINATION lib COMPONENT plymouth-libraries)

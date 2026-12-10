@@ -16,6 +16,7 @@ from boundary_saplings import BoundarySaplings, planning_matrix
 
 
 CLEARANCE = 0.16
+MIN_PLANT_SPACING_SQUARED = .6 ** 2
 HEDGE_VARIANTS = (
     ('Low laid hawthorn', 51, 1.30, .51),
     ('Tall hawthorn', 28, 1.79, .54),
@@ -154,6 +155,17 @@ def separated(first, second, axes):
     return False
 
 
+def authored_footprint(marker, matrix):
+    footprint = planning_matrix(marker)
+    footprint.translation = matrix.translation
+    # Test the planting envelope so stretching adjacent leaf canopies can close the row.
+    for axis in (0, 1):
+        column = footprint.col[axis]
+        if column.length > 1:
+            footprint.col[axis] = column.normalized()
+    return footprint
+
+
 def hedge_row(source):
     boundary, sep, inner = source.rpartition(' | inner row ')
     return (boundary,int(inner)) if sep and inner in ('2','3') else (source,1)
@@ -252,14 +264,15 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
     rejected = Counter()
     sections = []
 
-    def add_section(name, boundary, mesh, matrix, box, inferred=False, clearance_owner=None):
+    def add_section(name, boundary, mesh, matrix, box, inferred=False, clearance_owner=None,
+                    clearance_box=None):
         obj = bpy.data.objects.new(name, mesh)
         collection.objects.link(obj)
         obj.matrix_world = matrix
         obj['asset_role'] = 'detail'
         obj['replacement_source'] = 'generated field hedgerow'
         obj['collision_kind'] = 'none'
-        clearance.add(box, clearance_owner or boundary, 'other hedge')
+        clearance.add(clearance_box or box, clearance_owner or boundary, 'other hedge')
         sections.append({'name': obj.name, 'guide' if inferred else 'wall': boundary, 'model': mesh.name,
                          'source_model': mesh.get('field_boundary_source', mesh.name),
                          'bounds': box, 'matrix': [list(row) for row in matrix]})
@@ -287,22 +300,26 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
             if wall is None:
                 rejected['missing wall'] += 1
                 continue
-            matrix = planning_matrix(marker)
+            matrix = marker.matrix_world.copy()
             if not seat(matrix):
                 rejected['terrain'] += 1
                 continue
-            corners = [matrix@Vector(v) for v in marker.bound_box]
+            footprint = authored_footprint(marker, matrix)
+            corners = [footprint@Vector(v) for v in marker.bound_box]
             box = bounds(corners)
             axes = [matrix.to_3x3().col[axis].xy.normalized() for axis in (0,1)]
 
             wall_vertices = [wall.matrix_world@v.co for v in wall.data.vertices]
             if (not separated(corners, wall_vertices, axes)
-                    or any(not separated(corners, other, axes+other_axes) for other,other_axes in accepted[wall.name])
-                    or clearance.obstruction(box, wall.name) or not clear_route(matrix, box)):
+                    or any((matrix.translation-centre).xy.length_squared < MIN_PLANT_SPACING_SQUARED
+                           for centre in accepted[wall.name])
+                    or clearance.obstruction(box, wall.name) or not clear_route(footprint, box)):
                 rejected['edited placement without clearance'] += 1
                 continue
-            add_section(marker.get('editor_field_hedge_name',marker.name), wall.name, saplings.fit(marker.data), matrix, box)
-            accepted[wall.name].append((corners,axes))
+            visual_box = bounds(matrix @ Vector(v) for v in marker.bound_box)
+            add_section(marker.get('editor_field_hedge_name',marker.name), wall.name, saplings.fit(marker.data),
+                        matrix, visual_box, clearance_box=box)
+            accepted[wall.name].append(matrix.translation.copy())
 
     for wall in sorted(walls, key=lambda obj: obj.name) if not use_layout else ():
         points = np.array([(wall.matrix_world @ v.co).xy for v in wall.data.vertices])
@@ -366,14 +383,15 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
 
     accepted = defaultdict(list)
 
-    def place_inferred(name, guide, mesh, local_corners, matrix, joining=False):
+    def place_inferred(name, guide, mesh, local_corners, matrix, joining=False, marker=None):
         if not seat(matrix):
             rejected['inferred terrain'] += 1
             return
-        corners = [matrix @ p for p in local_corners]
+        footprint = authored_footprint(marker, matrix) if marker is not None else matrix
+        corners = [footprint @ p for p in local_corners]
         box = bounds(corners)
         axes = [matrix.to_3x3().col[axis].xy.normalized() for axis in (0,1)]
-        if not clear_route(matrix, box):
+        if not clear_route(footprint, box):
             rejected['inferred road or yard'] += 1
             return
         source, _, run = guide.rpartition('.')
@@ -385,13 +403,18 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
         if obstruction:
             rejected['inferred '+obstruction] += 1
             return
-        if not joining and any((matrix.translation-centre).xy.length_squared < 16
-               and not separated(corners, other, axes+other_axes)
-               for centre,other,other_axes in accepted[guide]):
-            rejected['inferred bend spacing'] += 1
-            return
-        add_section(name, guide, saplings.fit(mesh), matrix, box, inferred=True, clearance_owner=owner)
-        accepted[guide].append((matrix.translation.copy(),corners,axes))
+        if not joining:
+            for centre, other, other_axes, _ in accepted[guide]:
+                distance = (matrix.translation-centre).xy.length_squared
+                crowded = distance < MIN_PLANT_SPACING_SQUARED if marker is not None else (
+                    distance < 16 and not separated(corners, other, axes+other_axes))
+                if crowded:
+                    rejected['inferred bend spacing'] += 1
+                    return
+        visual_corners = corners if marker is None else [matrix @ p for p in local_corners]
+        add_section(name, guide, saplings.fit(mesh), matrix, bounds(visual_corners), inferred=True,
+                    clearance_owner=owner, clearance_box=box)
+        accepted[guide].append((matrix.translation.copy(), corners, axes, visual_corners))
 
     if guides and layout.get('editor_has_inferred_hedgerows'):
         def marker_order(marker):
@@ -403,7 +426,7 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
             if not guide or not marker.get('editor_enabled',True):
                 continue
             place_inferred(marker.get('editor_field_hedge_name',marker.name),guide,marker.data,
-                           [Vector(p) for p in marker.bound_box],planning_matrix(marker))
+                           [Vector(p) for p in marker.bound_box],marker.matrix_world.copy(),marker=marker)
     elif guides:
         hedge_meshes = {obj.data.name:obj.data for obj in layout.objects if obj.get('editor_field_hedge')}
         inferred_variants = []
@@ -461,7 +484,7 @@ def add_field_hedges(world, terrain_mesh, terrain, terrain_surface, roads, appro
             continue
         # The outer row ties the run together. Measure the gap between
         # canopies so the normal spacing does not get a duplicate module.
-        for i, ((a, first, _), (b, second, _)) in enumerate(zip(row, row[1:])):
+        for i, ((a, _, _, first), (b, _, _, second)) in enumerate(zip(row, row[1:])):
             distance = (b-a).xy.length
             if not 2.35 < distance < 6.8:
                 continue

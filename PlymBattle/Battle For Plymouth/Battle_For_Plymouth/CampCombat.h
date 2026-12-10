@@ -10,7 +10,7 @@ class PlayerLocomotion;
 class Peasants;
 
 struct NpcCombatant {
-    enum class Reaction { Peaceful, Fight, Flee };
+    enum class Reaction { Peaceful, Fight, Search, Flee };
     MapPreview::AnimatedActor actor;
     std::unique_ptr<NpcRagdoll> ragdoll;
     aiVector3D home;
@@ -24,6 +24,10 @@ struct NpcCombatant {
     aiVector3D flinchDirection;
     float fall = 0.0f;
     float reactionTime = 0.0f;
+    aiVector3D lastSeen;
+    float searchRemaining = 0.0f;
+    float searchLegTime = 0.0f;
+    unsigned searchPoint = 0;
     double walkTime = 0.0;
     float walkBlend = 0.0f;
     bool leftPunch = false;
@@ -39,9 +43,13 @@ class CampCombat {
 
     struct Defender {
         const aiVector3D& feet;
+        const aiVector3D& eye;
         aiVector3D forward;
         PlayerLocomotion& locomotion;
         bool onFoot;
+    };
+    struct Pursuit {
+        float noticeRange, sightRange, leash, searchTime;
     };
 
     enum class Crime { None, Assault, Murder };
@@ -56,29 +64,42 @@ class CampCombat {
     Crime wanted = Crime::None;
     std::mt19937 morale{1450};
     float health = 100.0f;
+    float armourCondition = 0.0f;
+    float shieldCondition = 0.0f;
     float swingElapsed = 0.0f;
     float damageFlash = 0.0f;
     float hitFlash = 0.0f;
     float guardBlend = 0.0f;
     float blockedFlash = 0.0f;
+    static constexpr float shieldRecoilDuration = 0.24f;
+    float shieldRecoilTime = 0.0f;
     float guardBreak = 0.0f;
     bool swinging = false;
     bool swordSwing = false;
     bool leftPunch = false;
     bool guarding = false;
     bool swordGuard = false;
+    bool shieldGuard = false;
     bool partialBlock = false;
     bool inRangeOfCamp = false;
     bool townBattle = false;
     bool hitPending = false;
     aiVector3D hitPoint, hitDirection;
+    static constexpr std::size_t noFocusedActor = static_cast<std::size_t>(-1);
+    std::size_t focusedActor = noFocusedActor;
+    bool focusEnabled = true;
+    float freeLookTime = 0.0f;
 
     static void pose(MapPreview& map, const NpcCombatant& npc, bool armed);
     bool move(NpcCombatant& npc, const aiVector3D& target, float speed, float dt,
         const PlayerPhysics& player, bool armed, bool playerOnFoot) const;
+    static void updatePursuit(NpcCombatant& npc, float dt, const Defender& defender,
+        const PlayerPhysics& player, const Pursuit& pursuit);
+    bool searchArea(NpcCombatant& npc, float dt, const PlayerPhysics& player, bool armed) const;
     void updateActor(NpcCombatant& npc, float dt, const Defender& defender, bool armed,
         const PlayerPhysics& player, MapPreview& map, float pursuitSpeed = 2.75f);
     void receiveStrike(NpcCombatant& npc, const Defender& defender, bool armed);
+    void applyPlayerDamage(float incoming, float flashTime);
     void hit(const aiVector3D& eye, float yaw, float pitch, PlayerPhysics& player,
         MapPreview& map, Peasants& peasants);
 
@@ -93,13 +114,24 @@ public:
     const char* crimeStatus() const;
     void startSwing(PlayerLocomotion& locomotion, bool withSword);
     void cancelSwing() { swinging = false; }
-    void setGuard(bool held, bool withSword) {
+    void setGuard(bool held, bool withSword, bool withShield = false) {
         guarding = held && !swinging && guardBreak <= 0.0f;
         swordGuard = withSword;
+        shieldGuard = withShield;
+        if (!shieldGuard) shieldRecoilTime = 0.0f;
     }
     bool isGuarding() const { return guarding; }
     float guardPose() const { return guardBlend; }
+    float shieldRecoil() const;
     const char* guardFeedback() const;
+    void toggleFocus() {
+        focusEnabled = !focusEnabled;
+        focusedActor = noFocusedActor;
+        freeLookTime = 0.0f;
+    }
+    bool hasFocus() const { return focusEnabled && focusedActor != noFocusedActor; }
+    float assistYaw(float dt, bool enabled, bool manualTurn, const aiVector3D& eye, float yaw,
+        const PlayerPhysics& player, Peasants& peasants);
     void update(float dt, bool onFoot, const aiVector3D& feet, float eyeHeight,
         float yaw, float pitch, PlayerPhysics& player, MapPreview& map, Peasants& peasants,
         PlayerLocomotion& locomotion);
@@ -110,6 +142,13 @@ public:
     bool nearCamp() const { return inRangeOfCamp; }
     bool defeated() const { return health <= 0.0f; }
     float healthFraction() const { return health * 0.01f; }
+    float armourFraction() const { return armourCondition * 0.01f; }
+    void restoreArmour(float fraction) { armourCondition = fraction * 100.0f; }
+    float shieldFraction() const { return shieldCondition * 0.01f; }
+    void restoreShield(float fraction) { shieldCondition = fraction * 100.0f; }
+    std::array<float, guardPosts.size()> savedBanditHealth() const;
+    void restoreProgress(float healthFraction, const std::array<float, guardPosts.size()>& banditHealth,
+        MapPreview& map);
     float damageFeedback() const { return damageFlash / 0.55f; }
     bool landedHit() const { return hitFlash > 0.0f; }
     bool takeHitEffect(aiVector3D& point, aiVector3D& direction);

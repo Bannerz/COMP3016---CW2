@@ -61,6 +61,15 @@ public:
 
     bool smithLoaded() const { return smith.actor.count > 0; }
     bool smithAlive() const { return smith.health > 0.0f; }
+    float smithHealth() const { return smith.health; }
+    void restoreSmithHealth(float health, MapPreview& map) {
+        if (!smithLoaded()) return;
+        smith.health = health;
+        if (health <= 0.0f) {
+            smith.fall = 1.0f;
+            map.setActorActive(smith.actor, false);
+        }
+    }
     bool smithAvailable() const {
         return smithAlive() && smith.reaction == NpcCombatant::Reaction::Peaceful;
     }
@@ -81,12 +90,13 @@ public:
         if (npc.health <= 0.0f || npc.reaction != NpcCombatant::Reaction::Peaceful) return;
         npc.reaction = PeasantBrain::random(random, 0.0f, 1.0f) < 0.45f ?
             NpcCombatant::Reaction::Fight : NpcCombatant::Reaction::Flee;
-        npc.reactionTime = npc.reaction == NpcCombatant::Reaction::Fight ? 14.0f : 7.0f;
+        npc.reactionTime = npc.reaction == NpcCombatant::Reaction::Fight ? 32.0f : 7.0f;
     }
 
     void calm() {
         visitCombatants([](NpcCombatant& npc, bool) {
             npc.reaction = NpcCombatant::Reaction::Peaceful;
+            npc.searchRemaining = 0.0f;
             npc.windup = npc.recovery = npc.flinch = 0.0f;
         });
     }

@@ -4,7 +4,19 @@
     <ClCompile Include="FirstPersonHands.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="FirstPersonShield.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClInclude Include="FirstPersonHands.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="FirstPersonShield.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="EquipmentQuest.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="GameSave.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <Filter Include="Source Files">

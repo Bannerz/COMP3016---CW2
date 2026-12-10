@@ -20,12 +20,16 @@ public:
 
     bool wantsSprint(bool held) const;
     bool spendAttackStamina(bool withSword);
-    bool spendBlockStamina(bool armed);
+    bool spendBlockStamina(bool armed, bool withShield);
     void updateStamina(bool sprintHeld, float sprintSeconds, bool jumped, float elapsedSeconds);
     void updateBob(float groundSpeed, float dt);
     void resetBob() { bobPhase = bobAmplitude = bobCadence = 0.0f; }
 
     float staminaFraction() const { return stamina / maxStamina; }
+    void restoreStamina(float fraction) {
+        stamina = fraction * maxStamina;
+        exhausted = stamina <= 0.0f;
+    }
     float verticalBob() const;
     float lateralBob() const;
 };

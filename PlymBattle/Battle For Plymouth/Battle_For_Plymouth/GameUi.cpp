@@ -130,13 +130,12 @@ void GameUi::create()
 {
     MapTextures loader;
     glActiveTexture(GL_TEXTURE0);
-    titleLogo.texture = loader.loadPng(L"assets/ui/battle_for_plymouth_loading_logo.png");
-    if (titleLogo.texture) {
+    titleArtwork.texture = loader.loadPng(L"assets/loading/Sutton Harbour in Late Light-4.png");
+    if (titleArtwork.texture) {
         GLint width = 0, height = 0;
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
-        titleLogo.pixelWidth = width;
-        if (height > 0) titleLogo.aspect = float(width) / height;
+        if (height > 0) titleArtwork.aspect = float(width) / height;
     }
     menuButtonTexture = loader.loadPng(L"assets/ui/menu_button.png");
     menuPlateTexture = loader.loadPng(L"assets/ui/menu_plate.png");
@@ -202,13 +201,36 @@ void GameUi::worldReady(bool canShowMap, bool canTravel)
     mapAvailable = canShowMap;
     travelAvailable = canTravel;
     applySync();
-    if (playing()) SDL_SetWindowRelativeMouseMode(window, true);
+    change(Screen::Play);
+}
+
+void GameUi::worldClosed()
+{
+    ready = mapAvailable = travelAvailable = saveRequested = false;
+    travelRequest = nullptr;
+    SDL_SetWindowRelativeMouseMode(window, false);
+    change(Screen::Title);
+}
+
+GameUi::StartRequest GameUi::takeStartRequest()
+{
+    const auto request = requestedStart;
+    requestedStart = StartRequest::None;
+    return request;
+}
+
+bool GameUi::takeSaveRequest()
+{
+    const bool requested = saveRequested;
+    saveRequested = false;
+    return requested;
 }
 
 void GameUi::change(Screen next)
 {
     screen = next;
     selected = 0;
+    menuNotice = nullptr;
     mapDragging = false;
     if (ready) SDL_SetWindowRelativeMouseMode(window, playing());
 }
@@ -227,18 +249,39 @@ float GameUi::grassDistance() const
 
 int GameUi::rowCount() const
 {
-    if (screen == Screen::Pause && mapAvailable) return 5;
     if (screen == Screen::Options) return optionsBackRow + 1;
-    return screen == Screen::Pause ? 4 : 3;
+    return screen == Screen::Pause ? (mapAvailable ? 6 : 5) : (ready ? 5 : 4);
 }
 
 UiRect GameUi::itemRect(int index) const
 {
     if (screen == Screen::Options)
         return index == optionsBackRow ? UiRect{370, 443, 220, 39} : UiRect{267, 151.0f + 36 * index, 426, 32};
-    if (screen == Screen::Title) return {337, 240.0f + 66 * index, 286, 59};
-    if (screen == Screen::Pause && mapAvailable) return {337, 158.0f + 57 * index, 286, 50};
-    return {337, 177.0f + 63 * index, 286, 56};
+    if (screen == Screen::Title) return {50, 226.0f + 48 * index, 239, 42};
+    return {337, 158.0f + 50 * index, 286, 44};
+}
+
+GameUi::MenuAction GameUi::menuAction(int index) const
+{
+    static constexpr MenuAction title[] = {
+        MenuAction::Resume, MenuAction::NewGame, MenuAction::LoadGame, MenuAction::Options, MenuAction::Quit};
+    static constexpr MenuAction pause[] = {MenuAction::Resume, MenuAction::Map, MenuAction::SaveGame,
+        MenuAction::Options, MenuAction::Title, MenuAction::Quit};
+    if (screen == Screen::Title) return title[index + (ready ? 0 : 1)];
+    return pause[index + (!mapAvailable && index > 0 ? 1 : 0)];
+}
+
+bool GameUi::confirmRestart(const char* action) const
+{
+    if (!ready) return true;
+    const SDL_MessageBoxButtonData buttons[] = {
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 0, "Cancel"},
+        {0, 1, action}
+    };
+    const SDL_MessageBoxData dialog{SDL_MESSAGEBOX_WARNING, window, action,
+        "Unsaved progress in the current game will be lost.", 2, buttons, nullptr};
+    int choice = -1;
+    return SDL_ShowMessageBox(&dialog, &choice) && choice == 1;
 }
 
 void GameUi::activate(int direction)
@@ -264,21 +307,27 @@ void GameUi::activate(int direction)
         save();
         return;
     }
-    int action = selected;
-    if (screen == Screen::Pause && mapAvailable && action > 0) {
-        if (action == 1) {
-            openMap();
-            return;
-        }
-        --action;
-    }
-    if (action == 0) change(Screen::Play);
-    else if (action == 1) {
+    switch (menuAction(selected)) {
+    case MenuAction::Resume: change(Screen::Play); break;
+    case MenuAction::NewGame:
+        if (confirmRestart("New Game")) requestedStart = StartRequest::NewGame;
+        break;
+    case MenuAction::LoadGame:
+        if (!loadAvailable) menuNotice = "No saved game";
+        else if (confirmRestart("Load Game")) requestedStart = StartRequest::LoadGame;
+        break;
+    case MenuAction::SaveGame:
+        if (travelAvailable) saveRequested = true;
+        else menuNotice = "Saving requires a loaded world";
+        break;
+    case MenuAction::Map: openMap(); break;
+    case MenuAction::Options:
         optionsParent = screen;
         change(Screen::Options);
+        break;
+    case MenuAction::Title: change(Screen::Title); break;
+    case MenuAction::Quit: quit = true; break;
     }
-    else if (action == 2 && screen == Screen::Pause) change(Screen::Title);
-    else quit = true;
 }
 
 bool GameUi::handle(const SDL_Event& event)
@@ -588,7 +637,18 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
     }
     if (swordCarried) text("Sword", 588, 170, 16, gold);
     if (stampCarried) text("Stamp", 656, 170, 16, gold);
-    if (!swordCarried && !stampCarried) text("No items carried", 728, 350, 17, muted);
+    const auto equipmentSlot = [&](const char* name, float condition, float x) {
+        if (condition < 0.0f) return;
+        text(name, x, 160, 16, gold);
+        const auto status = condition > 0.0f
+            ? std::to_string(std::max(1, static_cast<int>(std::lround(condition * 100.0f)))) + "%"
+            : "Broken";
+        text(status, x, 181, 13, muted);
+    };
+    equipmentSlot("Shield", shieldCondition, 724);
+    equipmentSlot("Armour", armourCondition, 792);
+    if (!swordCarried && !stampCarried && shieldCondition < 0.0f && armourCondition < 0.0f)
+        text("No items carried", 728, 350, 17, muted);
     if (questObjective) text(questObjective, 268, 523, 15, gold);
     fill({537, 369, 383, 1}, border);
     text("Selected destination", 728, 391, 17, muted);
@@ -607,6 +667,19 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
         canvas.imageRotated(layout.rect({546, 485, 16, 16}), compassMarkerTexture, 1, -yaw);
     text("Your position (approx.)", 684, 493, 15, muted);
     if (mapTexture) text("Scroll to zoom   Right-drag to pan", 728, 517, 15, muted);
+}
+
+void GameUi::drawTitleBackground(float width, float height)
+{
+    if (!titleArtwork.texture) {
+        canvas.backdrop();
+        return;
+    }
+    const float artWidth = std::max(width, height * titleArtwork.aspect);
+    const float artHeight = artWidth / titleArtwork.aspect;
+    canvas.image({(width - artWidth) * 0.58f, (height - artHeight) * 0.5f, artWidth, artHeight},
+        titleArtwork.texture);
+    canvas.shadeBottom({0, height * 0.72f, width, height * 0.28f}, 0.45f);
 }
 
 void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float staminaFraction)
@@ -643,8 +716,9 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             canvas.text(crimeStatus, w * 0.5f, top + 14 * scale, 17 * scale, woundRed);
         }
         if (questMessage) {
-            drawMenuPlate({(w - 600 * scale) * 0.5f, h - 123 * scale, 600 * scale, 34 * scale}, scale, 14);
-            canvas.text(questMessage, w * 0.5f, h - 106 * scale, 17 * scale, gold);
+            const float messageY = h - (armourCondition >= 0.0f || interactionPrompt ? 162 : 123) * scale;
+            drawMenuPlate({(w - 600 * scale) * 0.5f, messageY, 600 * scale, 34 * scale}, scale, 14);
+            canvas.text(questMessage, w * 0.5f, messageY + 17 * scale, 17 * scale, gold);
         }
         if (staminaFraction >= 0.0f) {
             const float x = 16 * scale;
@@ -665,6 +739,19 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
                 if (health > 0.0f)
                     canvas.fill({x + 85 * scale, healthY + 12 * scale, 108 * health * scale, 9 * scale}, woundRed);
             }
+            if (armourCondition >= 0.0f) {
+                const float armourY = y - 76 * scale;
+                drawMenuPlate({x, armourY, 205 * scale, 33 * scale}, scale, 15);
+                if (armourCondition > 0.0f) {
+                    canvas.text("Armour", x + 45 * scale, armourY + 16.5f * scale, 16 * scale, gold);
+                    canvas.fill({x + 84 * scale, armourY + 11 * scale, 110 * scale, 11 * scale}, border);
+                    canvas.fill({x + 85 * scale, armourY + 12 * scale, 108 * scale, 9 * scale}, panel);
+                    canvas.fill({x + 85 * scale, armourY + 12 * scale, 108 * armourCondition * scale, 9 * scale},
+                        {0.56f, 0.69f, 0.77f, 1.0f});
+                } else {
+                    canvas.text("Armour broken", x + 102.5f * scale, armourY + 16.5f * scale, 16 * scale, woundRed);
+                }
+            }
         }
         if (combatReady) {
             const float centreX = w * 0.5f, centreY = h * 0.5f;
@@ -673,6 +760,12 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             const float inner = size - 2 * scale;
             canvas.diamond({centreX - inner * 0.5f, centreY - inner * 0.5f, inner, inner},
                 meleeHit ? woundRed : gold);
+            if (targetLocked) {
+                for (const float side : {-1.0f, 1.0f}) {
+                    const float x = centreX + (side * 13.0f - 1.0f) * scale;
+                    canvas.fill({x, centreY - 5 * scale, 2 * scale, 10 * scale}, gold);
+                }
+            }
             if (guardFeedback)
                 canvas.text(guardFeedback, centreX, centreY + 25 * scale, 17 * scale, gold);
         }
@@ -680,7 +773,7 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             constexpr float promptWidth = 190;
             constexpr float promptHeight = 34;
             const float x = (w - promptWidth * scale) * 0.5f;
-            const float y = h - (promptHeight + 34) * scale;
+            const float y = h - (promptHeight + 62) * scale;
             drawMenuPlate({x, y, promptWidth * scale, promptHeight * scale}, scale, 16);
             canvas.fill({x + 12 * scale, y + 7 * scale, 20 * scale, 20 * scale}, border);
             canvas.fill({x + 13 * scale, y + 8 * scale, 18 * scale, 18 * scale}, panel);
@@ -688,12 +781,20 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             canvas.text(interactionPrompt, x + 109 * scale, y + 17 * scale, 18 * scale, gold);
         }
         if (combatReady && staminaFraction >= 0.0f) {
-            const float width = (swordCarried ? 391.0f : 270.0f) * scale;
+            const bool usableShield = shieldCondition > 0.0f;
+            const float width = (270.0f + (swordCarried || usableShield ? 135.0f : 0.0f) +
+                (shieldQuestAvailable ? 119.0f : 0.0f) +
+                (armourQuestAvailable ? 125.0f : 0.0f)) * scale;
             const float x = w - width - 16 * scale;
             drawMenuPlate({x, h - 49 * scale, width, 33 * scale}, scale, 15);
-            const char* controls = swordReady ? "Left click  Attack    Right click  Block    1  Sheathe" :
-                swordCarried ? "Left click  Punch    Right click  Guard    1  Draw sword" :
-                "Left click  Punch    Right click  Guard";
+            std::string controls = swordReady ? "Left click  Attack" : "Left click  Punch";
+            controls += swordReady || shieldReady ? "    Right click  Block" : "    Right click  Guard";
+            if (swordCarried && usableShield)
+                controls += swordReady && shieldReady ? "    1  Stow both" : "    1  Equip both";
+            else if (swordCarried) controls += swordReady ? "    1  Sheathe" : "    1  Draw sword";
+            else if (usableShield) controls += shieldReady ? "    1  Stow shield" : "    1  Equip shield";
+            if (shieldQuestAvailable) controls += "    2  Find shield";
+            if (armourQuestAvailable) controls += "    3  Find armour";
             canvas.text(controls, x + width * 0.5f, h - 32.5f * scale, 16 * scale, gold);
         }
         if (fpsEnabled && fps > 0) {
@@ -705,35 +806,49 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         return;
     }
 
-    if (titleVisible()) canvas.backdrop();
+    if (titleVisible()) drawTitleBackground(w, h);
     else canvas.fill({0, 0, w, h}, {0.015f, 0.017f, 0.023f, 0.66f});
     const auto fill = [&](UiRect r, UiColour colour) { canvas.fill(layout.rect(r), colour); };
     const auto text = [&](const std::string& label, float x, float y, float size, UiColour colour) {
         canvas.text(label, layout.x + x * layout.scale, layout.y + y * layout.scale,
             size * layout.scale, colour);
     };
+    static const char* labels[] = {
+        "Resume", "New Game", "Load Game", "Save Game", "Map", "Options", "Quit to Menu", "Quit"
+    };
     if (screen == Screen::Title) {
-        drawMenuPlate(layout.rect({232, 25, 496, 437}), layout.scale);
-        if (titleLogo.texture) {
-            const UiRect box = layout.rect({181, 49, 598, 168});
-            const float width = std::min({box.w, box.h * titleLogo.aspect, float(titleLogo.pixelWidth)});
-            const float height = width / titleLogo.aspect;
-            canvas.image({box.x + (box.w - width) * 0.5f, box.y + (box.h - height) * 0.5f,
-                width, height}, titleLogo.texture);
-        } else {
-            text("Battle for Plymouth", 480, 135, 50, gold);
+        const float edge = layout.x + 338 * layout.scale;
+        canvas.fill({0, 0, edge, h}, {0.045f, 0.047f, 0.057f, 0.94f});
+        canvas.fill({edge, 0, layout.scale, h}, {0.54f, 0.44f, 0.29f, 0.75f});
+        constexpr UiColour ivory{0.96f, 0.90f, 0.78f, 1};
+        text("BATTLE FOR", 169.5f, 94, 33, gold);
+        text("Plymouth", 169.5f, 148, 72, ivory);
+        fill({91, 201, 157, 1}, border);
+        for (int i = 0; i < rowCount(); ++i) {
+            const auto action = menuAction(i);
+            const auto r = itemRect(i);
+            const bool available = action != MenuAction::LoadGame || loadAvailable;
+            const bool highlighted = i == selected;
+            if (highlighted) {
+                fill(r, available ? UiColour{0.24f, 0.15f, 0.12f, 0.94f} : panel);
+                fill({r.x, r.y, 2, r.h}, available ? gold : border);
+            }
+            fill({r.x, r.y + r.h - 1, r.w, 1}, {0.54f, 0.44f, 0.29f, 0.30f});
+            const UiColour colour = available ? (highlighted ? ivory : muted) : UiColour{0.52f, 0.51f, 0.50f, 1};
+            text(labels[static_cast<int>(action)], 169.5f, r.y + r.h * 0.5f, 25, colour);
         }
-        fill({300, 219, 360, 1}, border);
-    } else {
-        const float panelHeight = screen == Screen::Options ? 428.0f : 399.0f;
-        drawMenuPlate(layout.rect({232, 70, 496, panelHeight}), layout.scale);
-        text(screen == Screen::Pause ? "Paused" : "Options", 480, 119, 39, gold);
-        fill({267, 146, 426, 1}, border);
+        if (menuNotice || !loadAvailable)
+            text(menuNotice ? menuNotice : "No saved game", 169.5f, 496, 17, muted);
+        canvas.end();
+        return;
     }
 
+    const float panelHeight = screen == Screen::Options ? 428.0f : 399.0f;
+    drawMenuPlate(layout.rect({232, 70, 496, panelHeight}), layout.scale);
+    text(screen == Screen::Pause ? "Paused" : "Options", 480, 119, 39, gold);
+    fill({267, 146, 426, 1}, border);
+
     const float hover = 0.87f + 0.08f * std::sin(SDL_GetTicks() * 0.005f);
-    const char* titleButtons[] = {ready ? "Resume" : "Play", "Options", "Quit"};
-    const char* pauseButtons[] = {"Resume", "Map", "Options", "Quit to menu", "Quit"};
     for (int i = 0; i < rowCount(); ++i) {
         const UiRect r = itemRect(i);
         const bool highlighted = i == selected;
@@ -750,9 +865,7 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             text(values[i], 602, r.y + r.h * 0.5f, 22, gold);
             continue;
         }
-        const int pauseIndex = mapAvailable || i == 0 ? i : i + 1;
-        const char* label = screen == Screen::Title ? titleButtons[i]
-            : screen == Screen::Pause ? pauseButtons[pauseIndex] : "Back";
+        const char* label = screen == Screen::Pause ? labels[static_cast<int>(menuAction(i))] : "Back";
         if (highlighted) {
             fill({r.x - 15, r.y + r.h * 0.5f - 1, 22, 2}, {gold[0], gold[1], gold[2], hover});
             fill({r.x + r.w - 7, r.y + r.h * 0.5f - 1, 22, 2}, {gold[0], gold[1], gold[2], hover});
@@ -764,12 +877,13 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
     if (screen == Screen::Options) {
         text("WASD  Move    Space  Jump    Shift  Sprint    E  Interact    F2  Walk / Fly    M  Map", 480, 512, 20, muted);
     }
+    if (screen == Screen::Pause && menuNotice) text(menuNotice, 480, 492, 19, gold);
     canvas.end();
 }
 
 void GameUi::release()
 {
-    glDeleteTextures(1, &titleLogo.texture);
+    glDeleteTextures(1, &titleArtwork.texture);
     glDeleteTextures(1, &menuButtonTexture);
     glDeleteTextures(1, &menuPlateTexture);
     glDeleteTextures(1, &compassMarkerTexture);

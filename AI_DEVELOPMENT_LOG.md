@@ -1067,3 +1067,153 @@ A separate full export from the saved Blender layout published a new set of pack
 **AI contribution** — AI reused the woodland's young hazel mesh generator and fitted its textured mesh to the dimensions of each original hedge module. It converted the editable Blender rows and applied the same model to generated modules and gap fillers. The exporter preserves the leaf cutouts and includes the field saplings in the spatial scenery packs.
 
 **Verification** — Blender compared all 25,643 editable boundary placements against the previous layout and confirmed matching transforms, row metadata and bounds. The shipped map retained all 24,938 established boundary placements, and OpenGL rendered the new foliage in three field areas. Each sapling uses 306 triangles, compared with roughly 3,500 per old module. Debug and Release x64 bundled matching copies of the 96 map packs.
+
+### AI-94 — Reproducible builds for the lab PCs (10 December 2026)
+
+**My contribution** — I tried the project on an SMB lab PC and found that Visual Studio pointed to dependency folders excluded from Git.
+
+**Representative prompt** — Fix the Visual Studio dependency paths so I can build and play the game from a fresh checkout on a lab PC.
+
+**AI contribution** — AI configured Visual Studio to build Assimp and PhysX from the source checked into the repository. The build restores the pinned SDL3 SDK from the official release, checks its SHA-256 checksum and copies the required DLLs beside the executable. AI also prepared an offline ZIP containing the exported world and the SDL3 archive, and documented the setup in the README.
+
+**Verification** — Visual Studio 2022 built Debug and Release x64, and Visual Studio 2026 built Release x64, with newly generated dependencies for each toolset. The 2022 Release executable started with the bundled DLLs. Automated OpenGL and PhysX checks loaded all 96 map packs, rendered three views and exercised terrain collision, the Brookfield door and the smith quest. An archive check verified the CRCs of the offline ZIP entries.
+
+### AI-95 — Preserving edited hedgerow dimensions in the game (10 December 2026)
+
+**My contribution** — I scaled the Blender field-boundary bushes taller and wider to fill gaps with the existing meshes. I spotted that the game showed thinner sections than the Blender preview.
+
+**Representative prompt** — Preserve the height and width I set on the field hedges in Blender when they export to the game, using the existing bush geometry.
+
+**AI contribution** — AI changed the exporter to use the saved dimensions for rendering and a smaller planting footprint for clearance. Adjacent leaf canopies can overlap while the base checks still protect roads and other obstacles. Gap fillers use the actual width of the edited foliage.
+
+**Verification** — A Blender test kept three neighbouring bushes at their edited scale, rejected a duplicate planting point and kept the painted road clear. The full export packed 25,241 hedge sections, up from 14,130 in the export that followed my edits. The packed transform check matched more than 24,000 authored placements to their saved Blender dimensions. Each section still uses 306 triangles. OpenGL rendered three field areas, and AI refreshed the world data in both the Debug and Release game folders.
+
+### AI-96 — Selecting the right CMake when Visual Studio versions coexist (10 December 2026)
+
+**My contribution** — I shared the Visual Studio errors from Debug x64, including the dependency command and its CMake path.
+
+**Representative prompt** — Diagnose the missing Assimp headers and fix the Debug x64 build on my PC with several Visual Studio versions installed.
+
+**AI contribution** — AI traced the header errors to dependency setup invoking Visual Studio 2019's CMake with the Visual Studio 2026 generator. The project now finds bundled CMake relative to the active C++ build tools and gives an explicit message when hosted by Visual Studio 2019. The dependency script checks the CMake version and generator before configuring a library.
+
+**Verification** — Visual Studio 2022 and 2026 each selected their own bundled CMake with the installation-directory property pointed at Visual Studio 2019. The old MSBuild and CMake each produced the expected guidance. Both supported versions built Debug x64. Visual Studio 2026 compiled the missing Debug dependencies, and its executable opened a window and initialized OpenGL.
+
+### AI-97 — Soft targeting in melee combat (10 December 2026)
+
+**My contribution** — I used Kingdom Come: Deliverance II as a reference and asked for the camera to partially lock onto the current or nearest attacker.
+
+**Representative prompt** — Add a soft melee lock that keeps an attacker in view during a fight and lets me turn away with the mouse.
+
+**AI contribution** — AI added gradual horizontal camera tracking for the current opponent or a nearby visible attacker. Mouse and keyboard turns temporarily suspend tracking. Sprinting and leaving walk mode clear the target. The assist uses the existing melee line-of-sight check and stops tracking opponents who die, flee or move out of range.
+
+**Verification** — Debug and Release x64 built in Visual Studio 2026. An automated OpenGL and PhysX check loaded the four camp bandits and exercised nearest-attacker selection, target retention, manual turning, death, range limits, cover and turning across the angle wrap.
+
+### AI-98 — Longer pursuit and searching behind cover (10 December 2026)
+
+**My contribution** — I reported that the soft lock was hard to notice and asked for enemies to chase farther and search after losing sight of the player.
+
+**Representative prompt** — Make the lock noticeable and let enemies investigate the player's last known location when cover breaks line of sight.
+
+**AI contribution** — AI strengthened the horizontal assist, added a visible lock indicator and made Q toggle the assist. Bandits, guards and hostile townsfolk now retain the last visible player position and investigate nearby spots when they lose sight. They resume pursuit when they see the player again. Search uses the existing collision-aware movement and has a time limit.
+
+**Verification** — Debug and Release x64 built in Visual Studio 2026. A controlled OpenGL and PhysX test confirmed the lock toggle, pursuit beyond the previous 18 m bandit limit, searching around a wall, reacquisition and return to patrol after the search expired.
+
+### AI-99 — Title screen redesign and local saves (10 December 2026)
+
+**My contribution** — I asked for a main menu redesign, New Game and Load Game options, and a background image on the title screen.
+
+**Representative prompt** — Give the title screen an illustrated background and add New Game, Load Game and a way to save progress from the pause menu.
+
+**AI contribution** — AI reused the Sutton Harbour loading artwork and redesigned the title navigation. The game can start a fresh world, resume the current session, or load one local checkpoint. The checkpoint records the player, sword, smith quest, blacksmith and camp bandits. The save file is validated before loading, and saving replaces the slot after the new file is written successfully.
+
+**Verification** — Debug and Release x64 built in Visual Studio 2026. A game test drove the actual title and pause menus, saved progress, restored it in a new process and confirmed that New Game preserved the previous checkpoint. It also checked Resume, replacement of an existing save and rejection of a malformed file. The title screenshot was checked with the harbour background visible.
+
+### AI-100 — The Watchman’s Shield quest item (10 December 2026)
+
+**My contribution** — I asked for a shield that reduced blocking stamina, pointed out the existing textured model, and specified that the shield should be a different quest item from the smith’s sword.
+
+**Representative prompt** — Reuse the original shield as its own quest pickup and reduce stamina spent when the equipped shield blocks a hit.
+
+**AI contribution** — AI exposed the existing shield node in the active weapon GLB scene and reused its mesh and embedded texture for both the pickup and the held shield. The Watchman’s Shield can be tracked and collected near Brookfield Farm. The player can equip it separately from the sword. Shield blocks cost 9 stamina against armed attacks and 5 against unarmed attacks. The checkpoint tracks shield ownership and equipment separately and accepts the earlier save format.
+
+**Verification** — Debug and Release x64 built and bundled matching weapon assets. A game test rendered the pickup and raised shield, exercised the tracking and pickup keys, confirmed the sword quest stayed at its starting stage, and verified shield equipment, stamina costs and save compatibility.
+
+### AI-101 — Held shield orientation (10 December 2026)
+
+**My contribution** — I spotted that the painted face pointed toward the player when the shield was held.
+
+**Representative prompt** — Turn the held shield so the player sees its wooden back while blocking.
+
+**AI contribution** — AI rotated the first-person model by half a turn around its local vertical axis.
+
+**Verification** — Debug and Release x64 built. A fresh game capture showed the wooden back when raised and the painted face on the ground pickup.
+
+### AI-102 — Shield straps and left-hand grip (10 December 2026)
+
+**My contribution** — I asked for straps on the shield and a visible left hand because the held shield looked like it was floating.
+
+**Representative prompt** — Add leather straps to the shield’s back and use the left-hand model to show the player holding it.
+
+**AI contribution** — AI added riveted leather grip and forearm straps. The left hand follows the shield’s transform, and the vertex shader extends the shield-side sleeve out of view while keeping the fist on the grip.
+
+**Verification** — Debug and Release x64 built. In-game captures showed the left hand holding the lowered and raised shield, and the shield pickup and save checks passed.
+
+### AI-103 — Shield recoil on impact (10 December 2026)
+
+**My contribution** — I asked for the shield to jolt back when it blocks a hit.
+
+**Representative prompt** — Add a small backward kick to the held shield on a successful block.
+
+**AI contribution** — A successful shield block briefly pushes and tilts the shield toward the player, then eases it back into the guard pose over 0.24 seconds. The shield, straps and hand move together.
+
+**Verification** — Debug and Release x64 built. A combat test triggered the recoil on a successful shield block and checked sword blocks and guard breaks. OpenGL rendered distinct rest, impact and recovery poses.
+
+### AI-104 — Quest armour and condition (10 December 2026)
+
+**My contribution** — I asked for armour that reduces incoming damage, wears down and breaks. I specified that it should be obtained from another quest and that the player did not need a visible armour model.
+
+**Representative prompt** — Add armour as a separate quest reward, with damage reduction, its own condition and a clear indication when it breaks.
+
+**AI contribution** — AI added the Market Armour quest at Brookside Market, using the shared equipment pickup logic. Collecting the reward equips the armour. It absorbs up to 40% of eligible damage while consuming condition. Successful full blocks preserve condition. The HUD shows condition and breakage, and checkpoints store ownership and wear.
+
+**Verification** — Debug and Release x64 built. A game test collected the armour independently of the sword and shield, measured damage before and after breakage, checked a full shield block, and round-tripped worn and broken armour. Both previous checkpoint versions loaded successfully.
+
+### AI-105 — Blacksmith armour repairs and foliage sway (10 December 2026)
+
+**My contribution** — I asked for the blacksmith to repair armour even when completely broken, and for flowers, bushes and trees to sway like the grass.
+
+**Representative prompt** — Let the blacksmith restore worn or broken armour and give foliage a gentle wind sway.
+
+**AI contribution** — AI added a repair interaction that restores collected armour to full condition for free when the player is within reach of the blacksmith. The vertex shader shares the grass gust with flowers, shrubs, hedges and trees, including distant foliage cards. The sway grows with height so plant bases stay anchored. The shadow cache uses the resting geometry.
+
+**Verification** — Debug and Release x64 built. A game test used the blacksmith interaction to restore broken and worn armour and confirmed the sword quest still progressed. An OpenGL test verified that flower, shrub, tree, woodland and distant card tips sway while their bases stay in place.
+
+### AI-106 — First-person sword grip and movement bob (10 December 2026)
+
+**My contribution** — I asked for a visible hand holding the sword and for the sword to bob during movement.
+
+**Representative prompt** — Add a right-hand grip to the drawn sword and make the hand and sword bob together while walking and sprinting.
+
+**AI contribution** — AI reused the existing clenched-hand mesh and attached it to the sword hilt. Both draw from the same first-person pose through movement, attacks and blocks. The pose uses the existing locomotion bob, damped during sword guards. AI raised the resting grip to keep it visible above the combat controls.
+
+**Verification** — Debug and Release x64 built. An in-game OpenGL test captured the borrowed sword at rest, during walking and sprinting bob, mid-swing, in a sword guard and alongside the raised shield.
+
+### AI-107 — Sword draw and shield transitions (10 December 2026)
+
+**My contribution** — I asked for an animation when drawing or sheathing the sword and when raising or lowering the shield.
+
+**Representative prompt** — Animate the sword and shield as they come into and leave view, keeping each hand on its grip.
+
+**AI contribution** — AI animated the sword and hand along an arc to and from the hip, and the shield and left hand to and from the lowered position. Toggling equipment again reverses its movement from the current pose. The shield eases in and out of its right-click guard. The sword becomes usable at the end of the draw, and the shield can block once equipped.
+
+**Verification** — Debug and Release x64 built. An in-game OpenGL test exercised the initial sword draw at the smithy, toggled the sword and shield with their equipment keys, checked reversal partway through sheathing and captured intermediate poses.
+
+### AI-108 — Shared equipment control and shield condition (10 December 2026)
+
+**My contribution** — I asked for one key to draw both weapons or whichever the player owns, for the shield and armour to appear in the inventory, and for the shield to have its own condition.
+
+**Representative prompt** — Use 1 to equip or stow the sword and shield, show owned defensive gear in the inventory, and give the shield durability.
+
+**AI contribution** — AI wired 1 to toggle all usable held gear and kept 2 for tracking the shield quest. The map inventory shows shield and armour condition, including broken equipment. Successful shield blocks consume 10 condition against armed hits and 5 against unarmed hits. A broken shield stows automatically and stops protecting the player. The blacksmith repairs worn or broken gear. Checkpoints store shield condition, and earlier saves start owned shields at full condition.
+
+**Verification** — Debug and Release x64 built. A game test checked the equipment key with no gear, each item alone and both items, including a mixed equipped state. It triggered shield wear and breakage, used the blacksmith to repair both items, opened the inventory and checked worn and broken shield saves alongside all three earlier checkpoint versions.

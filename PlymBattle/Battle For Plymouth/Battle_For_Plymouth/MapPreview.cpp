@@ -226,6 +226,7 @@ void MapPreview::configureShader(GLuint program)
     cellCentreLocation = glGetUniformLocation(program, "uCellCentre");
     cellHalfLocation = glGetUniformLocation(program, "uCellHalf");
     mapModeLocation = glGetUniformLocation(program, "uMapTextureMode");
+    windBendLocation = glGetUniformLocation(program, "uFoliageBend");
     glProgramUniform1i(program, glGetUniformLocation(program, "uBranchTexture"), 5);
     glProgramUniform1i(program, glGetUniformLocation(program, "uWaterTerrain"), waterDepthUnit);
     skinnedLocation = glGetUniformLocation(program, "uSkinned");
@@ -296,6 +297,7 @@ bool MapPreview::loadFoliageCard(Mesh& card, const wchar_t* path, TextureMode mo
     const GLuint texture = MapTextures{}.loadPng(path);
     if (!texture) return false;
     card.surface = {texture, mode};
+    card.windBend = {0.0f, 1.0f, mode == BushCard ? 0.09f : 0.16f};
     textures.push_back(texture);
     constexpr float vertices[] = {
         -.5f, 0, 0, 0, 1, .5f, 0, 0, 1, 1,
@@ -548,6 +550,13 @@ bool MapPreview::upload(const aiScene* scene,
             }
         }
         mesh.bounds = {(low + high) * 0.5f, (high - low) * 0.5f};
+        // Use a common height response for bark and leaves authored on the same tree.
+        if (mesh.tree) {
+            mesh.windBend = {0.0f, 0.10f, 0.23f};
+        } else if (wildflower || fieldSapling || name.find("Woodland | ") == 0 ||
+            name.find("Detail foliage | supplied ") == 0) {
+            mesh.windBend = {low.y, 1.0f / std::max(0.25f, high.y - low.y), wildflower ? 0.055f : 0.12f};
+        }
 
         std::vector<unsigned int> indices;
         indices.reserve(source->mNumFaces * 3);
@@ -930,7 +939,9 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
     glUniform1i(textureModeLocation, ColourOnly);
+    glUniform3f(windBendLocation, 0.0f, 0.0f, 0.0f);
     Surface boundSurface;
+    aiVector3D boundWind;
     const bool forestLod = forestCard.indexCount != 0 && !forestGroups.empty();
     const float treeDistance = std::max(175.0f, std::min(330.0f, sceneryDistance * 0.25f));
     const auto meshDistance = [&](const Mesh& mesh) {
@@ -953,6 +964,11 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
             std::abs(delta * right) <= depth * horizontal + radius * (1.0f + horizontal) &&
             std::abs(delta * up) <= depth * vertical + radius * (1.0f + vertical);
     };
+    const auto bindWind = [&](const Mesh& mesh) {
+        if (mesh.windBend == boundWind) return;
+        boundWind = mesh.windBend;
+        glUniform3f(windBendLocation, boundWind.x, boundWind.y, boundWind.z);
+    };
     const auto bindMaterial = [&](const Mesh& mesh) {
         if (boundSurface.texture != mesh.surface.texture) {
             glBindTexture(GL_TEXTURE_2D, mesh.surface.texture);
@@ -962,6 +978,7 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
         }
         boundSurface = mesh.surface;
         glUniform3f(tintLocation, mesh.tint.r, mesh.tint.g, mesh.tint.b);
+        bindWind(mesh);
     };
     const auto drawPlacement = [&](const Placement& placement, const Mesh& mesh) {
         bindMaterial(mesh);
@@ -1133,6 +1150,7 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
                 }
                 continue;
             }
+            bindWind(mesh);
             drawWoodlandBatch(batch);
         }
         glUniform1i(woodlandLocation, 0);
@@ -1173,6 +1191,7 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
     // the depth buffer first so those pixels do not need the water shader.
     for (auto i : waterPlacements) drawVisible(placements[i]);
     glUniform1i(textureModeLocation, ColourOnly);
+    glUniform3f(windBendLocation, 0.0f, 0.0f, 0.0f);
 }
 
 void MapPreview::release()

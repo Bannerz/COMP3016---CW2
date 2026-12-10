@@ -10,8 +10,8 @@ uniform float uAspect;
 uniform float uCameraZ;
 uniform bool uHeldSword;
 uniform bool uHeldFist;
-uniform float uSwordSwing;
-uniform float uSwordGuard;
+uniform bool uHeldShield;
+uniform bool uShieldGrip;
 
 uniform vec3 uMapEye;
 
@@ -47,6 +47,7 @@ uniform vec2 uCropSize;
 uniform bool uBloodPass;
 uniform float uGrassTime;
 uniform float uSkyTime;
+uniform vec3 uFoliageBend; // Mesh-local base, inverse bend height, maximum horizontal sway.
 uniform int uMapTextureMode;
 const int FIRE_AMBER = 10;
 const int FIRE_GOLD = 11;
@@ -70,6 +71,11 @@ uniform vec4 uTerrainGrid;
 uniform vec4 uTerrainPaintRegion;
 
 const float focalScale = 1.0 / tan(radians(60.0) * 0.5);
+
+float windGust(vec2 root, float seconds)
+{
+    return sin(1.8 * seconds + dot(root, vec2(0.18, 0.11)));
+}
 
 vec3 rotateYaw(vec3 direction, float angle)
 {
@@ -228,7 +234,7 @@ void main()
             vec3 local = vec3(c * aPosition.x - s * aPosition.z, aPosition.y,
                 s * aPosition.x + c * aPosition.z);
             vec3 root = aGrassRootScale.xyz;
-            float gust = sin(1.8 * uGrassTime + dot(root.xz, vec2(0.18, 0.11)));
+            float gust = windGust(root.xz, uGrassTime);
             float flutter = sin(3.4 * uGrassTime + dot(root.xz, vec2(-0.63, 0.37)));
             local.xz += vec2(0.7, 0.4) * (0.035 + 0.032 * gust + 0.012 * flutter)
                 * aUV.y * aUV.y * min(aPosition.y * 2.5, 1.0);
@@ -267,6 +273,14 @@ void main()
             }
         }
 
+        if (!uGrassPass && uFoliageBend.z > 0.0) {
+            vec2 root = uWoodlandInstances || uMapInstances
+                ? vec2(aWoodlandRowX.w, aWoodlandRowZ.w) : uModel[3].xz;
+            float height = clamp((aPosition.y - uFoliageBend.x) * uFoliageBend.y, 0.0, 1.0);
+            float gust = windGust(root, uSkyTime);
+            world.xz += vec2(0.7, 0.4) * (0.18 + 0.82 * gust)
+                * height * height * uFoliageBend.z;
+        }
         vPosition = world;
         vUV = aUV;
         if (uMapInstances && uMapTextureMode == BUSH_CARD)
@@ -277,16 +291,16 @@ void main()
     }
 
     vec3 viewPosition;
-    if (uHeldFist) {
+    if (uHeldFist || uHeldShield || uHeldSword) {
+        if (uShieldGrip && localPosition.z > 0.16) {
+            // Carry the sleeve out of frame while keeping the fist on the grip.
+            float sleeve = localPosition.z - 0.16;
+            localPosition.y -= 0.68 * sleeve;
+            localPosition.z += 0.65 * sleeve;
+            localNormal.z = (localNormal.z + 0.68 * localNormal.y) / 1.65;
+        }
         viewPosition = (uModel * localPosition).xyz;
         vSurfaceNormal = mat3(uModel) * localNormal;
-    } else if (uHeldSword) {
-        vec3 blade = rotateYaw(rotatePitch(aPosition * 0.49, radians(-19.0)), radians(-18.0));
-        float lean = mix(radians(20.0) + uSwordSwing, radians(67.0), uSwordGuard);
-        blade.xy = mat2(cos(lean), sin(lean), -sin(lean), cos(lean)) * blade.xy;
-        vec3 readyPosition = vec3(0.24 * uAspect - 0.36 * uSwordSwing, -0.29, -1.11);
-        vec3 guardPosition = vec3(0.13 * uAspect, -0.25, -1.01);
-        viewPosition = blade + mix(readyPosition, guardPosition, uSwordGuard);
     } else {
         vec3 turned = rotateYaw(aPosition, uYaw);
         vec3 tilted = rotatePitch(turned, radians(20.0));

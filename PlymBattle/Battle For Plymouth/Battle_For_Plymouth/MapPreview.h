@@ -60,6 +60,7 @@ private:
         aiColor4D tint{ 1, 1, 1, 1 };
         Surface surface;
         Bounds bounds;
+        aiVector3D windBend;
         bool castsShadow = true;
         bool tree = false;
         bool legacyHaystack = false;
@@ -158,6 +159,7 @@ private:
     std::vector<Bounds> bushBounds;
     static constexpr GLint waterDepthUnit = 8;
     GLint mapModeLocation = -1;
+    GLint windBendLocation = -1;
     GLint skinnedLocation = -1, jointLocation = -1, woodlandLocation = -1;
     std::unordered_map<std::string, std::vector<std::size_t>> doorPlacements;
     std::size_t staticShadowRevision = 0;
