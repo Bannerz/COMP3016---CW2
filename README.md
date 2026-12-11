@@ -8,7 +8,7 @@ If double-clicking the solution opens Visual Studio 2019, start Visual Studio 20
 
 The first build compiles Assimp and PhysX from the source in the repository, restores the SDL3 x64 development files and caches the results under `build/dependencies`. It uses the local Visual Studio toolset and may take several minutes. For an offline build, place the official [SDL3-devel-3.4.16-VC.zip](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.16) at `build/dependencies/downloads/SDL3-devel-3.4.16-VC.zip` before building. The setup verifies its SHA-256 checksum.
 
-For a playable lab checkout, copy the exported `assets/world` folder from a working checkout before building, or export it in Blender as described below. That folder contains generated game data and is excluded from Git. If you have the lab assets ZIP, extract it at the repository root to restore both the map and the SDL3 download cache.
+The build uses the runtime map in `assets/world`. If your checkout is missing that folder, copy it from a working checkout or export it in Blender as described below. The lab assets ZIP can also restore the map and the SDL3 download cache when extracted at the repository root.
 
 Edit the files in the repository's `assets` folder. It contains `ui` for menus and HUD art, `weapons` for the sword preview, `people` for character models, `shaders` for GLSL, `terrain` for the grass mask, and `world` for the generated map, collision, metadata and ambience.
 
@@ -58,7 +58,7 @@ To change the models or animation, keep your local copy of the pack's `fbx` and 
 
 Run **Open_Map_Editor 5_1.cmd** for Blender 5.1 or **Open_Map_Editor 5_3.cmd** for Blender 5.3. The **Plymouth** tab in the 3D View sidebar lets you open a selected template, preview it and edit the lightweight layout. Save individual templates before using **Save layout and Export Map**.
 
-**Save layout and Export Map** publishes the completed runtime world to `assets/world` and writes its diagnostics to `Plymouth_Editor/export`. Build the game again to copy the updated world into the playable bundle. The generated world files are ignored by Git, so export the map after a fresh checkout.
+**Save layout and Export Map** publishes the completed runtime world to `assets/world` and writes its diagnostics to `Plymouth_Editor/export`. Build the game again to copy the updated world into the playable bundle. Include the finished `assets/world` export when committing an updated playable map. Temporary export folders and diagnostics are ignored by Git.
 
 The world export stores shared model libraries and compact placement records in `assets/world/chunks`. The game warms the spawn area, then reads nearby scenery packs on a worker and uploads them on the OpenGL thread. Terrain, doors, water, mill parts and lighting anchors load first. Physics collision stays loaded across the world, so travel and door state remain available while scenery streams. Loaded scenery packs stay cached for the session. The loader also accepts an existing `assets/world/world.glb` when a packed export is absent.
 
