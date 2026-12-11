@@ -1,0 +1,61 @@
+textures/000.png	Stone.053
+textures/001.png	Stone.050
+textures/002.png	Stone.051
+textures/003.png	Stone.052
+textures/004.png	Castle | dressed limestone | packed albedo
+textures/005.png	Castle | warm rubble | packed albedo
+textures/006.png	Castle | blue-grey rubble | packed albedo
+textures/007.png	Packed | blue-grey flagstone
+textures/008.png	Hazel_Branch
+textures/009.png	Limestone
+textures/010.png	Terrain_Paint
+textures/011.jpg	Fissured_Bark
+textures/012.png	Well oak
+textures/013.png	Well limestone
+textures/014.png	Well coping
+textures/015.png	Well roof slate
+textures/016.png	Well water
+textures/017.png	Well hemp rope
+textures/018.png	Tidal_Limestone
+textures/019.png	Plymouth palette | Lime joints
+textures/020.png	Plymouth palette | Fresh oak
+textures/021.png	Plymouth palette | Cool rubble
+textures/022.png	Wildflowers
+textures/023.png	Oak_Spray
+textures/024.jpg	Birch_Bark
+textures/025.png	Willow_Spray
+textures/026.png	Yew_Spray
+textures/027.png	Boards.087
+textures/028.png	Boards.085
+textures/029.png	Oak.056
+textures/030.png	Iron.073
+textures/031.png	Iron.075
+textures/032.png	Iron.074
+textures/033.png	Boards.086
+textures/034.png	Oak.067
+textures/035.png	Lime.017
+textures/036.png	Slate.067
+textures/037.png	Slate.066
+textures/038.png	Slate.068
+textures/039.png	Mortar.018
+textures/040.png	Glass.030
+textures/041.png	Castle | worn courtyard earth | packed grit
+textures/042.png	Castle | pale interior ashlar | packed albedo
+textures/043.png	Castle | tamped sand | packed grit
+textures/044.png	Mortar.019
+textures/045.png	Packed | dark oak
+textures/046.png	Packed | honey oak
+textures/047.png	Packed | golden brown oak
+textures/048.png	Packed | East window stained glass
+textures/049.png	Packed | Aisle stained glass
+textures/050.png	Packed | moulded oak
+textures/051.png	PlainMortar.014
+textures/052.png	PlainMortar.015
+textures/053.png	Oak.068
+textures/054.png	Slate.069
+textures/055.png	Plymouth palette | Weathered oak
+textures/056.png	Plymouth palette | Limewash
+textures/057.png	Plymouth palette | Blue slate
+textures/058.png	Quay_Oak
+textures/059.png	Quay_Timber
+textures/060.png	Quay_Slate
