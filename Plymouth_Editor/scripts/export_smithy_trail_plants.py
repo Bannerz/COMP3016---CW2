@@ -26,6 +26,9 @@ def export_plants():
                 obj.select_set(True)
                 if name != 'Hazel':
                     for material in obj.data.materials:
+                        # MapPreview uses these prefixes to select alpha testing and wind.
+                        if material.name.startswith(('Wildflower cutout |', 'Tree leaves |')):
+                            continue
                         material.name = f'Detail foliage | supplied {obj.name}'
         bpy.ops.export_scene.gltf(filepath=str(OUTPUT / f'{name}.glb'), export_format='GLB',
                                   use_selection=True, export_yup=True, export_animations=False)

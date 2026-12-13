@@ -1,18 +1,18 @@
-textures/000.png	Stone.053
-textures/001.png	Stone.050
-textures/002.png	Stone.051
-textures/003.png	Stone.052
-textures/004.png	Limestone1
-textures/005.png	Limestone0
-textures/006.jpg	Citadel_Ashlar
-textures/007.png	Fieldstone
-textures/008.png	Castle | dressed limestone | packed albedo
-textures/009.png	Castle | warm rubble | packed albedo
-textures/010.png	Castle | blue-grey rubble | packed albedo
-textures/011.png	Packed | blue-grey flagstone
-textures/012.png	Hazel_Branch
-textures/013.png	C:\Users\Alex\AppData\Local\Temp\plymouth-waterfront-extension\Limestone
-textures/014.png	Terrain_Paint
+textures/000.png	Fieldstone
+textures/001.png	Limestone1
+textures/002.png	Stone.030
+textures/003.png	Limestone0
+textures/004.jpg	Citadel_Ashlar
+textures/005.png	Stone.031
+textures/006.png	Castle | dressed limestone | packed albedo
+textures/007.png	Stone.032
+textures/008.png	Castle | warm rubble | packed albedo
+textures/009.png	Castle | blue-grey rubble | packed albedo
+textures/010.png	Packed | blue-grey flagstone
+textures/011.png	Hazel_Branch
+textures/012.png	Terrain_Paint
+textures/013.png	Devon_Scrub
+textures/014.png	Coastal_Clumps
 textures/015.jpg	Fissured_Bark
 textures/016.png	Well oak
 textures/017.png	Well limestone
@@ -21,41 +21,41 @@ textures/019.png	Well roof slate
 textures/020.png	Well water
 textures/021.png	Well hemp rope
 textures/022.png	C:\Users\Alex\AppData\Local\Temp\plymouth-hoe-coast-20261128\Tidal_Limestone
-textures/023.png	Plymouth palette | Fresh oak
-textures/024.png	DoorOak
-textures/025.png	Slate
-textures/026.png	C:\Users\Alex\Documents\GitHub\COMP3016---CW2\Plymouth_Editor\Templates\Flowers\Wildflowers
-textures/027.png	Oak_Spray
-textures/028.jpg	Birch_Bark
-textures/029.png	Willow_Spray
-textures/030.png	Yew_Spray
-textures/031.png	Boards.087
-textures/032.png	Boards.085
-textures/033.png	Oak.056
+textures/023.png	C:\Users\Alex\AppData\Local\Temp\plymouth-hoe-coast-20261128\Limestone
+textures/024.png	Plymouth palette | Fresh oak
+textures/025.png	DoorOak
+textures/026.png	Slate
+textures/027.png	C:\Users\Alex\Documents\GitHub\COMP3016---CW2\Plymouth_Editor\Templates\Flowers\Wildflowers
+textures/028.png	Oak_Spray
+textures/029.jpg	Birch_Bark
+textures/030.png	Willow_Spray
+textures/031.png	Yew_Spray
+textures/032.png	Meadow_Clumps
+textures/033.png	Oak.002
 textures/034.png	Iron.073
-textures/035.png	Iron.075
-textures/036.png	Iron.074
-textures/037.png	Boards.086
-textures/038.png	Oak.067
-textures/039.png	Lime.017
-textures/040.png	Slate.067
-textures/041.png	Slate.066
-textures/042.png	Slate.068
+textures/035.png	Boards.002
+textures/036.png	Reed
+textures/037.png	Lime.001
+textures/038.png	Boards.085
+textures/039.png	Iron.063
+textures/040.png	Iron.074
+textures/041.png	Boards.086
+textures/042.png	Oak.067
 textures/043.png	Mortar.018
-textures/044.png	Reed
-textures/045.png	Coverlets
-textures/046.png	Stag
-textures/047.png	Gull
-textures/048.png	Glass.030
-textures/049.png	Anchor
-textures/050.png	AleTex0
-textures/051.png	AleTex1
-textures/052.png	MillTex1
-textures/053.png	Castle | worn courtyard earth | packed grit
-textures/054.png	CastleWeave
-textures/055.png	Castle | tamped sand | packed grit
-textures/056.png	MillTex0
-textures/057.png	MillSign
+textures/044.png	Coverlets
+textures/045.png	Stag
+textures/046.png	Gull
+textures/047.png	Glass.019
+textures/048.png	Anchor
+textures/049.png	AleTex0
+textures/050.png	AleTex1
+textures/051.png	MillTex1
+textures/052.png	Castle | worn courtyard earth | packed grit
+textures/053.png	CastleWeave
+textures/054.png	Castle | tamped sand | packed grit
+textures/055.png	MillTex0
+textures/056.png	MillSign
+textures/057.png	Slate.047
 textures/058.png	Andrew
 textures/059.png	Glass0
 textures/060.png	Glass1
@@ -66,15 +66,8 @@ textures/064.png	Packed | dark oak
 textures/065.png	Packed | honey oak
 textures/066.png	Packed | golden brown oak
 textures/067.png	Packed | moulded oak
-textures/068.png	PlainMortar.014
-textures/069.png	PlainMortar.015
-textures/070.png	Oak.068
-textures/071.png	Slate.069
-textures/072.png	Plymouth palette | Weathered oak
-textures/073.png	Plymouth palette | Lime joints
-textures/074.png	Plymouth palette | Limewash
-textures/075.png	Plymouth palette | Blue slate
-textures/076.png	Plymouth palette | Cool rubble
-textures/077.png	C:\Users\Alex\AppData\Local\Temp\plymouth-waterfront-extension\Quay_Oak
-textures/078.png	C:\Users\Alex\AppData\Local\Temp\plymouth-waterfront-extension\Quay_Timber
-textures/079.png	C:\Users\Alex\AppData\Local\Temp\plymouth-waterfront-extension\Quay_Slate
+textures/068.png	Oak.068
+textures/069.png	Plymouth palette | Weathered oak
+textures/070.png	Plymouth palette | Limewash
+textures/071.png	C:\Users\Alex\AppData\Local\Temp\plymouth-waterfront-extension\Quay_Oak
+textures/072.png	C:\Users\Alex\AppData\Local\Temp\plymouth-waterfront-extension\Quay_Timber

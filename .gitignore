@@ -12,3 +12,17 @@ __pycache__/
 /PlymBattle/Battle For Plymouth/build-physx
 /PlymBattle/Battle For Plymouth/third_party/SDL/
 /PlymBattle/Battle For Plymouth/vcpkg/
+.DS_Store
+assets/.DS_Store
+PlymBattle/.DS_Store
+PlymBattle/Battle For Plymouth/.DS_Store
+PlymBattle/Battle For Plymouth/third_party/.DS_Store
+PlymBattle/Battle For Plymouth/third_party/assimp-5.4.3/.DS_Store
+PlymBattle/Battle For Plymouth/third_party/assimp-5.4.3/contrib/.DS_Store
+PlymBattle/Battle For Plymouth/third_party/assimp-5.4.3/test/.DS_Store
+PlymBattle/Battle For Plymouth/third_party/glew-2.2.0/.DS_Store
+Plymouth_Editor/.DS_Store
+Plymouth_Editor/Templates/.DS_Store
+.DS_Store
+Plymouth_Editor/.DS_Store
+Plymouth_Editor/Templates/.DS_Store
