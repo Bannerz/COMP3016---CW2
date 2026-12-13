@@ -20,7 +20,7 @@ class GrassRenderer {
     static constexpr int cellsPerSide = 128;
     static constexpr float tau = 6.2831853f;
 
-    enum Growth { Turf, Meadow, BentGrasses, SeedHeads, WoodlandLeaves, GrowthCount };
+    enum Growth { Pasture, Turf, Meadow, BentGrasses, SeedHeads, WoodlandLeaves, GrowthCount };
 
     struct Vertex {
         float x, y, z;
@@ -42,6 +42,7 @@ class GrassRenderer {
     struct Profile {
         const wchar_t* image;
         float width, height;
+        float uvSpan = 1.0f;
     };
 
     struct Mesh {

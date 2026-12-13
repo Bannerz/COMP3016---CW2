@@ -13,12 +13,15 @@ void GrassRenderer::Mesh::create(const Profile& profile, int planes)
         const float angle = (tau * 0.5f * i) / planes;
         const float x = 0.5f * profile.width * std::cos(angle);
         const float z = 0.5f * profile.width * std::sin(angle);
-        const float u = float(i % 2);
+        // Each crossed plane samples a different part of the continuous pasture strip.
+        const float start = (1.0f - profile.uvSpan) * (i == 2 ? .5f : float(i));
+        const float u = start + (i % 2 ? profile.uvSpan : 0.0f);
+        const float opposite = start + (i % 2 ? 0.0f : profile.uvSpan);
         const unsigned base = static_cast<unsigned>(points.size());
         points.push_back({-x, 0, -z, u, 0});
-        points.push_back({ x, 0,  z, 1 - u, 0});
+        points.push_back({ x, 0,  z, opposite, 0});
         points.push_back({-x, profile.height, -z, u, 1});
-        points.push_back({ x, profile.height,  z, 1 - u, 1});
+        points.push_back({ x, profile.height,  z, opposite, 1});
         triangles.insert(triangles.end(), {base, base + 1, base + 2, base + 2, base + 1, base + 3});
     }
     indexCount = static_cast<GLsizei>(triangles.size());
@@ -132,22 +135,38 @@ void GrassRenderer::populate(const PlayerPhysics& player, int chunkX, int chunkZ
             if (riseX * riseX + riseZ * riseZ > 0.65f * 0.65f) continue;
 
             const float yaw = tau * randomUnit(seed);
-            const float scale = (0.64f + 0.64f * randomUnit(seed)) * (0.84f + 0.22f * coverage)
-                * (1.0f + 0.32f * town);
-            constexpr float edgeDistance = 1.6f;
-            const float nearby = std::min({density(x - edgeDistance, z, mask), density(x + edgeDistance, z, mask),
-                density(x, z - edgeDistance, mask), density(x, z + edgeDistance, mask)});
-            const float verge = std::min(1.0f, std::max(0.0f, painted - nearby) * 2.2f);
+            const float size = randomUnit(seed);
             const float choice = randomUnit(seed);
-            Growth growth = Turf;
-            const float broadLeaves = shaded * 0.82f;
-            const float remaining = (choice - broadLeaves) / (1.0f - broadLeaves);
-            if (choice < broadLeaves) growth = WoodlandLeaves;
-            else if (remaining < 0.035f + verge * 0.10f) growth = SeedHeads;
-            else if (remaining < 0.15f + verge * 0.23f) growth = BentGrasses;
-            else if (remaining < 0.44f + verge * 0.20f + town * 0.20f) growth = Meadow;
+            Growth growth = Pasture;
+
+            if (choice < .27f) {
+                // Share a species across a small irregular patch. World coordinates keep
+                // the pattern continuous across chunk borders and stable on reload.
+                const auto patchX = static_cast<int>(std::floor((x + .18f * std::sin(4.0f * z)) * 1.35f));
+                const auto patchZ = static_cast<int>(std::floor((z + .16f * std::sin(3.0f * x)) * 1.35f));
+                std::uint32_t patch = std::uint32_t(patchX) * 0x85ebca6bu ^ std::uint32_t(patchZ) * 0xc2b2ae35u;
+                constexpr float edgeDistance = 1.6f;
+                const float nearby = std::min({density(x - edgeDistance, z, mask), density(x + edgeDistance, z, mask),
+                    density(x, z - edgeDistance, mask), density(x, z + edgeDistance, mask)});
+                const float verge = std::clamp((painted - nearby) * 2.2f, 0.0f, 1.0f);
+                if (randomUnit(patch) < .065f + .16f * verge + .23f * shaded) {
+                    const float species = randomUnit(patch);
+                    if (species < .85f * shaded) growth = WoodlandLeaves;
+                    else if (species < .17f + .22f * verge) growth = SeedHeads;
+                    else if (species < .51f) growth = BentGrasses;
+                    else if (species < .83f) growth = Meadow;
+                    else growth = Turf;
+                }
+            }
+            // Avoid alternating towering tufts and short humps in the base layer.
+            const float scale = growth == Pasture
+                ? (.87f + .26f * size) * (.92f + .12f * coverage)
+                : (.77f + .36f * size) * (.86f + .14f * coverage);
+            // Blend neighbouring blade colours over several metres to break up repetition.
+            const float tone = .5f + .25f * (std::sin(.81f * x + .53f * z) + std::sin(1.37f * z - .44f * x));
+            const float shade = .58f * randomUnit(seed) + .42f * tone;
             tufts.push_back({{x, y - 0.025f, z, scale, std::cos(yaw), std::sin(yaw),
-                randomUnit(seed), randomUnit(seed), riseX, riseZ},
+                shade, randomUnit(seed), riseX, riseZ},
                 randomUnit(seed), 12.0f + 6.0f * randomUnit(seed), growth});
         }
     }
@@ -183,7 +202,8 @@ void GrassRenderer::load(const wchar_t* path, const PlayerPhysics& player, const
     if (planted.isEmpty()) return;
 
     const std::array<Profile, GrowthCount> profiles{{
-        {L"assets/terrain/grass/Turf.png",      0.225f, 0.175f},
+        {L"assets/terrain/grass/Pasture.png",   0.330f, 0.205f, .56f},
+        {L"assets/terrain/grass/Turf.png",      0.235f, 0.190f},
         {L"assets/terrain/grass/Meadow.png",    0.320f, 0.285f},
         {L"assets/terrain/grass/Swept.png",     0.370f, 0.340f},
         {L"assets/terrain/grass/Seedheads.png", 0.330f, 0.420f},

@@ -252,7 +252,7 @@ void main()
             // Light the clump as a whole so intersecting planes share the same shading.
             vSurfaceNormal = vec3(-aGrassGroundSlope.x, 1.0, -aGrassGroundSlope.y);
             float dry = smoothstep(0.78, 1.0, aGrassTurnColor.w);
-            vMapColor = mix(vec3(.54, .66, .82), vec3(.83, .96, 1.02), aGrassTurnColor.z)
+            vMapColor = mix(vec3(.32, .53, .82), vec3(.66, .94, 1.12), aGrassTurnColor.z)
                 * mix(vec3(1.0), vec3(1.22, .95, .78), dry);
         } else if (uWoodlandInstances || uMapInstances) {
             world = vec3(dot(aWoodlandRowX, localPosition), dot(aWoodlandRowY, localPosition),
