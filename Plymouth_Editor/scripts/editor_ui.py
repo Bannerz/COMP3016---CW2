@@ -137,7 +137,7 @@ class PLY_OT_build(bpy.types.Operator):
   try:
    with open(os.path.join(output, 'export.log'), 'w') as log:
     process = subprocess.Popen(command, env=environment, stdout=log,
-        stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW)
+        stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
   except OSError as error:
    self.report({'ERROR'}, f'Could not start export: {error}')
    return {'CANCELLED'}
