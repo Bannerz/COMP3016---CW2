@@ -110,7 +110,7 @@ class TerrainGrade:
             frontages.add(record['id'])
         return frontages
 
-    def _plot(self, record, bounds):
+    def _plot(self, record, bounds, *, terrace=False):
         matrix = record['matrix']
         lo, hi = bounds
         plane = np.array(((matrix[0][0], matrix[0][1]), (matrix[1][0], matrix[1][1])))
@@ -145,7 +145,9 @@ class TerrainGrade:
         grade = self.original[window]
         ground = self.original_height(centre.x, centre.y)
         # Keep existing elevated structures and plots beside water or on steep banks.
-        if ground < 1.8 or grade[core].min() < 0.75 or np.ptp(grade[core]) > 4.0 or abs(centre.z - ground) > 2.5:
+        if ground < 1.8 or (grade[core].min() < 0.75 and not terrace):
+            return None
+        if not terrace and (np.ptp(grade[core]) > 4.0 or abs(centre.z - ground) > 2.5):
             return None
         target = float(np.median(grade[core]))
         distance = np.hypot(np.maximum(0, u - half[0]) * scale_x, np.maximum(0, v - half[1]) * scale_y)
@@ -153,6 +155,80 @@ class TerrainGrade:
         cells = (rows + top) * self.heights.shape[1] + cols + left
         return {'record': record, 'window': window, 'core': core, 'cells': cells,
                 'distance': distance, 'target': target, 'base': centre.z}
+
+    def _balance_neighbours(self, groups, retained):
+        """Share the change of level across hillside neighbours, not one doorstep."""
+        # A graded group is rigid. A skipped plot can touch two or more of
+        # those groups, so solve all contacts together before feathering.
+        targets = []
+        samples = []
+        for group in list(groups.values()) + [[plot] for plot in retained]:
+            cells = np.unique(np.concatenate([p['cells'] for p in group]))
+            samples.append(cells)
+            levels = [p['target'] for p in group]
+            targets.append(.5*(min(levels)+max(levels)))
+        if not retained:
+            return
+        cells = np.concatenate(samples)
+        nodes = np.repeat(np.arange(len(samples)), [len(s) for s in samples])
+        counts = np.bincount(cells)
+        shared = counts[cells] > 1
+        nodes, cells = nodes[shared], cells[shared]
+        start = np.asarray(targets)
+        levels = start.copy()
+        # Distribute a steep change over several small terraces. Avoid moving
+        # a whole street just because one neighbouring cottage needs a cut.
+        limit = np.array([1.35/np.sqrt(len(g)) for g in groups.values()] + [1.65]*len(retained))
+        for _ in range(8):
+            common = np.bincount(cells,weights=levels[nodes])[cells]/counts[cells]
+            delta = np.bincount(nodes,weights=common-levels[nodes],minlength=len(levels))
+            levels += delta/(np.bincount(nodes,minlength=len(levels))+1)
+            levels = np.clip(levels,start-limit,start+limit)
+        for group,level in zip(groups.values(),levels):
+            for p in group:
+                p['level'] = float(level)
+        for plot,level in zip(retained,levels[len(groups):]):
+            plot['level'] = float(level)
+
+    def _terraces(self, records, templates, deck_sites, graded, retained):
+        """Blend cut and fill at steep plots, keeping dry terraces out of the harbour."""
+        levels = {p["record"]["id"]: p["level"] for p in retained}
+        fixed = np.zeros_like(self.heights, dtype=bool)
+        plots = []
+        for r in records:
+            key = r['template']
+            template = templates.get(key)
+            if not template or not is_building(key, template):
+                continue
+            plot = self._plot(r, template['footprint'], terrace=True)
+            if plot is None:
+                continue
+            if (r['id'] in graded or r['id'] in deck_sites or key in WATERFRONT_STRUCTURES
+                    or r['props'].get('editor_keep_foundation')):
+                fixed[plot['window']] |= plot['core']
+                continue
+            plots.append(plot)
+
+        # Overlapping aprons share samples. Average their requests before writing
+        # so a late plot cannot raise the soil through an earlier floor.
+        total = np.zeros_like(self.heights)
+        weighted = np.zeros_like(total)
+        influence = np.zeros_like(total)
+        for plot in plots:
+            window = plot['window']
+            distance = plot['distance']
+            near = distance < self.step*.65
+            level = levels.get(plot["record"]["id"], float(np.median(self.heights[window][near])))
+            blend = np.clip((14.-distance)/9.,0.,1.)
+            weight = blend*blend*(3.-2.*blend)
+            total[window] += weight
+            weighted[window] += weight*level
+            np.maximum(influence[window], weight, out=influence[window])
+        change = np.divide(weighted,total,out=np.zeros_like(total),where=total>0) - self.heights
+        influence[fixed] = 0.
+        influence *= np.clip((self.original-1.)/1.5,0,1)
+        self.heights += influence*np.clip(change,-4.,4.)
+        return len(plots)
 
     def apply(self, records, templates, deck_sites):
         plots = []
@@ -193,13 +269,22 @@ class TerrainGrade:
                 for cell in member['cells']:
                     owners[cell] = token
 
+        retained = []
+        skipped_names = set(skipped)
+        for record in records:
+            if (record['name'] in skipped_names and record['template'].startswith('House_')
+                    and not record['props'].get('editor_keep_foundation') and record['id'] not in deck_sites):
+                plot = self._plot(record, templates[record['template']]['footprint'], terrace=True)
+                if plot and self.original[plot['window']][plot['core']].min() > 1.5:
+                    retained.append(plot)
+        self._balance_neighbours(groups, retained)
         weighted = np.zeros_like(self.heights)
         total = np.zeros_like(self.heights)
         influence = np.zeros_like(self.heights)
         dry = np.clip((self.original - 0.75) / 1.25, 0.0, 1.0)
         graded = set()
         for group in groups.values():
-            target = (min(p['target'] for p in group) + max(p['target'] for p in group)) / 2
+            target = group[0].get('level', (min(p['target'] for p in group) + max(p['target'] for p in group)) / 2)
             for plot in group:
                 window = plot['window']
                 grade = self.original[window]
@@ -214,7 +299,7 @@ class TerrainGrade:
         self.heights[:] = self.original + np.divide(
             weighted, total, out=np.zeros_like(weighted), where=total > 0) * influence
         for group in groups.values():
-            target = (min(p['target'] for p in group) + max(p['target'] for p in group)) / 2
+            target = group[0].get('level', (min(p['target'] for p in group) + max(p['target'] for p in group)) / 2)
             for plot in group:
                 self.heights[plot['window']][plot['core']] = target
                 record = plot['record']
@@ -225,10 +310,11 @@ class TerrainGrade:
 
         street_frontages = self._grade_yard_lane(records, templates)
         graded.update(street_frontages)
+        terraces = self._terraces(records, templates, deck_sites, graded, retained)
         street_names = sorted(r['name'] for r in records if r['id'] in street_frontages)
         self.mesh.vertices.foreach_set('co', self.coords.reshape(-1))
         self.mesh.update()
-        return graded, {'buildings': len(graded), 'shared_plots': len(groups),
+        return graded, {'terraces': terraces, 'buildings': len(graded), 'shared_plots': len(groups),
                         'changed_vertices': int(np.count_nonzero(np.abs(self.heights - self.original) > 1e-4)),
                         'graded_sites': sorted(r['name'] for r in records if r['id'] in graded),
                         'retained_sites': sorted(set(skipped) - set(street_names)),

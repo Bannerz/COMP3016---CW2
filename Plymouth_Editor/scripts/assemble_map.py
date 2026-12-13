@@ -13,8 +13,10 @@ from export_progress import report_progress
 from interior_fire import export_fire
 from bake_building_atlas import apply_building_atlas
 from building_palette import apply_building_palette
-from masonry import palette,clad_foundations,entry_steps
+from masonry import palette,entry_steps
+from site_plinth import plinth_profile,dress_footing
 from terrain_grading import TerrainGrade
+from terrain_variation import sculpt
 from landscape_polish import add_greenery, clear_existing_field_lanes, grass_pixels, ground_woody_plants, mask_sampler, place_watermills, plant_open_countryside, streams_in
 from paint_access_paths import paint_access_paths
 from field_hedges import add_field_hedges
@@ -103,7 +105,7 @@ for ob in layout.objects:
   values=json.loads(ob.get('placement_props','{}'))
   if ob.get('editor_keep_foundation'):values['editor_keep_foundation']=True
   record(key,token,name,ob.matrix_world,values)
-by_id={r['id']:r for r in records};ground={o['editor_environment_id']:o for o in layout.objects if o.get('editor_geometry') and o.get('editor_enabled',True)}
+ground={o['editor_environment_id']:o for o in layout.objects if o.get('editor_geometry') and o.get('editor_enabled',True)}
 markers=[]
 for ob in layout.objects:
  if ob.get('game_marker_type') and ob.get('editor_enabled',True):
@@ -196,14 +198,16 @@ for template_number, key in enumerate(template_keys, 1):
    if high-low >= .55*(bounds[1][axis]-bounds[0][axis]):
     footprint[0][axis],footprint[1][axis]=low,high
  source_hash=hashlib.sha256(Path(path).read_bytes()).hexdigest()
- stones=palette({'parts':parts}) if entry['kind'] in ('house','church','trade') and not args.fire_only else []
  has_atlas=False
  if not (args.fire_only or args.physics_only):
   if args.building_atlases:
    has_atlas=apply_building_atlas(key,source_hash,parts,Path(base)/'Templates/Building_Textures')
   else:
    apply_building_palette(parts,entry.get('material_palette'))
- templates[key]={'entry':entry,'parts':parts,'collision':collision,'root_props':props(root),'path':path,
+ stones=palette({'parts':parts}) if entry['kind'] in ('house','church','trade') and not args.fire_only else []
+ plinth=plinth_profile(parts,footprint,key) if entry['kind'] in ('house','church','trade') else {}
+ if stones and plinth:stones=[next(iter(plinth.values()))[1]]
+ templates[key]={'plinth':plinth,'entry':entry,'parts':parts,'collision':collision,'root_props':props(root),'path':path,
                  'bounds':bounds,'footprint':footprint,'stones':stones}
  template_report[key]={'instances':sum(r['template']==key for r in records),'parts':len(parts),'vertices':sum(len(p['mesh'].vertices) for p in parts),'sha256':source_hash,'collision_vertices':len(collision.vertices) if collision else 0,'building_atlas':has_atlas,'material_palette':None if args.building_atlases else entry.get('material_palette')}
  print('ASSEMBLE_TEMPLATE',key,template_report[key]['instances'],flush=True)
@@ -215,6 +219,8 @@ mill_moves=place_watermills(records,streams,terrain_grade)
 deck,sea_level=harbour_surfaces(records,templates,layout)
 deck_sites=quay_sites(records,templates,deck)
 graded,grading_report=terrain_grade.apply(records,templates,deck_sites)
+grading_report['relief']=sculpt(terrain_grade,streams,records,templates,Path(ROOT))
+print('LAND_RELIEF',grading_report['relief'],flush=True)
 print('TERRAIN_GRADING', grading_report['buildings'], 'graded buildings,',
       len(grading_report['retained_sites']), 'retained sites', flush=True)
 for r in records:
@@ -246,28 +252,21 @@ for source in environment.objects:
  if source==terrain_source:continue
  name=source.get('editor_source_name',source.name);support=source.get('editor_support_owner')
  cols=json.loads(source.get('editor_source_collections','["Environment"]'))
- if support:
-  if support not in by_id or support in graded or support in footings:continue
-  r=by_id[support];template=templates[r['template']];old=template['entry']['bounds'];new=template['bounds'];fit=Matrix.Identity(4)
-  for axis in (0,1):
-   ratio=(new[1][axis]-new[0][axis])/max(.01,old[1][axis]-old[0][axis]);offset=(new[1][axis]+new[0][axis])/2-ratio*(old[1][axis]+old[0][axis])/2
-   if abs(ratio-1)>1e-5 or abs(offset)>1e-5:fit[axis][axis]=ratio;fit[axis][3]=offset
-  baseline=Matrix(json.loads(source['editor_support_baseline']))
-  ob=source.copy();ob.parent=None;ob.matrix_world=r['matrix']@fit@baseline.inverted()@source.matrix_world
- else:
-  preview=ground.get(source.get('editor_environment_id'))
-  if not preview:continue
-  ob=preview.copy();ob.data=preview.data.copy();ob.parent=None;ob.matrix_world=preview.matrix_world.copy()
-  setprops(ob,props(source))
-  if hasattr(ob.data,'materials'):
-   ob.data.materials.clear()
-   for material in source.data.materials:ob.data.materials.append(material)
-  if delta_active and not any(word in name.lower() for word in ('water |','ebb water')):deform(ob,delta)
-  if any(word in name.lower() for word in ('dry stone field wall','fence','enclosure')):
-   deform(ob,terrain_grade.offset)
-  if ob.type=='MESH' and any(word in name.lower() for word in (
-    'dry stone field wall','west and north enclosure','southern enclosure left','southern enclosure right')):
-   ob.data.materials.clear();ob.data.materials.append(devon_wall)
+ # Rebuild from the current lower walls, dropping obsolete layout supports.
+ if support:continue
+ preview=ground.get(source.get('editor_environment_id'))
+ if not preview:continue
+ ob=preview.copy();ob.data=preview.data.copy();ob.parent=None;ob.matrix_world=preview.matrix_world.copy()
+ setprops(ob,props(source))
+ if hasattr(ob.data,'materials'):
+  ob.data.materials.clear()
+  for material in source.data.materials:ob.data.materials.append(material)
+ if delta_active and not any(word in name.lower() for word in ('water |','ebb water')):deform(ob,delta)
+ if any(word in name.lower() for word in ('dry stone field wall','fence','enclosure')):
+  deform(ob,terrain_grade.offset)
+ if ob.type=='MESH' and any(word in name.lower() for word in (
+   'dry stone field wall','west and north enclosure','southern enclosure left','southern enclosure right')):
+  ob.data.materials.clear();ob.data.materials.append(devon_wall)
  ob.name=name;link(ob,collection(cols[0] if cols else 'Environment'))
  if name.endswith(' | artistic stream') and ob.type=='MESH':
   stream_report[name]=fit_stream(ob,collection('Stream banks'),terrain_grade.height,sea_level)
@@ -276,6 +275,7 @@ markup=collection('Map markup | walls and bridges')
 for authored in layout.objects:
  if not authored.get('editor_annotated_geometry') or not authored.get('editor_enabled',True):continue
  ob=authored.copy();ob.data=authored.data.copy();ob.parent=None;ob.matrix_world=authored.matrix_world.copy()
+ if 'bridge' not in ob.name.lower():deform(ob,terrain_grade.offset)
  link(ob,markup)
 def place_record(r):
  template=templates[r['template']];entry=template['entry'];kind=entry['kind'];m=r['matrix'];name=r['name']
@@ -312,6 +312,10 @@ world.view_layers[0].update()
 fine_height=walking_surface
 report_progress(46, 'Preparing doors and stonework')
 verts,faces,groups=annotate_doors(world,owners,fine_height)
+# Seat landings on the same triangle split as the game, including any
+# neighbouring entrance affected by a shared uphill corner.
+from threshold_clearance import fit_landings
+fine_height=fit_landings(terrain_grade,owners,deck)
 path_mask=Path(output)/'Access_Paths.png'
 report_progress(47, 'Painting building approaches')
 path_report,approaches=paint_access_paths(fine_terrain,terrain_grade,records,templates,owners,
@@ -342,7 +346,8 @@ for r in records:
     [(3,2,1,0),(4,5,6,7),(0,1,5,4),(1,2,6,5),(2,3,7,6),(3,0,4,7)])
   ob=link(bpy.data.objects.new('Fitted foundation | '+r['name'],footing),collection('Site footings'))
   ob['editor_support_owner']=r['id']
-masonry_report={'foundations':clad_foundations(world,palettes,fine_height),
+  dress_footing(ob,r,template)
+masonry_report={'foundations':{'foundations':len(footings),'collision':'closed fitted plinths'},
                 'entrances':entry_steps(world,owners,palettes,fine_height,
                                        mask_sampler(terrain_grade,grass_pixels(Path(ROOT)/'Boundary_Roads.png')))}
 report_progress(52, 'Fitting field hedgerows')

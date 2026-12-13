@@ -1,6 +1,6 @@
 #pragma once
 
-#include <GL/glew.h>
+#include "MapTextures.h"
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -8,7 +8,7 @@
 
 class GroundDetail {
     static constexpr GLint materialUnit = 3, tileUnit = 4;
-    static constexpr GLsizei materialPixels = 512, tilePixels = 2056;
+    static constexpr GLsizei materialPixels = 768, tilePixels = 2056;
     static constexpr float tileMetres = 256.0f, apronMetres = 0.5f;
     static constexpr float detailReach = 92.0f;
 
@@ -32,12 +32,12 @@ class GroundDetail {
         return (x & 1) + 2 * (z & 1);
     }
 
-    static void allocateArray(GLuint& texture, GLint unit, GLenum format, GLsizei pixels, bool repeat)
+    static void allocateArray(GLuint& texture, GLint unit, GLenum format, GLsizei pixels, GLsizei layers, bool repeat)
     {
         glActiveTexture(GL_TEXTURE0 + unit);
         glGenTextures(1, &texture);
         glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
-        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, format, pixels, pixels, 4, 0,
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, format, pixels, pixels, layers, 0,
             GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, repeat ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -62,7 +62,8 @@ class GroundDetail {
         const bool oldSrgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
 
         glActiveTexture(GL_TEXTURE0 + unit);
-        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        // Keep both samplers complete without sampling the current render target.
+        glBindTexture(GL_TEXTURE_2D_ARRAY, target == materials ? tiles : materials);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
         glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, 0, layer);
         const auto status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
@@ -106,11 +107,28 @@ public:
         glGenFramebuffers(1, &framebuffer);
         GLint oldUnit = 0;
         glGetIntegerv(GL_ACTIVE_TEXTURE, &oldUnit);
-        allocateArray(materials, materialUnit, GL_RGBA8, materialPixels, true);
-        allocateArray(tiles, tileUnit, GL_SRGB8_ALPHA8, tilePixels, false);
-        for (int material = 0; material < 4; ++material) {
+        // The first four follow groundMaterialWeights. Cliffs use layer 4 of the
+        // existing array once, keeping terrain draws on the same texture units.
+        constexpr const wchar_t* paths[] = {
+            L"assets/terrain/ground/Grass.jpg", L"assets/terrain/ground/Earth.jpg",
+            L"assets/terrain/ground/Gravel.jpg", L"assets/terrain/ground/Cobbles.jpg",
+            L"assets/terrain/ground/Limestone.jpg"
+        };
+        constexpr int layerCount = sizeof(paths) / sizeof(paths[0]);
+        allocateArray(materials, materialUnit, GL_RGBA8, materialPixels, layerCount, true);
+        allocateArray(tiles, tileUnit, GL_SRGB8_ALPHA8, tilePixels, 4, false);
+        MapTextures loader;
+        glActiveTexture(GL_TEXTURE0);
+        GLint oldBase = 0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldBase);
+        for (int material = 0; material < layerCount; ++material) {
+            const GLuint source = loader.loadImage(paths[material], true);
+            glBindTexture(GL_TEXTURE_2D, source ? source : paint);
             glProgramUniform1i(program, materialLocation, material);
-            if (!renderLayer(materials, materialUnit, material, materialPixels, 1)) {
+            const bool ready = renderLayer(materials, materialUnit, material, materialPixels, source ? 3 : 1);
+            glBindTexture(GL_TEXTURE_2D, oldBase);
+            if (source) glDeleteTextures(1, &source);
+            if (!ready) {
                 release();
                 glActiveTexture(oldUnit);
                 return;

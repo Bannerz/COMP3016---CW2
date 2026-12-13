@@ -174,8 +174,11 @@ def main():
         col, row = int(u), int(v)
         a, b = u - col, v - row
         i = row * width + col
-        return ((1 - a) * heights[i] + a * heights[i + 1]) * (1 - b) + b * (
-            (1 - a) * heights[i + width] + a * heights[i + width + 1])
+        # Match TerrainData's diagonal, especially along steep valley walls.
+        east, south_height = heights[i + 1], heights[i + width]
+        if a + b <= 1:
+            return (1 - a - b) * heights[i] + a * east + b * south_height
+        return (a + b - 1) * heights[i + width + 1] + (1 - b) * east + (1 - a) * south_height
 
     def density(x, y):
         u, v = int((x - west) / span_x * mw), int((-y - south) / span_y * mh)

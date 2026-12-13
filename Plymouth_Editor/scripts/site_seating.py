@@ -121,7 +121,7 @@ def seat_sites(records, templates, graded, sites, terrain, surface, deck, sea_le
             mode = 'quay'
         elif (record['id'] not in graded and key not in WATERFRONT_STRUCTURES
               and not record['props'].get('editor_keep_foundation')):
-            level = sorted(heights)[-5]
+            level = max(heights)
             if level > sea_level + .2:
                 matrix.translation.z += level - points[len(points)//2].z - .025
             mode = 'terrain'
@@ -131,12 +131,21 @@ def seat_sites(records, templates, graded, sites, terrain, surface, deck, sea_le
         gap = max(p.z - height for p, height in zip(points, heights))
         # A little overlap prevents light leaking through the seam. Use the
         # current template's rotated footprint instead of the old support mesh.
-        if gap > .10 or key == 'Trade_Watermill' or template['entry'].get('fit_terrain_footing'):
+        if gap > .025 or key == 'Trade_Watermill' or template['entry'].get('fit_terrain_footing'):
             rim = footprint(record, template, (0., 1.))
             rim = [rim[i] for i in (0, 2, 3, 1)]
+            # Recess slightly to keep the overlap behind the original stone.
+            centre = sum(rim, Vector()) / 4
             for p in rim:
-                p.z += .035
-            footings[record['id']] = (rim, min(min(heights) - .12, min(p.z for p in rim) - .12))
+                p += (centre-p).normalized()*.009
+                p.z += .025
+            # Follow long walls between corners, including dips at the downhill edge.
+            for a,b in zip(rim, rim[1:]+rim[:1]):
+                n = max(1, round((a-b).length/.45))
+                for i in range(1,n):
+                    p = a.lerp(b,i/n)
+                    heights.append(support(p.x,p.y))
+            footings[record['id']] = (rim, min(min(heights) - .32, min(p.z for p in rim) - .12))
         report['buildings'].append({'name': record['name'], 'mode': mode,
                                     'maximum_gap': round(gap, 3), 'fitted_footing': record['id'] in footings})
     return footings, report, support

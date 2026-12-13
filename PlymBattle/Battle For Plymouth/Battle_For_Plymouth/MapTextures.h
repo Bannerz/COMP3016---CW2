@@ -150,14 +150,14 @@ private:
         }
     }
 
-    Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> openPng(const wchar_t* path)
+    Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> openImage(const wchar_t* path)
     {
         ensureFactory();
         Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
         Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> frame;
         check(factory->CreateDecoderFromFilename(path, nullptr, GENERIC_READ,
-            WICDecodeMetadataCacheOnLoad, decoder.GetAddressOf()), "open PNG");
-        check(decoder->GetFrame(0, frame.GetAddressOf()), "read PNG frame");
+            WICDecodeMetadataCacheOnLoad, decoder.GetAddressOf()), "open image");
+        check(decoder->GetFrame(0, frame.GetAddressOf()), "read image frame");
         return frame;
     }
 
@@ -170,7 +170,7 @@ private:
         const auto path = shared->directory + "/" + relative;
         const std::wstring wide(path.begin(), path.end());
         try {
-            auto frame = openPng(wide.c_str());
+            auto frame = openImage(wide.c_str());
             const bool opaque = relative.size() > 4 && relative.compare(relative.size() - 4, 4, ".jpg") == 0;
             const GLuint texture = uploadFrame(frame.Get(), wrapS, wrapT, opaque);
             owned.push_back(texture);
@@ -191,7 +191,7 @@ public:
     DensityImage loadDensityPng(const wchar_t* path)
     {
         try {
-            auto frame = openPng(path);
+            auto frame = openImage(path);
             Microsoft::WRL::ComPtr<IWICFormatConverter> gray;
             check(factory->CreateFormatConverter(gray.GetAddressOf()), "create grayscale converter");
             check(gray->Initialize(frame.Get(), GUID_WICPixelFormat8bppGray,
@@ -216,12 +216,17 @@ public:
 
     GLuint loadPng(const wchar_t* path, bool opaque = false)
     {
+        return loadImage(path, opaque);
+    }
+
+    GLuint loadImage(const wchar_t* path, bool opaque = false)
+    {
         try {
-            auto frame = openPng(path);
+            auto frame = openImage(path);
             return uploadFrame(frame.Get(), GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, opaque);
         }
         catch (const std::exception& error) {
-            std::fprintf(stderr, "PNG texture failed: %s\n", error.what());
+            std::fprintf(stderr, "Image texture failed: %s\n", error.what());
             return 0;
         }
     }

@@ -1,70 +1,67 @@
 textures/000.png	Fieldstone
 textures/001.png	Limestone1
-textures/002.png	Stone.030
-textures/003.png	Limestone0
-textures/004.jpg	Citadel_Ashlar
-textures/005.png	Stone.031
-textures/006.png	Castle | dressed limestone | packed albedo.002
-textures/007.png	Stone.032
-textures/008.png	Castle | warm rubble | packed albedo
-textures/009.png	Castle | blue-grey rubble | packed albedo
-textures/010.png	Packed | blue-grey flagstone
-textures/011.png	Hazel_Branch
-textures/012.png	Terrain_Paint
-textures/013.png	Devon_Scrub
-textures/014.png	Coastal_Clumps
-textures/015.jpg	Fissured_Bark
-textures/016.png	Oak.007
-textures/017.png	Iron.073
-textures/018.png	Boards.007
-textures/019.png	Slate
-textures/020.png	twisted hemp weave.005
-textures/021.png	Tidal_Limestone
-textures/022.jpg	Devon_Limestone
-textures/023.png	Plymouth palette | Fresh oak
-textures/024.png	DoorOak
-textures/025.png	C:\Users\Alex\Documents\GitHub\COMP3016---CW2\Plymouth_Editor\Templates\Flowers\Wildflowers
-textures/026.png	Oak_Spray
-textures/027.jpg	Birch_Bark
-textures/028.png	Willow_Spray
-textures/029.png	Yew_Spray
-textures/030.png	Meadow_Clumps
-textures/031.png	Reed
-textures/032.png	Lime.001
-textures/033.png	Boards.085
-textures/034.png	Iron.063
-textures/035.png	Iron.074
-textures/036.png	Boards.086
-textures/037.png	Oak.067
-textures/038.png	Mortar.018
-textures/039.png	Coverlets
-textures/040.png	Stag
-textures/041.png	Gull
-textures/042.png	Glass.019
-textures/043.png	Anchor
-textures/044.png	AleTex0
-textures/045.png	AleTex1
-textures/046.png	unbleached flax weave.003
-textures/047.png	woad weave.001
-textures/048.png	madder weave.001
-textures/049.png	weld and woad weave
-textures/050.png	MillTex1
-textures/051.png	Castle | worn courtyard earth | packed grit
-textures/052.png	CastleWeave
-textures/053.png	Castle | tamped sand | packed grit
-textures/054.png	MillTex0
-textures/055.png	MillSign
-textures/056.png	Slate.047
-textures/057.png	Andrew
-textures/058.png	Glass0
-textures/059.png	Glass1
-textures/060.png	Glass2
-textures/061.png	Glass3
-textures/062.png	Glass4
-textures/063.png	Packed | dark oak
-textures/064.png	Packed | honey oak
-textures/065.png	Packed | golden brown oak
-textures/066.png	Packed | moulded oak
-textures/067.png	Oak.068
-textures/068.png	Plymouth palette | Weathered oak
-textures/069.png	Plymouth palette | Limewash
+textures/002.png	Stone.049
+textures/003.png	Hazel_Branch
+textures/004.png	Terrain_Paint
+textures/005.png	Devon_Scrub
+textures/006.png	Coastal_Clumps
+textures/007.jpg	Fissured_Bark
+textures/008.png	Oak.007
+textures/009.png	Iron.073
+textures/010.png	Boards.007
+textures/011.png	Castle | dressed limestone | packed albedo.002
+textures/012.png	Slate
+textures/013.png	twisted hemp weave.005
+textures/014.png	Tidal_Limestone
+textures/015.jpg	Devon_Limestone
+textures/016.png	Limestone0
+textures/017.png	Plymouth palette | Fresh oak
+textures/018.png	DoorOak
+textures/019.png	C:\Users\Alex\Documents\GitHub\COMP3016---CW2\Plymouth_Editor\Templates\Flowers\Wildflowers
+textures/020.png	Oak_Spray
+textures/021.jpg	Birch_Bark
+textures/022.png	Willow_Spray
+textures/023.png	Yew_Spray
+textures/024.png	Meadow_Clumps
+textures/025.png	Reed
+textures/026.png	Lime.001
+textures/027.png	Boards.085
+textures/028.png	Iron.063
+textures/029.png	Iron.074
+textures/030.png	Boards.086
+textures/031.png	Oak.067
+textures/032.png	Mortar.018
+textures/033.png	Coverlets
+textures/034.png	Stag
+textures/035.png	Gull
+textures/036.png	Glass.019
+textures/037.png	Anchor
+textures/038.png	AleTex0
+textures/039.png	AleTex1
+textures/040.png	unbleached flax weave.003
+textures/041.png	woad weave.001
+textures/042.png	madder weave.001
+textures/043.png	weld and woad weave
+textures/044.jpg	Citadel_Ashlar
+textures/045.png	MillTex1
+textures/046.png	Castle | worn courtyard earth | packed grit
+textures/047.png	CastleWeave
+textures/048.png	Castle | tamped sand | packed grit
+textures/049.png	MillTex0
+textures/050.png	MillSign
+textures/051.png	Slate.047
+textures/052.png	Andrew
+textures/053.png	Glass0
+textures/054.png	Glass1
+textures/055.png	Glass2
+textures/056.png	Glass3
+textures/057.png	Glass4
+textures/058.png	Packed | dark oak
+textures/059.png	Packed | honey oak
+textures/060.png	Packed | golden brown oak
+textures/061.png	Stone.009
+textures/062.png	Packed | moulded oak
+textures/063.png	Packed | blue-grey flagstone
+textures/064.png	Oak.068
+textures/065.png	Plymouth palette | Weathered oak
+textures/066.png	Plymouth palette | Limewash

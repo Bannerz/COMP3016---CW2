@@ -258,6 +258,8 @@ vec2 groundMaterialPattern(vec2 uv, int material)
             pebble.x * (0.40 + 0.17 * pebble.y) + 0.11 * grain);
     }
 
+    if (material == 4) return vec2(.16 + .48 * coarse + .24 * grain, coarse);
+
     // Staggered weathered setts with uneven corners and dark joints.
     vec2 cells = vec2(12.0, 16.0);
     vec2 p = uv * cells;
@@ -280,16 +282,29 @@ vec2 groundMaterialPattern(vec2 uv, int material)
         pavement * (0.40 + 0.15 * variation) + 0.08 * grain);
 }
 
-vec3 bakeGroundMaterial(vec2 uv)
+// Store square-root albedo and a height proxy in one mipmapped RGBA8 layer.
+// The image sampler decodes sRGB. The fallback uses the same packing.
+vec4 bakeGroundMaterial(vec2 uv)
 {
-    const float step = 1.0 / 512.0;
-    vec2 pattern = groundMaterialPattern(uv, uGroundMaterial);
-    float left = groundMaterialPattern(uv - vec2(step, 0.0), uGroundMaterial).y;
-    float right = groundMaterialPattern(uv + vec2(step, 0.0), uGroundMaterial).y;
-    float back = groundMaterialPattern(uv - vec2(0.0, step), uGroundMaterial).y;
-    float front = groundMaterialPattern(uv + vec2(0.0, step), uGroundMaterial).y;
-    vec2 slope = clamp(vec2(right - left, front - back) * 3.2, vec2(-1.0), vec2(1.0));
-    return vec3(pattern.x, 0.5 + 0.5 * slope);
+    if (uGroundBakePass == 1) {
+        vec2 pattern = groundMaterialPattern(uv, uGroundMaterial);
+        const vec3 base[5] = vec3[5](vec3(.078,.14,.033), vec3(.18,.104,.055),
+                                     vec3(.22,.169,.12), vec3(.15,.138,.122), vec3(.19,.18,.16));
+        return vec4(sqrt(base[uGroundMaterial] * (.48 + pattern.x)), pattern.y);
+    }
+    vec3 albedo = textureLod(uBaseColor, uv, 0.0).rgb;
+    float value = dot(albedo, vec3(.2126, .7152, .0722));
+    // Soften the ochre of the soil and bring the turf towards the blade colours.
+    albedo = mix(albedo, vec3(value), uGroundMaterial == 1 ? .35 : .14);
+    if (uGroundMaterial == 0) albedo *= vec3(1.04, 1.14, 1.12);
+    if (uGroundMaterial == 3) {
+        // Join the first and last course with a narrow weathered mortar joint.
+        albedo *= vec3(.88, 1.0, 1.12) * mix(.55, 1.0, smoothstep(0.0, .005, min(uv.y, 1.0-uv.y)));
+        value = dot(albedo, vec3(.2126, .7152, .0722));
+    }
+    float height = sqrt(value);
+    if (uGroundMaterial == 3) height = smoothstep(.15, .46, height);
+    return vec4(sqrt(albedo), height);
 }
 
 vec4 groundMaterialWeights(vec3 paint, vec2 ground)
@@ -427,6 +442,7 @@ void shadeGround(inout vec3 albedo, inout vec3 surfaceNormal, vec4 trail)
 {
     if (!uGroundDetailReady) {
         albedo *= paintedGroundDetail(albedo);
+        shadeSmithyTrail(albedo, trail);
         return;
     }
 
@@ -450,22 +466,45 @@ void shadeGround(inout vec3 albedo, inout vec3 surfaceNormal, vec4 trail)
         }
     }
 
-    vec2 uv = ground / 2.65;
+    // Apply route colour and ruts before fine detail so they do not cover the stones.
+    shadeSmithyTrail(albedo, trail);
+    vec2 uv = ground / 2.4;
     vec2 dx = dFdx(uv), dy = dFdy(uv);
-    float closeDetail = 1.0 - smoothstep(15.0, 47.0, distanceToEye);
+    float closeDetail = 1.0 - smoothstep(18.0, 58.0, distanceToEye);
     if (closeDetail <= 0.0) return;
-    vec3 detail = vec3(0.0);
+    // Break up repeated tile edges without moving any painted path boundaries.
+    vec2 warp = vec2(groundNoise(ground * .53), groundNoise(ground * .49 + 7.1)) - .5;
+    uv += warp * .054 + vec2(.29, .13);
+    // Vary only the mixed part of the verge. Pure turf and the path centre stay put.
+    float fringe = weights.x * (1.0 - weights.x);
+    if (fringe > 0.0) {
+        float flecks = groundNoise(ground * 9.0 + warp);
+        float shift = (flecks - .5) * 1.65 * (1.0 - smoothstep(.03, .14, pixelWidth));
+        weights.yzw *= 1.0 - shift * weights.x;
+        weights.x += shift * fringe;
+    }
+    float relief = 1.0 - smoothstep(4.0, 16.0, distanceToEye);
+    vec3 surface = vec3(0.0);
+    vec2 slope = vec2(0.0);
     for (int i = 0; i < 4; ++i) {
-        if (weights[i] > 0.0) {
-            detail += weights[i] * textureGrad(uGroundMaterials, vec3(uv, i), dx, dy).rgb;
+        if (weights[i] <= 0.0) continue;
+        vec3 coord = vec3(uv, i);
+        vec4 sampleValue = textureGrad(uGroundMaterials, coord, dx, dy);
+        surface += weights[i] * sampleValue.rgb * sampleValue.rgb;
+        if (relief > 0.0) {
+            float east = textureGradOffset(uGroundMaterials, coord, dx, dy, ivec2(1,0)).a;
+            float south = textureGradOffset(uGroundMaterials, coord, dx, dy, ivec2(0,1)).a;
+            slope += weights[i] * (vec2(east, south) - sampleValue.a);
         }
     }
-    float mineral = weights.z * 0.19 + weights.w * 0.69;
-    float luminance = dot(albedo, vec3(0.2126, 0.7152, 0.0722));
-    albedo = mix(albedo, luminance * vec3(0.91, 0.99, 1.06), mineral * closeDetail);
-    albedo *= mix(1.0, 0.50 + 0.94 * detail.r, closeDetail);
-    vec2 slope = (detail.gb * 2.0 - 1.0) * closeDetail * 0.83;
-    vec3 bump = vec3(slope.x, 0.0, slope.y);
+    // Keep the large-scale variation and painted shade, including the smithy ruts.
+    float lightness = dot(albedo, vec3(.2126, .7152, .0722));
+    float reference = dot(weights, vec4(.105, .135, .17, .15));
+    float shade = clamp(lightness / reference, .42, 1.65);
+    float pigment = .86 - .27 * weights.y - .16 * trail.a;
+    vec3 coloured = mix(albedo, surface * shade, pigment);
+    albedo = mix(albedo, coloured, closeDetail);
+    vec3 bump = vec3(slope.x, 0.0, slope.y) * relief * 1.35;
     surfaceNormal = normalize(surfaceNormal - (bump - surfaceNormal * dot(surfaceNormal, bump)));
 }
 
@@ -1114,8 +1153,7 @@ void main()
     }
 
     if (uGroundBakePass != 0) {
-        vec3 baked = uGroundBakePass == 1 ? bakeGroundMaterial(vUV) : bakeGroundTile(vUV);
-        fragColor = vec4(baked, 1.0);
+        fragColor = uGroundBakePass == 2 ? vec4(bakeGroundTile(vUV), 1.0) : bakeGroundMaterial(vUV);
         return;
     }
 
@@ -1184,11 +1222,13 @@ void main()
             vec3 surfaceNormal = normal;
             vec4 trail = smithyTrailMaterial(vPosition.xz);
             shadeGround(albedo, surfaceNormal, trail);
-            shadeSmithyTrail(albedo, trail);
             shadeFieldRows(albedo, surfaceNormal);
-            float slopeRock = (1.0 - smoothstep(0.66, 0.88, normal.y)) * smoothstep(1.3, 4.0, vPosition.y);
-            float strata = sin(vPosition.y * 2.8 + 1.8 * groundNoise(vPosition.xz * 0.14));
-            vec3 bedrock = mix(vec3(0.115, 0.119, 0.101), vec3(0.23, 0.214, 0.18), strata * 0.5 + 0.5);
+            float weather = groundNoise(vPosition.xz * .079);
+            float steepness = normal.y + .18 * (weather - .5);
+            float slopeRock = (1.0 - smoothstep(.65, .89, steepness)) * smoothstep(1.3, 4.0, vPosition.y);
+            float dip = vPosition.y + dot(vPosition.xz, vec2(.14, -.07)) + 1.5 * weather;
+            float strata = groundNoise(vec2(dip * .76, dot(vPosition.xz, vec2(.09, .13))));
+            vec3 bedrock = mix(vec3(.106, .115, .098), vec3(.26, .247, .212), strata);
             vec2 headlandOffset = (vPosition.xz - vec2(618.0, 1280.0)) / vec2(116.0, 125.0);
             float headland = 1.0 - smoothstep(0.96, 1.21, length(headlandOffset));
             if (headland > 0.0) {
@@ -1217,6 +1257,20 @@ void main()
                 slopeRock = max(slopeRock, vMapColor.r * .97);
                 vec3 face = dot(geometricNormal, normal) < 0.0 ? -geometricNormal : geometricNormal;
                 surfaceNormal = normalize(mix(surfaceNormal, face, .70 * vMapColor.r));
+            }
+            // Project in metres on all three axes so steep walls retain their grain.
+            vec3 rockUV = vPosition / 4.7;
+            vec3 dx = dFdx(rockUV), dy = dFdy(rockUV);
+            float detail = 1.0 - smoothstep(140.0, 310.0, distance(vPosition, uMapEye));
+            if (uGroundDetailReady && slopeRock > .001 && detail > 0.0) {
+                vec3 w = normal * normal;
+                w *= w;
+                w /= max(dot(w, vec3(1.0)), .001);
+                vec3 stone = w.x * textureGrad(uGroundMaterials, vec3(rockUV.zy, 4), dx.zy, dy.zy).rgb
+                           + w.y * textureGrad(uGroundMaterials, vec3(rockUV.xz, 4), dx.xz, dy.xz).rgb
+                           + w.z * textureGrad(uGroundMaterials, vec3(rockUV.xy, 4), dx.xy, dy.xy).rgb;
+                vec3 exposed = stone * stone * (.53 + 2.6 * bedrock);
+                bedrock = mix(bedrock, exposed, .83 * detail);
             }
             albedo = mix(albedo, bedrock, slopeRock * 0.91);
             // Receiver depth follows the triangle plane while lighting and bias stay smooth.
