@@ -75,7 +75,7 @@ void FireLighting::load(GLuint program, MapPreview& map, const char* path, const
         collect(*scene->mRootNode, aiMatrix4x4{});
     }
 
-    std::vector<aiMatrix4x4> houseFlames;
+    std::size_t houses = 0;
     std::size_t forges = 0, publicHearths = 0;
     const auto collectHearths = [&](auto&& visit, const aiNode& node, const aiMatrix4x4& parent) -> void {
         const auto transform = parent * node.mTransformation;
@@ -86,12 +86,11 @@ void FireLighting::load(GLuint program, MapPreview& map, const char* path, const
         aiVector3D low, high;
         if ((house || forge || publicHearth) && fireBounds(world, node, publicHearth, low, high)) {
             const auto centre = (low + high) * 0.5f;
-            if (house) {
-                aiMatrix4x4 translation, scale;
-                aiMatrix4x4::Translation({centre.x, high.y - 0.04f, centre.z}, translation);
-                aiMatrix4x4::Scaling({high.x - low.x, 0.52f, high.z - low.z}, scale);
-                houseFlames.push_back(transform * translation * scale);
-            }
+            const auto span = high - low;
+            map.flames.add({FlameSprite::Hearth,
+                {centre.x, house ? high.y - .04f : low.y, centre.z},
+                house ? span.z : span.x, house ? .52f : span.y, house}, transform);
+            houses += house;
             // Domestic hearths open towards the centre along local X.
             // The workshops and public hearths open along local +Z.
             aiVector3D inward = house
@@ -108,10 +107,8 @@ void FireLighting::load(GLuint program, MapPreview& map, const char* path, const
             visit(visit, *node.mChildren[i], transform);
     };
     if (world.mRootNode) collectHearths(collectHearths, *world.mRootNode, aiMatrix4x4{});
-    if (!houseFlames.empty() && !map.loadInstances("assets/objects/Hearth_Flame.glb", houseFlames))
-        std::fprintf(stderr, "Could not load the house fireplace flames.\n");
     std::printf("Interior fire: %zu light sources, including %zu house hearths, %zu forges and %zu public hearths\n",
-        lights.size(), houseFlames.size(), forges, publicHearths);
+        lights.size(), houses, forges, publicHearths);
 }
 
 void FireLighting::apply(const aiVector3D& eye) const

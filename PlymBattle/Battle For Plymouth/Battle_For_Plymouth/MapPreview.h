@@ -20,6 +20,7 @@
 #include <unordered_map>
 
 #include "MapTextures.h"
+#include "FlameSprites.h"
 #include "SkeletalAnimation.h"
 #include "TerrainLod.h"
 
@@ -38,7 +39,7 @@ private:
     // Values match the map material modes in basic.frag.
     enum TextureMode {
         ColourOnly, AuthoredUV, Projected, Canvas, Thatch, PaintedGround, Limestone, CoastalFoliage,
-        TreeLeaves, TreeBark, FireAmber, FireGold, Ocean, Stream, ForestCard, DevonBank, GrassClump,
+        TreeLeaves, TreeBark, Ocean = 12, Stream, ForestCard, DevonBank, GrassClump,
         ShrubFoliage, StreamBank, FireAuthored, BushCard, TerrainReliefGround
     };
 
@@ -55,6 +56,7 @@ private:
         GLsizei indexCount;
     };
     struct Mesh {
+        std::vector<FlameSprite> flames;
         GLuint vao = 0, vbo = 0, ebo = 0, skinBuffer = 0;
         GLsizei indexCount = 0;
         aiColor4D tint{ 1, 1, 1, 1 };
@@ -180,6 +182,7 @@ private:
     void collectNodes(const aiNode* node, const aiMatrix4x4& parent, unsigned meshOffset);
 
 public:
+    FlameBatch flames;
     void configureShader(GLuint program);
     void loadWaterDepth(const char* terrainPath);
     void loadForestCard(const wchar_t* path);

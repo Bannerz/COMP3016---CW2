@@ -190,6 +190,7 @@
     <ClInclude Include="SmithyTrail.h" />
     <ClInclude Include="TerrainLod.h" />
     <ClInclude Include="TerrainRelief.h" />
+    <ClInclude Include="FlameSprites.h" />
     <ClInclude Include="FireLighting.h" />
     <ClInclude Include="CloudField.h" />
     <ClInclude Include="GroundDetail.h" />

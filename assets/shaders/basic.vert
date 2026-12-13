@@ -45,12 +45,11 @@ uniform bool uGrassPass;
 uniform bool uCropPass;
 uniform vec2 uCropSize;
 uniform bool uBloodPass;
+uniform int uFlamePass;
 uniform float uGrassTime;
 uniform float uSkyTime;
 uniform vec3 uFoliageBend; // Mesh-local base, inverse bend height, maximum horizontal sway.
 uniform int uMapTextureMode;
-const int FIRE_AMBER = 10;
-const int FIRE_GOLD = 11;
 const int FOREST_CARD = 14;
 const int BUSH_CARD = 20;
 
@@ -154,6 +153,21 @@ void main()
         gl_Position = mapClipPosition(world);
         return;
     }
+    if (uFlamePass != 0) {
+        vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+        vec3 across = aMapColor.xyz;
+        if (uFlamePass != 3) {
+            vec2 delta = uMapEye.xz - aPosition.xz;
+            across = vec3(delta.y, 0.0, -delta.x) * length(across) / max(length(delta), 0.001);
+        }
+        // Extend the quad past the tip so wind never cuts the flame off.
+        vUV = vec2(corner.x, corner.y * 1.32);
+        vPosition = aPosition + across * (corner.x - 0.5);
+        vPosition.y += aMapColor.w * vUV.y;
+        vMapColor = aPosition;
+        gl_Position = mapClipPosition(vPosition);
+        return;
+    }
     if (uBloodPass) {
         vUV = aUV;
         vMapColor = aMapColor.rgb;
@@ -219,14 +233,6 @@ void main()
 
     //map vertices go from mesh-local space to world space, then to camera space.
     if (uMapPreview) {
-        if (uMapTextureMode == FIRE_AMBER || uMapTextureMode == FIRE_GOLD) {
-            vec2 origin = uMapInstances ? vec2(aWoodlandRowX.w, aWoodlandRowZ.w) : uModel[3].xz;
-            float phase = dot(origin, vec2(0.78, 1.13));
-            float tip = clamp(aPosition.y * 2.56, 0.0, 1.0);
-            localPosition.xz += tip * tip * vec2(sin(8.7 * uSkyTime + phase),
-                sin(11.3 * uSkyTime + phase)) * 0.085;
-            localPosition.y *= 0.95 + 0.18 * sin(9.2 * uSkyTime + phase);
-        }
         vec3 world;
         if (uGrassPass) {
             float c = aGrassTurnColor.x;

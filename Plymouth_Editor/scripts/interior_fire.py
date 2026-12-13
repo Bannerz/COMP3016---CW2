@@ -122,9 +122,6 @@ def fire_mesh(name, pieces):
             surface = material.node_tree.nodes.get('Principled BSDF')
             surface.inputs['Base Color'].default_value = (*colour, 1)
             surface.inputs['Roughness'].default_value = 0.76
-            if material_name.startswith('Fire |'):
-                surface.inputs['Emission Color'].default_value = (*colour, 1)
-                surface.inputs['Emission Strength'].default_value = 1.0
             materials.append(material)
         slot = next(i for i, m in enumerate(materials) if m.name == material_name)
         start, end = Vector(start), Vector(end)
@@ -169,13 +166,7 @@ def export_fire(path, templates, records):
             ((0, 0.25, 0.10), (0, 0.28, 0.24), [(0, 0.065), (1, 0.073)], *iron, 10),
             ((0, 0.34, 0.38), (0, 0.38, 0.49), [(0, 0.078), (1, 0.106)], *iron, 10),
         ])
-        flame = fire_mesh('Flickering flame', [
-            ((0, 0, 0), (0.035, 0, 0.39), [(0, 0.072), (0.30, 0.101), (0.57, 0.069), (1, 0.003)],
-             'Fire | amber', (1, 0.22, 0.015), 9),
-            ((-0.055, 0, 0.01), (-0.085, 0.025, 0.26), [(0, 0.036), (0.36, 0.060), (1, 0.003)],
-             'Fire | gold', (1, 0.58, 0.10), 7),
-        ])
-
+        # Flame nodes only carry placement and scale. The game draws the sprites.
         def add(name, mesh, transform):
             obj = bpy.data.objects.new(name, mesh)
             scene.collection.objects.link(obj)
@@ -200,12 +191,12 @@ def export_fire(path, templates, records):
                 turn = math.atan2(-inward.x, inward.y)
                 transform = matrix @ Matrix.Translation(point + inward * 0.017) @ Matrix.Rotation(turn, 4, 'Z')
                 add('Wall torch', fixture, transform)
-                add('Torch flame', flame, transform @ Matrix.Translation((0, 0.374, 0.47)))
+                add('Torch flame', None, transform @ Matrix.Translation((0, 0.374, 0.47)))
                 add('Torch light', None, transform @ Matrix.Translation((0, 0.45, 0.62)))
                 torches += 1
             clusters = []
             for point in candles.get(key, []):
-                add('Candle flame', flame, matrix @ Matrix.Translation(point)
+                add('Candle flame', None, matrix @ Matrix.Translation(point)
                     @ Matrix.Diagonal((0.24, 0.24, 0.43, 1)))
                 for cluster in clusters:
                     if (point - cluster[0]).length < 3.2:

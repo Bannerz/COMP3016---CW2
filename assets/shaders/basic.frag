@@ -12,6 +12,7 @@ uniform bool uHeldShield;
 in vec3 vMapColor;
 in float vBloodAlpha;
 uniform bool uBloodPass;
+uniform int uFlamePass;
 in vec3 vSurfaceNormal;
 uniform bool uMapPreview;
 uniform bool uGrassPass;
@@ -76,8 +77,6 @@ const int LIMESTONE = 6;
 const int COASTAL_FOLIAGE = 7;
 const int TREE_LEAVES = 8;
 const int TREE_BARK = 9;
-const int FIRE_AMBER = 10;
-const int FIRE_GOLD = 11;
 const int OCEAN = 12;
 const int STREAM = 13;
 const int FOREST_CARD = 14;
@@ -966,6 +965,28 @@ vec3 fireLighting(vec3 normal)
 
 void main()
 {
+    if (uFlamePass != 0) {
+        bool hearth = uFlamePass == 3;
+        bool candle = uFlamePass == 1;
+        float phase = dot(vMapColor, vec3(2.91, 4.31, 7.13));
+        float t = uSkyTime * (candle ? 5.1 : 8.6) + phase;
+        float h = vUV.y;
+        float x = vUV.x;
+        float wave = t - 4.7*h + (hearth ? 19.0*x : 0.0);
+        float rise = sin(wave) + 0.48*sin(1.73*t - 8.0*h + 8.0*x);
+        float sway = sin(t*0.72) + 0.45*sin(wave);
+        x += h * sway * (hearth ? 0.028 : 0.074);
+        float y = h * (1.0 + (candle ? 0.033 : 0.073) * rise);
+        vec2 uv = vec2(x, (hearth ? 0.905 : 0.99) - y * (hearth ? 0.84 : 0.97));
+        vec4 fire = texture(uBaseColor, uv);
+        vec2 edge = smoothstep(vec2(0.0), vec2(0.055, 0.038), min(uv, 1.0-uv));
+        float energy = max(fire.r, max(fire.g, fire.b));
+        float alpha = fire.a * edge.x * edge.y * smoothstep(0.012, 0.26, energy)
+                    * (1.0-smoothstep(72.0, 100.0, distance(vMapColor,uMapEye)));
+        vec3 emission = displayColor(fire.rgb * (1.18 + 0.14*rise));
+        fragColor = vec4(emission * alpha, alpha * 0.82);
+        return;
+    }
     if (uBloodPass) {
         // Narrow the trailing end of the droplet and soften the silhouette.
         vec2 drop = vec2(vUV.x / mix(0.40, 1.0, smoothstep(-1.0, 0.55, vUV.y)), vUV.y);
@@ -1036,11 +1057,6 @@ void main()
             return;
         }
         vec3 tint = vMapColor * uMapTint;
-        if (uMapTextureMode == FIRE_AMBER || uMapTextureMode == FIRE_GOLD) {
-            vec3 hot = uMapTextureMode == FIRE_GOLD ? vec3(1.0, 0.83, 0.24) : vec3(1.0, 0.24, 0.019);
-            fragColor = outdoorColor(hot);
-            return;
-        }
         if (uMapTextureMode == FIRE_AUTHORED) {
             fragColor = outdoorColor(displayColor(tint * fireFlicker(vPosition.xz) * 1.35));
             return;

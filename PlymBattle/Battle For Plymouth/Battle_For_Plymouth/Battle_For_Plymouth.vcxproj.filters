@@ -135,6 +135,9 @@
     <ClInclude Include="TerrainRelief.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="FlameSprites.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="FireLighting.h">
       <Filter>Header Files</Filter>
     </ClInclude>

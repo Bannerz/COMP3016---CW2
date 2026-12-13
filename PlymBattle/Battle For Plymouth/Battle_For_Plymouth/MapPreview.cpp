@@ -175,10 +175,18 @@ void MapPreview::collectNodes(const aiNode* node, const aiMatrix4x4& parent, uns
     aiMatrix4x4 world = parent * node->mTransformation;
 
     const std::string nodeName = node->mName.C_Str();
+    // Both the legacy two-colour mesh and new empty anchors have this transform.
+    if (nodeName.find("Torch flame") == 0 || nodeName.find("Candle flame") == 0) {
+        const auto kind = nodeName.find("Candle flame") == 0 ? FlameSprite::Candle : FlameSprite::Torch;
+        flames.add({kind, {}, .30f, .41f}, world);
+    }
     const bool moored = nodeName.find(" | moored fishing boat ") != std::string::npos;
     for (unsigned i = 0; i < node->mNumMeshes; ++i) {
         const unsigned meshIndex = meshOffset + node->mMeshes[i];
         const Mesh& mesh = meshes[meshIndex];
+        for (const auto& f : mesh.flames)
+            flames.add(f, world);
+        if (!mesh.indexCount && mesh.groundTiles.empty()) continue;
         Placement placement{meshIndex, world, world, transformBounds(mesh.bounds, world)};
         if (mesh.skin) {
             placement.bounds.half += aiVector3D(0.15f, 0.15f, 0.15f);
@@ -221,6 +229,8 @@ void MapPreview::collectNodes(const aiNode* node, const aiMatrix4x4& parent, uns
 void MapPreview::configureShader(GLuint program)
 {
     shaderProgram = program;
+    MapTextures flameLoader;
+    flames.init(program, flameLoader);
     mapInstanceLocation = glGetUniformLocation(program, "uMapInstances");
     queryPassLocation = glGetUniformLocation(program, "uOcclusionPass");
     cellCentreLocation = glGetUniformLocation(program, "uCellCentre");
@@ -515,11 +525,7 @@ bool MapPreview::upload(const aiScene* scene,
             mesh.surface = fallbackSurface(*scene, material, textureLoader);
             if (mesh.surface.mode != ColourOnly) ++fallbackMeshes;
         }
-        if (name.find("Fire | ") == 0) {
-            mesh.surface = {0, name.find("Fire | gold") == 0 ? FireGold : FireAmber};
-            mesh.castsShadow = false;
-        } else if (name.find("Flame ") == 0 || name.find("Ember ") == 0 ||
-            meshName.find("Forge_Flame") == 0 || meshName.find("Forge_Sparks") == 0) {
+        if (name.find("Ember ") == 0 || meshName.find("Forge_Sparks") == 0) {
             mesh.surface = {0, FireAuthored};
             mesh.castsShadow = false;
         }
@@ -568,6 +574,7 @@ bool MapPreview::upload(const aiScene* scene,
             }
         }
 
+        mesh.flames = FlameSprite::extract(*source, name, low, high, indices);
         if (indices.empty()) continue;
         if (mesh.surface.mode == PaintedGround) tileGround(*source, indices, mesh);
         if (!transforms.empty() && source->HasBones() && scene->HasAnimations()) {
@@ -625,6 +632,8 @@ bool MapPreview::upload(const aiScene* scene,
             for (unsigned i = 0; i < node.mNumMeshes; ++i) {
                 const unsigned meshIndex = meshOffset + node.mMeshes[i];
                 const auto& model = placement.transform;
+                for (const auto& f : meshes[meshIndex].flames) flames.add(f, model);
+                if (!meshes[meshIndex].indexCount && meshes[meshIndex].groundTiles.empty()) continue;
                 placements.push_back({meshIndex, model, model, transformBounds(meshes[meshIndex].bounds, model)});
             }
         }
@@ -1196,6 +1205,7 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
 
 void MapPreview::release()
 {
+    flames.release();
     terrainLod.release();
     terrainPlacement = static_cast<std::size_t>(-1);
     glDeleteVertexArrays(1, &forestCard.vao);
@@ -1232,8 +1242,7 @@ void MapPreview::indexMap()
             continue;
         }
         const auto& b = placements[i].bounds;
-        if (placements[i].doorLeaf || placements[i].rotating || placements[i].moored ||
-            mode == FireAmber || mode == FireGold) {
+        if (placements[i].doorLeaf || placements[i].rotating || placements[i].moored) {
             movingPlacements.push_back(i);
             continue;
         }

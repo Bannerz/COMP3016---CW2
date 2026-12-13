@@ -1212,6 +1212,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             glUniform1i(skyPassLocation, 0);
             glDepthFunc(GL_LESS);
             glDepthMask(GL_TRUE);
+            map.flames.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ});
             blood.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ}, mapYaw, mapPitch);
             if (canWalk && !flying) {
                 glClear(GL_DEPTH_BUFFER_BIT);
