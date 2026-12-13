@@ -206,6 +206,8 @@ void GameUi::worldReady(bool canShowMap, bool canTravel)
 
 void GameUi::worldClosed()
 {
+    campaign = nullptr;
+    completionTime = 0;
     ready = mapAvailable = travelAvailable = saveRequested = false;
     travelRequest = nullptr;
     SDL_SetWindowRelativeMouseMode(window, false);
@@ -339,6 +341,28 @@ bool GameUi::handle(const SDL_Event& event)
     const bool key = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat;
     if (mapVisible()) {
         handleMap(event);
+        return true;
+    }
+    if (screen == Screen::Journal) {
+        if (!key) return true;
+        switch (event.key.scancode) {
+        case SDL_SCANCODE_UP: page = (page + story::Count - 1) % story::Count; break;
+        case SDL_SCANCODE_DOWN: page = (page + 1) % story::Count; break;
+        case SDL_SCANCODE_LEFT: page = page >= story::Sheep ? story::Forge : page >= story::Forge ? 0 : story::Sheep; break;
+        case SDL_SCANCODE_RIGHT: page = page < story::Forge ? story::Forge : page < story::Sheep ? story::Sheep : 0; break;
+        case SDL_SCANCODE_E:
+        case SDL_SCANCODE_RETURN:
+            if (campaign->track(page)) change(Screen::Play);
+            break;
+        case SDL_SCANCODE_ESCAPE:
+        case SDL_SCANCODE_J: change(Screen::Play); break;
+        default: break;
+        }
+        return true;
+    }
+    if (key && playing() && campaign && event.key.scancode == SDL_SCANCODE_J) {
+        page = campaign->tracked < 0 ? story::Ashes : campaign->tracked;
+        change(Screen::Journal);
         return true;
     }
     if (key && event.key.scancode == SDL_SCANCODE_M && mapAvailable && (playing() || screen == Screen::Pause)) {
@@ -636,7 +660,15 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
         }
     }
     if (swordCarried) text("Sword", 588, 170, 16, gold);
-    if (stampCarried) text("Stamp", 656, 170, 16, gold);
+    if (ironCarried) text("Iron", 656, 170, 16, gold);
+    if (campaign && campaign->progress[story::Iron]>=2) text("Coin", 860, 170, 16, gold);
+    if (campaign) {
+        if (campaign->fishOrder) text("Fish",588,238,16,gold);
+        if (campaign->lined) text("Lining",656,238,16,gold);
+        if (campaign->blessed) text("Blessed",724,238,14,gold);
+        if (campaign->supplies) text("Food "+std::to_string(campaign->supplies),792,238,14,gold);
+        if (campaign->pennies) text(std::to_string(campaign->pennies)+"d",860,238,16,gold);
+    }
     const auto equipmentSlot = [&](const char* name, float condition, float x) {
         if (condition < 0.0f) return;
         text(name, x, 160, 16, gold);
@@ -647,8 +679,7 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
     };
     equipmentSlot("Shield", shieldCondition, 724);
     equipmentSlot("Armour", armourCondition, 792);
-    if (!swordCarried && !stampCarried && shieldCondition < 0.0f && armourCondition < 0.0f)
-        text("No items carried", 728, 350, 17, muted);
+
     if (questObjective) text(questObjective, 268, 523, 15, gold);
     fill({537, 369, 383, 1}, border);
     text("Selected destination", 728, 391, 17, muted);
@@ -697,17 +728,29 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
     }
     if (playing()) {
         const float scale = layout.scale;
+        if (campaign && campaign->current==story::Night)
+            canvas.fill({0,0,w,h},{0.025f,0.055f,0.14f,0.36f});
+        if (campaign && campaign->current==story::Battle)
+            canvas.fill({0,0,w,h},{0.28f,0.085f,0.018f,0.13f});
+        if (completionTime>0) {
+            drawMenuPlate({(w-460*scale)/2,169*scale,460*scale,32*scale},scale,14);
+            canvas.text(completion,w/2,185*scale,18*scale,gold);
+        }
+        if (*serviceHint) {
+            drawMenuPlate({(w-360*scale)/2,h-126*scale,360*scale,28*scale},scale,14);
+            canvas.text(serviceHint,w/2,h-112*scale,16*scale,gold);
+        }
         if (damageFlash > 0.0f) canvas.fill({0, 0, w, h}, {0.62f, 0.06f, 0.04f, 0.28f * damageFlash});
         if (showCompass) compass(w, scale, yaw);
         if (questObjective) {
-            drawMenuPlate({(w - 430 * scale) * 0.5f, 70 * scale, 430 * scale, 29 * scale}, scale, 14);
+            drawMenuPlate({(w - 540 * scale) * 0.5f, 70 * scale, 540 * scale, 29 * scale}, scale, 14);
             canvas.text(questObjective, w * 0.5f, 84.5f * scale, 16 * scale, gold);
         }
         if (campBandits > 0) {
             const float top = (questObjective ? 104.0f : 70.0f) * scale;
             drawMenuPlate({(w - 156 * scale) * 0.5f, top, 156 * scale, 28 * scale}, scale, 14);
             const std::string count = std::to_string(campBandits) +
-                (campBandits == 1 ? " bandit left" : " bandits left");
+                (campBandits == 1 ? " foe left" : " foes left");
             canvas.text(count, w * 0.5f, top + 14 * scale, 16 * scale, woundRed);
         }
         if (crimeStatus) {
@@ -716,8 +759,8 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             canvas.text(crimeStatus, w * 0.5f, top + 14 * scale, 17 * scale, woundRed);
         }
         if (questMessage) {
-            const float messageY = h - (armourCondition >= 0.0f || interactionPrompt ? 162 : 123) * scale;
-            drawMenuPlate({(w - 600 * scale) * 0.5f, messageY, 600 * scale, 34 * scale}, scale, 14);
+            const float messageY = h - (armourCondition >= 0.0f || interactionPrompt || *serviceHint ? 162 : 123) * scale;
+            drawMenuPlate({(w - 740 * scale) * 0.5f, messageY, 740 * scale, 34 * scale}, scale, 14);
             canvas.text(questMessage, w * 0.5f, messageY + 17 * scale, 17 * scale, gold);
         }
         if (staminaFraction >= 0.0f) {
@@ -766,6 +809,11 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
                     canvas.fill({x, centreY - 5 * scale, 2 * scale, 10 * scale}, gold);
                 }
             }
+            if (surpriseHit || stealth) {
+                drawMenuPlate({centreX-99*scale,centreY-57*scale,198*scale,28*scale},scale,14);
+                canvas.text(surpriseHit ? "Sneak attack   2x" : std::string("Crouched    ")+stealth,
+                    centreX,centreY-43*scale,16*scale,gold);
+            }
             if (guardFeedback)
                 canvas.text(guardFeedback, centreX, centreY + 25 * scale, 17 * scale, gold);
         }
@@ -782,9 +830,7 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         }
         if (combatReady && staminaFraction >= 0.0f) {
             const bool usableShield = shieldCondition > 0.0f;
-            const float width = (270.0f + (swordCarried || usableShield ? 135.0f : 0.0f) +
-                (shieldQuestAvailable ? 119.0f : 0.0f) +
-                (armourQuestAvailable ? 125.0f : 0.0f)) * scale;
+            const float width = (475.0f + (swordCarried || usableShield ? 135.0f : 0.0f)) * scale;
             const float x = w - width - 16 * scale;
             drawMenuPlate({x, h - 49 * scale, width, 33 * scale}, scale, 15);
             std::string controls = swordReady ? "Left click  Attack" : "Left click  Punch";
@@ -793,8 +839,8 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
                 controls += swordReady && shieldReady ? "    1  Stow both" : "    1  Equip both";
             else if (swordCarried) controls += swordReady ? "    1  Sheathe" : "    1  Draw sword";
             else if (usableShield) controls += shieldReady ? "    1  Stow shield" : "    1  Equip shield";
-            if (shieldQuestAvailable) controls += "    2  Find shield";
-            if (armourQuestAvailable) controls += "    3  Find armour";
+            controls += stealth ? "    C  Stand    J  Journal" : "    C  Crouch    J  Journal";
+
             canvas.text(controls, x + width * 0.5f, h - 32.5f * scale, 16 * scale, gold);
         }
         if (fpsEnabled && fps > 0) {
@@ -813,6 +859,41 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         canvas.text(label, layout.x + x * layout.scale, layout.y + y * layout.scale,
             size * layout.scale, colour);
     };
+    if (screen == Screen::Journal) {
+        const auto& state = *campaign;
+        const auto& quest = story::book[page];
+        const int first = page < story::Forge ? 0 : page < story::Sheep ? story::Forge : story::Sheep;
+        const int end = first == 0 ? story::Forge : first == story::Forge ? story::Sheep : story::Count;
+        drawMenuPlate(layout.rect({28,28,904,494}),layout.scale,20);
+        text(first == 0 ? "Main story" : first == story::Forge ? "Preparations" : "Side quests",196,69,28,gold);
+        fill({352,55,1,387},border);
+        for (int i=first;i<end;++i) {
+            const float y = 109 + (i-first)*28;
+            if (i==page) fill({53,y-13,286,26},border);
+            const char* mark = state.done(i) ? "+ " : i==state.tracked ? "> " : "";
+            text(std::string(mark)+story::book[i].title,196,y,17,state.open(i) || i==page ? gold : muted);
+        }
+        const char* labels[] = {"Locked","Available","In progress","Completed","Missed"};
+        text(quest.title,636,78,27,gold);
+        text((quest.act ? "Act " + std::to_string(quest.act) + "    " : "") +
+            quest.giver + "    " + labels[int(state.status(page))],636,116,18,muted);
+        text(page==story::Town && !state.requiredReady() && state.current==story::Town ?
+            "Open Preparations with Right. Complete both required jobs." :
+            quest.description,636,163,17,gold);
+        for (int i=0;i<state.size(page) && i<=state.progress[page];++i) {
+            const bool past = i<state.progress[page];
+            if (!past && (!state.open(page) || (page==story::Town && !state.requiredReady()))) break;
+            text(std::string(past ? "+ " : "> ")+quest.steps[i].task,636,203+i*23,16,past ? muted : gold);
+        }
+        text(std::to_string(state.progress[page])+" / "+std::to_string(state.size(page))+
+            (quest.pay ? "     Reward  "+std::to_string(quest.pay)+"d" : ""),636,426,17,muted);
+        text("Purse  "+std::to_string(state.pennies)+"d     Provisions  "+std::to_string(state.supplies)+
+            "     Reputation  "+std::to_string(state.reputation()),480,460,17,gold);
+        text(state.fighting ? "Finish the encounter before changing quests     J  Close" :
+            "Left / Right  Sections      Up / Down  Quests      E  Track      J  Close",480,493,17,muted);
+        canvas.end();
+        return;
+    }
     static const char* labels[] = {
         "Resume", "New Game", "Load Game", "Save Game", "Map", "Options", "Quit to Menu", "Quit"
     };

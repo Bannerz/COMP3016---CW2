@@ -64,11 +64,19 @@ class CampCombat {
     Crime wanted = Crime::None;
     std::mt19937 morale{1450};
     float health = 100.0f;
+    std::array<NpcCombatant,2> reserve;
+    bool lined = false;
+    MapPreview::AnimatedActor instructor{};
+    bool practice = false;
+    bool wave = false;
     float armourCondition = 0.0f;
     float shieldCondition = 0.0f;
     float swingElapsed = 0.0f;
     float damageFlash = 0.0f;
     float hitFlash = 0.0f;
+    float sneakHitTime = 0.0f;
+    bool undetectedAtStart = false;
+    bool detected = false;
     float guardBlend = 0.0f;
     float blockedFlash = 0.0f;
     static constexpr float shieldRecoilDuration = 0.24f;
@@ -104,6 +112,13 @@ class CampCombat {
         MapPreview& map, Peasants& peasants);
 
 public:
+    MapPreview::AnimatedActor speaker{};
+    void support(float dt, int count, bool equipped, const PlayerPhysics& player, MapPreview& map);
+    void setLining(bool enabled) { lined=enabled; }
+    void heal(float points) { health = std::min(100.f, health + points); }
+    bool startWave(const aiVector3D& centre, const std::array<float,4>& strength,
+        bool training, const PlayerPhysics& player, MapPreview& map);
+    void endWave(MapPreview& map);
     void load(MapPreview& map, const PlayerPhysics& player);
     void loadTownGuards(MapPreview& map, const PlayerPhysics& player);
     template<class Visitor>
@@ -135,9 +150,13 @@ public:
     void update(float dt, bool onFoot, const aiVector3D& feet, float eyeHeight,
         float yaw, float pitch, PlayerPhysics& player, MapPreview& map, Peasants& peasants,
         PlayerLocomotion& locomotion);
-    bool recoverFromDefeat(PlayerPhysics& player, MapPreview& map);
+    bool recoverFromDefeat(PlayerPhysics& player, MapPreview& map, bool training = false);
     int remaining() const;
     bool inBattle() const;
+    bool sneakHit() const { return sneakHitTime > 0; }
+    const char* sneakStatus() const {
+        return detected ? "Detected" : inBattle() ? "Searching" : "Hidden";
+    }
     bool hasMovingRagdolls() const;
     bool nearCamp() const { return inRangeOfCamp; }
     bool defeated() const { return health <= 0.0f; }

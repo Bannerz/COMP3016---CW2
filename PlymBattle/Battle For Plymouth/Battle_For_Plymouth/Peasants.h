@@ -55,6 +55,8 @@ class Peasants {
     void refresh(const aiVector3D& nearby, const PlayerPhysics& player, MapPreview& map);
 
 public:
+    std::array<MapPreview::AnimatedActor,modelCount> speakers{};
+    std::array<MapPreview::AnimatedActor,2> survivors{};
     void load(MapPreview& map, const PlayerPhysics& player);
     void update(float dt, const aiVector3D& playerPosition, bool onFoot,
         const PlayerPhysics& player, MapPreview& map);
@@ -159,11 +161,20 @@ inline void Peasants::load(MapPreview& map, const PlayerPhysics& player)
 
     // Load six mesh/rig prototypes once. Their reusable slots have no visible
     // model, pose update, shadow or brain until a nearby spawn point claims one.
-    const std::vector<aiMatrix4x4> vacant(slotsPerModel);
+
     for (unsigned model = 0; model < modelCount; ++model) {
         const std::string path = "assets/people/runtime/peasant_" + std::to_string(model + 1) + ".glb";
         std::vector<MapPreview::AnimatedActor> actors;
-        if (!map.loadInstances(path.c_str(), vacant, &actors)) continue;
+        const std::vector<aiMatrix4x4> vacant(slotsPerModel+1+(model<survivors.size()));
+        if (!map.loadInstances(path.c_str(), vacant, &actors) || actors.size()!=vacant.size()) continue;
+        if (model<survivors.size()) {
+            survivors[model]=actors.back();
+            map.setActorActive(actors.back(),false);
+            actors.pop_back();
+        }
+        speakers[model] = actors.back();
+        map.setActorActive(actors.back(),false);
+        actors.pop_back();
         for (const auto& actor : actors) {
             if (!actor.count) continue;
             map.setActorActive(actor, false);

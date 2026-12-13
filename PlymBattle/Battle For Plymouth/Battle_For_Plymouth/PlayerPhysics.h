@@ -43,6 +43,9 @@ class PlayerPhysics {
     std::vector<TerrainPatch> relief;
 
     bool extensionsReady = false;
+    static constexpr float standingHeight = 1.13f, lowHeight = 0.50f;
+    float capsuleHeight = standingHeight;
+    bool blockedAbove = false;
     bool grounded = false;
     float verticalSpeed = 0.0f;
 
@@ -94,6 +97,12 @@ public:
         const char* interiorsPath);
 
     bool trySetFeet(const physx::PxVec3& position, float maximumDrop = PX_MAX_F32);
+
+    void updateStance(bool crouch, float dt);
+    bool crouched() const { return capsuleHeight < standingHeight; }
+    bool sneaking() const { return grounded && capsuleHeight == lowHeight; }
+    bool needsHeadroom() const { return blockedAbove; }
+    float eyeHeight() const { return 1.65f - (standingHeight - capsuleHeight); }
 
     void update(float vx, float vz, bool jump, float dt);
 

@@ -42,6 +42,8 @@
 #include "GameUi.h"
 #include "GameAudio.h"
 #include "GameSave.h"
+#include "CampaignServices.h"
+#include "CampaignScene.h"
 
 #include "SmithQuest.h"
 #include "CampCombat.h"
@@ -446,6 +448,10 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         auto imported = mapJob.get();
         if (imported && loading.update(0.37f, true)) {
             church.locate(*imported->GetScene());
+            if (const auto* local = church.worldToLocal()) {
+                glProgramUniformMatrix4fv(shaderProgram, glGetUniformLocation(shaderProgram, "uToMinster"),
+                    1, GL_TRUE, &local->a1);
+            }
             collisionJob = std::async(std::launch::async, [&player] {
                 return player.start("assets/world/terrain.bin",
                     "assets/world/colliders.bin",
@@ -599,7 +605,9 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
 
     bool flying = true;
 
-    constexpr float eyeHeight = 1.65f;
+    bool crouchToggle = saved && saved->crouched;
+    if (canWalk && crouchToggle) player.updateStance(true, 1.0f);
+    float eyeHeight = player.eyeHeight();
     constexpr float flySpeed = 60.0f;
     PlayerLocomotion locomotion;
 
@@ -611,6 +619,9 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
     double worldSeconds = 0;
 
 
+    story::Campaign campaign = saved ? saved->campaign : story::Campaign{};
+    ui.bindCampaign(campaign);
+    story::Scene campaignScene;
     SmithQuest smithQuest;
     using QuestInteraction = SmithQuest::Interaction;
     const bool smithQuestAvailable = peasants.smithLoaded() && campLoaded && swordModelLoaded;
@@ -635,13 +646,6 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
     };
 
     if (!loading.closed() && canWalk) {
-        for (auto spot : {aiVector3D(-642.0f, 0.0f, -382.0f),
-                          aiVector3D(-645.0f, 0.0f, -377.0f),
-                          aiVector3D(-637.0f, 0.0f, -385.0f)}) {
-            if (!player.sampleStandingGround(spot.x, spot.z, spot.y)) continue;
-            armourQuest.place(spot);
-            break;
-        }
         if (shieldLoaded) {
             for (auto spot : {aiVector3D(-565.0f, 0.0f, -220.0f),
                               aiVector3D(-557.0f, 0.0f, -222.0f),
@@ -669,7 +673,17 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             combat.restoreArmour(saved->armourCondition);
             shieldDrawn = shieldLoaded && saved->shieldDrawn;
             locomotion.restoreStamina(saved->stamina);
-            combat.restoreProgress(saved->health, saved->banditHealth, map);
+            if (campaign.fighting) {
+                combat.restoreProgress(saved->health, {}, map);
+                const auto& site = *campaign.objective();
+                float y = 0;
+                player.sampleTerrain(site.place.x,site.place.z,y);
+                campaign.fighting = combat.startWave({site.place.x,y,site.place.z},
+                    saved->banditHealth,site.action==story::Duel,player,map);
+            } else {
+                combat.restoreProgress(saved->health, saved->banditHealth, map);
+                if (campaign.done(story::Iron)) combat.endWave(map);
+            }
             peasants.restoreSmithHealth(saved->smithHealth, map);
             syncNpcBodies();
             mapYaw = saved->yaw;
@@ -704,6 +718,59 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
     loading.release();
     if (loading.closed()) ui.requestQuit();
 
+
+    double serviceReady = 0;
+    const auto tell = [&](const char* line) {
+        questMessage = line;
+        questMessageUntil = worldSeconds + 7;
+    };
+    const auto finishStep = [&](bool alternate = false) {
+        const int id = campaign.target();
+        const auto action = campaign.objective()->action;
+        const auto* line = campaign.dialogue(alternate);
+        if (action == story::Shield) {
+            shieldQuest.restore(true);
+            shieldDrawn = shieldLoaded;
+            combat.restoreShield(1);
+        } else if (action == story::Armour) {
+            armourQuest.restore(true);
+            combat.restoreArmour(1);
+        } else if (action == story::Duel) combat.heal(100);
+        campaign.advance(alternate);
+        if (campaign.done(id)) {
+            ui.showCompletion(story::book[id].title);
+            if (id==story::Iron) combat.endWave(map);
+        }
+        tell(line);
+    };
+    const auto inReach = [&]() {
+        const auto* step = campaign.objective();
+        if (!step || campaign.fighting || campaign.target()==story::Iron) return false;
+        const auto p = step->place;
+        if (step->action==story::Shield && shieldQuest.available())
+            return shieldQuest.inReach({mapX,mapY-eyeHeight,mapZ});
+        if (p.x==story::nave.x && p.z<=story::nave.z && mapZ>118.6f) return false;
+        if (!p.within(mapX,mapZ,step->enemies ? 7.f : 3.5f)) return false;
+        float floor=0;
+        return player.sampleTerrain(p.x,p.z,floor) && std::abs(mapY-eyeHeight-floor)<=4;
+    };
+    const auto interact = [&](bool alt) {
+        if (!inReach()) return false;
+        const auto& step = *campaign.objective();
+        if (alt && !step.alternative) return false;
+        if (step.enemies) {
+            combat.cancelSwing();
+            campaign.fighting = combat.startWave({mapX,mapY-eyeHeight,mapZ},campaign.opponents(),
+                step.action==story::Duel,player,map);
+            if (campaign.fighting) {
+                if (campaign.blessed) combat.heal(100);
+                campaign.blessed = false;
+                tell(step.action==story::Duel ? "Practice bout. R to yield and try again." :
+                    "Defeat the attackers. R to withdraw and retry.");
+            } else tell("Find clear ground nearby and press E to try again.");
+        } else finishStep(alt);
+        return true;
+    };
 
     //each frame processes input, updates the camera, draws and presents the result.
     while (!saveWorldUnavailable && !ui.wantsQuit() && !ui.startRequested()) {
@@ -752,6 +819,10 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                             std::puts("Walk mode needs a clear space above the map.");
                         }
                     }
+                    if (event.key.scancode == SDL_SCANCODE_C && !flying) {
+                        crouchToggle = !crouchToggle;
+                        jumpQueuedUntil = 0;
+                    }
                     if (event.key.scancode == SDL_SCANCODE_SPACE && !flying) {
                         jumpPressed = true;
                     }
@@ -772,29 +843,48 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                             attackPressed = false;
                         }
                     }
-                    if (event.key.scancode == SDL_SCANCODE_2 && !flying && shieldQuest.available()) {
-                        armourQuest.setTracking(false);
-                        shieldQuest.setTracking(true);
+                    const auto key = event.key.scancode;
+                    if (key == SDL_SCANCODE_R && !flying) {
+                        if (campaign.fighting) {
+                            combat.endWave(map);
+                            campaign.fighting = false;
+                            tell("You withdraw. Return to the marker to try again.");
+                        } else interact(true);
                     }
-                    if (event.key.scancode == SDL_SCANCODE_3 && !flying && armourQuest.available()) {
-                        shieldQuest.setTracking(false);
-                        armourQuest.setTracking(!armourQuest.tracking());
+                    if (key == SDL_SCANCODE_H && !flying && campaign.supplies && combat.healthFraction()<1) {
+                        --campaign.supplies;
+                        combat.heal(35);
+                        tell("You eat a portion of bread.");
                     }
-                    if (event.key.scancode == SDL_SCANCODE_E && !flying) {
+                    if ((key == SDL_SCANCODE_F || key == SDL_SCANCODE_G) && !flying && worldSeconds>=serviceReady && !combat.inBattle()) {
+                        const auto service = story::nearby(campaign,mapX,mapZ);
+                        if (key==SDL_SCANCODE_G && service==story::Stable) {
+                            float height=0;
+                            if (campaign.pennies<2) tell("Groom: Two pennies to Northwood.");
+                            else if (player.sampleStandingGround(-420,-992,height) &&
+                                player.trySetFeet({-420,height+0.15f,-992},0.65f)) {
+                                campaign.pennies-=2;
+                                mapX=-420;
+                                mapY=height+0.15f+eyeHeight;
+                                mapZ=-992;
+                                locomotion.resetBob();
+                                tell("You dismount at Northwood Farm.");
+                            } else tell("The lane is blocked. Keep your fare.");
+                        } else if (key==SDL_SCANCODE_G) {
+                            if (const char* result=story::extra(campaign,service,SDL_rand(6)+1)) {
+                                tell(result);
+                                serviceReady=worldSeconds+3;
+                            }
+                        } else if (service!=story::None) {
+                            const auto benefit = story::serve(campaign,service);
+                            combat.heal(benefit.healing);
+                            tell(benefit.line);
+                            serviceReady = worldSeconds+6;
+                        }
+                    }
+                    if (key == SDL_SCANCODE_E && !flying) {
+                        if (interact(false)) continue;
                         const aiVector3D feetAtInteraction(mapX, mapY - eyeHeight, mapZ);
-                        if (shieldQuest.collect(feetAtInteraction)) {
-                            shieldDrawn = true;
-                            combat.restoreShield(1.0f);
-                            questMessage = "Watchman's Shield recovered. Press 1 to ready or stow your gear.";
-                            questMessageUntil = worldSeconds + 7.0;
-                            continue;
-                        }
-                        if (armourQuest.collect(feetAtInteraction)) {
-                            combat.restoreArmour(1.0f);
-                            questMessage = "Market Armour recovered and equipped.";
-                            questMessageUntil = worldSeconds + 7.0;
-                            continue;
-                        }
                         if (repairPrompt(feetAtInteraction)) {
                             const bool armour = armourNeedsRepair();
                             const bool shield = shieldNeedsRepair();
@@ -806,7 +896,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                             continue;
                         }
                         QuestInteraction interaction = QuestInteraction::None;
-                        if (smithQuestAvailable) {
+                        if (smithQuestAvailable && campaign.target()==story::Iron) {
                             const auto feet = player.feet();
                             interaction = smithQuest.interactAt(feet.x, feet.y, feet.z, campY,
                                 combat.remaining() > 0, peasants.smithAvailable());
@@ -816,16 +906,16 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                             swordDrawn = true;
                             combat.cancelSwing();
                             attackPressed = false;
-                            questMessage = "Smith: Bring back my maker's stamp. Follow the red trail marks west.";
+                            finishStep();
                             break;
                         case QuestInteraction::SearchChest:
-                            questMessage = "You found the smith's maker's stamp.";
+                            finishStep();
                             break;
                         case QuestInteraction::ChestGuarded:
                             questMessage = "Defeat the bandits before searching the chest.";
                             break;
-                        case QuestInteraction::ReturnStamp:
-                            questMessage = "The Smith's Debt complete. The sword is yours.";
+                        case QuestInteraction::ReturnIron:
+                            finishStep();
                             break;
                         case QuestInteraction::None:
                             doors.toggleNearest(map, player);
@@ -847,8 +937,10 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             snapshot.yaw = std::remainder(mapYaw, 6.2831853f);
             snapshot.pitch = mapPitch;
             snapshot.flying = flying;
+            snapshot.crouched = player.crouched() || crouchToggle;
             snapshot.health = combat.healthFraction();
             snapshot.stamina = locomotion.staminaFraction();
+            snapshot.campaign = campaign;
             snapshot.questStage = smithQuest.savedStage();
             snapshot.swordBorrowed = smithQuest.hasSword();
             snapshot.swordDrawn = swordDrawn;
@@ -915,13 +1007,15 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         if (canUseCombat && attackPressed && !swordInMotion)
             combat.startSwing(locomotion, swordReady);
         worldSeconds += deltaTime;
+        ui.updateStory(deltaTime, active && !flying && !combat.inBattle() && worldSeconds>=serviceReady ?
+            story::offer(story::nearby(campaign,mapX,mapZ),campaign) : "");
         ui.updateFps(frameTime);
 
         if (active) doors.update(deltaTime, map, player);
         const char* interactionPrompt = nullptr;
         if (active && canWalk && !flying) {
             const auto feet = player.feet();
-            const auto interaction = smithQuestAvailable ?
+            const auto interaction = smithQuestAvailable && campaign.target()==story::Iron ?
                 smithQuest.interactionAt(feet.x, feet.y, feet.z, campY, combat.remaining() > 0,
                     peasants.smithAvailable()) :
                 QuestInteraction::None;
@@ -929,15 +1023,17 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             case QuestInteraction::BorrowSword: interactionPrompt = "Talk to smith"; break;
             case QuestInteraction::SearchChest: interactionPrompt = "Search chest"; break;
             case QuestInteraction::ChestGuarded: interactionPrompt = "Chest guarded"; break;
-            case QuestInteraction::ReturnStamp: interactionPrompt = "Return stamp"; break;
+            case QuestInteraction::ReturnIron: interactionPrompt = "Return iron"; break;
             case QuestInteraction::None:
                 if (doors.inRange(player)) interactionPrompt = "Interact";
                 break;
             }
             const aiVector3D promptFeet(mapX, mapY - eyeHeight, mapZ);
-            if (shieldQuest.inReach(promptFeet)) interactionPrompt = "Take shield";
-            else if (armourQuest.inReach(promptFeet)) interactionPrompt = "Collect armour";
-            else if (const char* repair = repairPrompt(promptFeet)) interactionPrompt = repair;
+            if (inReach()) {
+                const auto& step = *campaign.objective();
+                interactionPrompt = step.enemies ? "Engage" : step.action==story::Report ? "Start battle" :
+                    step.action==story::Talk ? "Speak" : step.action==story::Shield ? "Take shield" : "Continue";
+            } else if (const char* repair = repairPrompt(promptFeet)) interactionPrompt = repair;
         }
         ui.setInteractionPrompt(interactionPrompt);
 
@@ -949,7 +1045,9 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         }
 
         const bool* keys = SDL_GetKeyboardState(nullptr);
-        const bool sprintHeld = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+        const bool low = crouchToggle || keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
+        const bool sprintHeld = !low && !player.crouched() &&
+            (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]);
         const float movementDt = std::min(deltaTime, 0.1f);
         float groundSpeed = 0.0f;
         float sprintSeconds = 0.0f;
@@ -991,13 +1089,17 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                     moveZ /= inputLength;
                 }
 
+                player.updateStance(low,movementDt);
+                eyeHeight = player.eyeHeight();
+                if (low || player.crouched()) jumpQueuedUntil = 0;
                 const bool grounded = player.isGrounded();
                 jumped = grounded && movementDt > 1e-6f && now < jumpQueuedUntil;
                 const bool sprinting = grounded && !jumped && forward > 0.0f
                     && !combat.isGuarding() && locomotion.wantsSprint(sprintHeld);
                 if (jumped) jumpQueuedUntil = 0;
 
-                const float speed = sprinting ? PlayerLocomotion::sprintSpeed : PlayerLocomotion::walkSpeed;
+                const float speed = player.crouched() ? PlayerLocomotion::sneakSpeed :
+                    sprinting ? PlayerLocomotion::sprintSpeed : PlayerLocomotion::walkSpeed;
                 const auto previousFeet = player.feet();
                 player.update(moveX * speed, moveZ * speed, jumped, movementDt);
                 const auto feet = player.feet();
@@ -1028,8 +1130,14 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             const bool assistLook = canUseCombat && !sprintHeld && std::abs(mapPitch) < 0.95f;
             mapYaw = combat.assistYaw(movementDt, assistLook, manualTurn, {mapX, mapY, mapZ},
                 mapYaw, player, peasants);
+            combat.setLining(campaign.lined);
             combat.update(movementDt, !flying, {mapX, mapY - eyeHeight, mapZ},
                 eyeHeight, mapYaw, mapPitch, player, map, peasants, locomotion);
+            if (campaign.fighting && campaign.current==story::Battle) {
+                const bool castleReserve = campaign.progress[story::Battle]>=7 && campaign.done(story::Muster);
+                const int allies = 1 + int(campaign.done(story::Militia) || castleReserve);
+                combat.support(movementDt,allies,campaign.done(story::Forge),player,map);
+            }
             if (shieldDrawn && combat.shieldFraction() == 0.0f) {
                 shieldDrawn = false;
                 questMessage = "Shield broken. The blacksmith can repair it.";
@@ -1038,8 +1146,14 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             aiVector3D hitPoint, hitDirection;
             if (combat.takeHitEffect(hitPoint, hitDirection)) blood.burst(hitPoint, hitDirection);
             if (combat.defeated()) {
+                const bool lostWave = campaign.fighting;
+                const bool training = lostWave && campaign.objective()->action==story::Duel;
+                if (lostWave) {
+                    combat.endWave(map);
+                    campaign.fighting = false;
+                }
                 const bool campFight = combat.nearCamp() && combat.remaining() > 0;
-                const bool retreated = combat.recoverFromDefeat(player, map);
+                const bool retreated = combat.recoverFromDefeat(player, map,training);
                 peasants.calm();
                 const auto feet = player.feet();
                 mapX = static_cast<float>(feet.x);
@@ -1052,39 +1166,45 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                 jumpQueuedUntil = 0;
                 locomotion = PlayerLocomotion{};
                 ui.setInteractionPrompt(nullptr);
-                questMessage = campFight ? "The bandits regroup at camp." : "You recover after the fight.";
+                questMessage = training ? "Kit: A fair bout. Catch your breath and try again." :
+                    lostWave ? "Regroup and return to the marker to retry." : campFight ? "The bandits regroup at camp." : "You recover after the fight.";
                 questMessageUntil = worldSeconds + 7.0;
             }
             if (active) syncNpcBodies();
         }
-        if (smithQuestAvailable && !peasants.smithAlive() && smithQuest.fail()) {
-            ui.setInteractionPrompt(nullptr);
-            questMessage = "The Smith's Debt failed. The blacksmith is dead.";
-            questMessageUntil = worldSeconds + 7.0;
+        if (campaign.fighting && !combat.remaining()) {
+            combat.endWave(map);
+            finishStep();
         }
+        if (canWalk) campaignScene.update(campaign,{mapX,mapY,mapZ},map,player,peasants,combat,audio.volume());
         const int banditsRemaining = combat.remaining();
+        ui.setSneakStatus(canWalk && !flying && player.crouched(), !flying && player.needsHeadroom(),
+            combat.sneakStatus(), combat.sneakHit());
         ui.setCombatStatus(combat.healthFraction(), combat.damageFeedback(),
             combat.nearCamp() && banditsRemaining > 0 ? banditsRemaining : 0,
             canWalk && !flying, swordDrawn, combat.landedHit(), combat.hasFocus(),
             combat.guardFeedback(), combat.crimeStatus());
-        ui.setShieldStatus(shieldQuest.available(), shieldQuest.collectedItem() ? combat.shieldFraction() : -1.0f,
+        ui.setShieldStatus(shieldQuest.collectedItem() ? combat.shieldFraction() : -1.0f,
             shieldDrawn);
-        ui.setArmourStatus(armourQuest.available(), armourQuest.collectedItem() ? combat.armourFraction() : -1.0f);
+        ui.setArmourStatus(armourQuest.collectedItem() ? combat.armourFraction() : -1.0f);
         if (active && showMap && packedWorld)
             world.update(map, mapX, mapZ, ui.viewDistance() + 80.0f);
         audio.update(ui.titleVisible(), !flying && church.contains(mapX, mapY - eyeHeight, mapZ),
-            combat.inBattle());
+            combat.inBattle() || campaign.current==story::Battle);
         float markerX = 0.0f, markerZ = 0.0f;
         const auto smithPosition = peasants.smithPosition();
         smithQuest.setSmithPosition(smithPosition.x, smithPosition.y, smithPosition.z);
-        const bool trackArmour = armourQuest.tracking();
-        const EquipmentQuest* trackedEquipment = trackArmour ? &armourQuest :
-            shieldQuest.tracking() ? &shieldQuest : nullptr;
-        bool hasMarker = smithQuestAvailable && smithQuest.markerPosition(markerX, markerZ);
-        if (trackedEquipment) {
-            markerX = trackedEquipment->location().x;
-            markerZ = trackedEquipment->location().z;
-            hasMarker = true;
+        const auto* step = campaign.objective();
+        bool hasMarker = step != nullptr;
+        if (campaign.target()==story::Iron)
+            hasMarker = smithQuestAvailable && smithQuest.markerPosition(markerX,markerZ);
+        else if (step) {
+            markerX = step->place.x;
+            markerZ = step->place.z;
+            if (step->action==story::Shield && shieldQuest.available()) {
+                markerX = shieldQuest.location().x;
+                markerZ = shieldQuest.location().z;
+            }
         }
         float degreesFromCentre = 0.0f;
         if (hasMarker) {
@@ -1092,13 +1212,13 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             degreesFromCentre = std::remainder((bearing - mapYaw) * 57.2957795f, 360.0f);
         }
         ui.setQuestMarker(hasMarker, degreesFromCentre, markerX, markerZ);
-        const char* objective = smithQuestAvailable ?
-            smithQuest.objective(banditsRemaining > 0, combat.nearCamp()) : nullptr;
-        if (trackedEquipment) objective = trackArmour ? "Collect the armour at Brookside Market" :
-            "Find the watchman's shield near Brookfield Farm";
+        const char* objective = step ? step->task : nullptr;
+        if (campaign.target()==story::Iron && smithQuestAvailable)
+            objective = smithQuest.objective(banditsRemaining>0,combat.nearCamp());
+        if (campaign.fighting) objective = "Defeat your opponents     R  Withdraw";
         ui.setQuestStatus(objective,
             worldSeconds < questMessageUntil ? questMessage : nullptr,
-            smithQuest.hasSword(), smithQuest.hasStamp());
+            smithQuest.hasSword(), smithQuest.hasIron());
         if (ui.titleVisible()) {
             ui.draw(0, false);
             SDL_GL_SwapWindow(window);
@@ -1198,7 +1318,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             map.draw(modelLocation, mapTintLocation, mapTextureModeLocation,
                 aiVector3D(bobbedEyeX, bobbedEyeY, bobbedEyeZ), mapYaw, mapPitch,
                 aspect, pixelWidth, pixelHeight, ui.viewDistance());
-            if (shieldQuest.available()) shield.drawPickup(shieldQuest.location());
+            if (shieldQuest.available() && campaign.current==story::Watch) shield.drawPickup(shieldQuest.location());
             fieldCrops.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ}, mapYaw, mapPitch, aspect, ui.grassDistance());
             grass.draw(player, physx::PxVec3(mapX, mapY, mapZ),
                 mapYaw, mapPitch, aspect, grassPassLocation, grassTimeLocation, seconds, ui.grassDistance());
@@ -1212,7 +1332,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             glUniform1i(skyPassLocation, 0);
             glDepthFunc(GL_LESS);
             glDepthMask(GL_TRUE);
-            map.flames.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ});
+            map.flames.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ},campaignScene.fires);
             blood.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ}, mapYaw, mapPitch);
             if (canWalk && !flying) {
                 glClear(GL_DEPTH_BUFFER_BIT);

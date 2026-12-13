@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 bool FirstPersonHands::load(GLuint program, const char* path)
@@ -24,9 +25,25 @@ bool FirstPersonHands::load(GLuint program, const char* path)
         const auto& mesh = *scene->mMeshes[i];
         const auto first = static_cast<unsigned>(geometry.size());
         aiColor4D color(0.40f, 0.22f, 0.14f, 1.0f);
-        scene->mMaterials[mesh.mMaterialIndex]->Get(AI_MATKEY_BASE_COLOR, color);
-        for (unsigned j = 0; j < mesh.mNumVertices; ++j)
-            geometry.push_back({mesh.mVertices[j], mesh.mNormals[j], color});
+        const auto& material = *scene->mMaterials[mesh.mMaterialIndex];
+        material.Get(AI_MATKEY_BASE_COLOR, color);
+        aiString name;
+        material.Get(AI_MATKEY_NAME, name);
+        const std::string label = name.C_Str();
+        // The view model is opaque. Pack its finish into the unused alpha channel
+        // to keep both the baked pigment and the single indexed draw per arm.
+        float finish = 0.0f; // skin
+        if (label.find("hide") != std::string::npos || label.find("leather") != std::string::npos)
+            finish = 1.0f;
+        else if (label.find("brass") != std::string::npos) finish = 2.0f;
+        else if (label.find("wool") != std::string::npos || label.find("linen") != std::string::npos ||
+                 label.find("Linen") != std::string::npos || label.find("stitching") != std::string::npos)
+            finish = 3.0f;
+        for (unsigned j = 0; j < mesh.mNumVertices; ++j) {
+            auto pigment = mesh.HasVertexColors(0) ? mesh.mColors[0][j] : color;
+            pigment.a = finish;
+            geometry.push_back({mesh.mVertices[j], mesh.mNormals[j], pigment});
+        }
         for (unsigned j = 0; j < mesh.mNumFaces; ++j) {
             const auto& face = mesh.mFaces[j];
             if (face.mNumIndices != 3) continue;
@@ -70,17 +87,21 @@ void FirstPersonHands::draw(float extension, bool leftPunch, float guard,
         if (offHandOccupied && side < 0.0f) continue;
         const bool striking = (side < 0.0f) == leftPunch;
         const float reach = striking ? extension : 0.0f;
-        const float support = striking ? 0.0f : extension * 0.12f;
-        aiMatrix4x4 translation, yaw, pitch, mirror;
+        // Blend the presentation independently of the gameplay reach. Keep the
+        // supporting hand up and roll the raised fists inward as they come into view.
+        const float raised = std::max(guard, extension * (striking ? .65f : .84f));
+        const float tuck = raised * (1.0f - reach);
+        aiMatrix4x4 translation, yaw, pitch, roll, mirror;
         aiMatrix4x4::Translation({
-            side * (0.27f - 0.23f * reach - 0.10f * guard) + lateralBob,
-            -0.43f + 0.27f * reach + 0.18f * guard + support + verticalBob,
-            -0.58f - 0.48f * reach - 0.04f * guard
+            side * (0.27f - 0.21f * reach - 0.085f * tuck) + lateralBob,
+            -0.37f + 0.26f * reach + 0.215f * tuck + verticalBob,
+            -0.50f - 0.235f * reach + 0.055f * tuck
         }, translation);
-        aiMatrix4x4::RotationY(side * (0.15f + 0.44f * guard - 0.10f * reach), yaw);
-        aiMatrix4x4::RotationX(0.47f + 0.66f * guard - 0.42f * reach, pitch);
+        aiMatrix4x4::RotationY(side * (0.26f + 0.31f * tuck + 0.09f * reach), yaw);
+        aiMatrix4x4::RotationX(0.47f + 0.25f * tuck - 0.24f * reach, pitch);
+        aiMatrix4x4::RotationZ(side * (0.29f * tuck - 0.08f * reach), roll);
         aiMatrix4x4::Scaling({side, 1.0f, 1.0f}, mirror);
-        const auto model = translation * yaw * pitch * mirror;
+        const auto model = translation * yaw * pitch * roll * mirror;
         glUniformMatrix4fv(modelLocation, 1, GL_TRUE, &model.a1);
         glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
     }

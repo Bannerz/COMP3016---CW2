@@ -1,4 +1,5 @@
 #pragma once
+#include "Campaign.h"
 
 #include <SDL3/SDL.h>
 #include <array>
@@ -12,7 +13,9 @@
 struct GameSave {
     float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f, pitch = 0.0f;
     float health = 1.0f, stamina = 1.0f, smithHealth = 150.0f;
+    story::Campaign campaign;
     int questStage = 0;
+    bool crouched = false;
     bool flying = false, swordBorrowed = false, swordDrawn = false;
     bool shieldOwned = false, shieldDrawn = false;
     float shieldCondition = 0.0f;
@@ -35,7 +38,7 @@ struct GameSave {
             (swordDrawn && !swordBorrowed) || (shieldDrawn && (!shieldOwned || shieldCondition == 0.0f))) return false;
         for (const float value : banditHealth)
             if (!inRange(value, 0, 150)) return false;
-        return true;
+        return campaign.valid() && campaign.progress[story::Iron] == questStage;
     }
 
     static std::string slotPath() {
@@ -62,7 +65,7 @@ struct GameSave {
         std::string magic;
         int version = 0;
         GameSave next;
-        if (!(data >> magic >> version) || magic != "PLYMOUTH" || version < 1 || version > 4 ||
+        if (!(data >> magic >> version) || magic != "PLYMOUTH" || version < 1 || version > 6 ||
             !(data >> next.x >> next.y >> next.z >> next.yaw >> next.pitch >> next.flying
                 >> next.health >> next.stamina >> next.smithHealth >> next.questStage
                 >> next.swordBorrowed >> next.swordDrawn)) return false;
@@ -75,6 +78,16 @@ struct GameSave {
         } else if (next.shieldOwned) {
             next.shieldCondition = 1.0f;
         }
+        if (version >= 5) {
+            if (!next.campaign.read(data)) return false;
+        } else {
+            // Legacy failed saves can resume with the smith alive.
+            if (next.questStage == 4) next.questStage = next.swordBorrowed ? 1 : 0;
+            if (next.questStage == 3) next.campaign.current = next.campaign.tracked = story::Watch;
+            next.campaign.progress[story::Iron] = next.questStage;
+        }
+        if (version >= 6 && !(data >> next.crouched)) return false;
+        if (next.smithHealth == 0) next.smithHealth = 150;
         data >> std::ws;
         if (!data.eof() || !next.valid()) return false;
         save = next;
@@ -86,13 +99,15 @@ struct GameSave {
         std::ostringstream data;
         data.imbue(std::locale::classic());
         data << std::setprecision(std::numeric_limits<float>::max_digits10)
-            << "PLYMOUTH 4\n" << x << ' ' << y << ' ' << z << ' ' << yaw << ' ' << pitch << ' ' << flying
+            << "PLYMOUTH 6\n" << x << ' ' << y << ' ' << z << ' ' << yaw << ' ' << pitch << ' ' << flying
             << '\n' << health << ' ' << stamina << ' ' << smithHealth << ' ' << questStage
             << ' ' << swordBorrowed << ' ' << swordDrawn << '\n';
         for (const float value : banditHealth) data << value << ' ';
         data << '\n' << shieldOwned << ' ' << shieldDrawn << '\n';
         data << armourOwned << ' ' << armourCondition << '\n';
         data << shieldCondition << '\n';
+        campaign.write(data);
+        data << crouched << '\n';
         const auto bytes = data.str();
         const auto temp = path + "." + std::to_string(SDL_GetPerformanceCounter()) + ".tmp";
         // Keep the previous save until the replacement file is complete.

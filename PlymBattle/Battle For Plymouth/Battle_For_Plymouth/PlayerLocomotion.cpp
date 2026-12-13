@@ -55,6 +55,7 @@ void PlayerLocomotion::updateStamina(bool sprintHeld, float sprintSeconds, bool 
 
 void PlayerLocomotion::updateBob(float groundSpeed, float dt)
 {
+    moving = groundSpeed > 0.12f;
     const float walking = std::min(1.0f, groundSpeed / walkSpeed);
     const float running = std::max(0.0f, std::min(1.0f,
         (groundSpeed - walkSpeed) / (sprintSpeed - walkSpeed)));

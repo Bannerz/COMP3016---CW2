@@ -8,6 +8,7 @@ class PlayerLocomotion {
     bool exhausted = false;
     bool needsSprintRelease = false;
 
+    bool moving = false;
     float bobPhase = 0.0f;
     float bobAmplitude = 0.0f;
     float bobCadence = 0.0f;
@@ -15,6 +16,8 @@ class PlayerLocomotion {
     bool spendCombatStamina(float cost);
 
 public:
+    static constexpr float sneakSpeed = 1.65f;
+    bool isMoving() const { return moving; }
     static constexpr float walkSpeed = 4.0f;
     static constexpr float sprintSpeed = 10.0f;
 

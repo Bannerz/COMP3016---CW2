@@ -142,7 +142,7 @@ public:
         instances[s.kind].push_back({m * s.base, (s.alongZ ? z : x) * s.width, y.Length() * s.height});
     }
 
-    void draw(const aiVector3D& eye)
+    void draw(const aiVector3D& eye, const std::vector<FlameSprite>& streetFires)
     {
         glBindVertexArray(vao);
         glBindBuffer(GL_ARRAY_BUFFER, buffer);
@@ -154,6 +154,11 @@ public:
             visible.clear();
             for (const auto& f : instances[i])
                 if ((eye - f.base).SquareLength() < 10000.f) visible.push_back(f);
+            if (i == FlameSprite::Hearth) {
+                for (const auto& f : streetFires)
+                    if ((eye-f.base).SquareLength()<10000.f)
+                        visible.push_back({f.base, f.alongZ ? aiVector3D(0,0,f.width) : aiVector3D(f.width,0,0), f.height});
+            }
             if (visible.empty() || !textures[i]) continue;
             glUniform1i(pass, i+1);
             glBindTexture(GL_TEXTURE_2D, textures[i]);

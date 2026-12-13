@@ -40,7 +40,7 @@ private:
     enum TextureMode {
         ColourOnly, AuthoredUV, Projected, Canvas, Thatch, PaintedGround, Limestone, CoastalFoliage,
         TreeLeaves, TreeBark, Ocean = 12, Stream, ForestCard, DevonBank, GrassClump,
-        ShrubFoliage, StreamBank, FireAuthored, BushCard, TerrainReliefGround
+        ShrubFoliage, StreamBank, FireAuthored, BushCard, TerrainReliefGround, MinsterGlass
     };
 
     struct Surface {

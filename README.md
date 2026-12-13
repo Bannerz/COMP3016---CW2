@@ -24,9 +24,25 @@ Pick **Save Game** from the pause menu to write the local checkpoint. It stores 
 
 In melee, gold brackets beside the crosshair show when the camera is tracking an attacker. Press **Q** to toggle the assist. Turning the mouse or sprinting lets you look away.
 
-On foot, press **2** to track the Watchman’s Shield near Brookfield Farm. Press **E** beside the shield to collect it. Press **1** to equip or stow your sword and usable shield together, or toggle the one you have. Hold **right click** to block with the shield at half the usual stamina cost. Successful blocks wear down the shield. Press **E** near the blacksmith to repair a worn or broken shield. Open the map with **M** to view your inventory and the condition of both the armour and shield.
+### Crouch and sneak
 
-Press **3** to track the Market Armour quest at Brookside Market. Press **E** at the quest location to collect and equip the armour. It reduces incoming damage by up to 40% while it has condition left. Successful full blocks preserve its condition. The armour bar appears above health after collection and displays **Armour broken** when it reaches zero. Press **E** near the blacksmith at the Harbour Smithy to restore worn or broken armour to full condition.
+Tap **C** to toggle crouching or hold **Ctrl** for a temporary crouch. You move more slowly, with less camera bob and a lower collision capsule. Jumping and sprinting are disabled until you stand. If a low ceiling blocks you, move into the open to stand automatically. In fly mode left Ctrl still descends.
+
+Watch the indicator above the crosshair while crouched. **Hidden** means hostile NPCs have lost interest. **Searching** means they are still looking for you. **Detected** means at least one is actively pursuing you. Movement, direction and cover affect detection. Crouching alone will not break an active pursuit.
+
+A hit while **Hidden** deals **2× damage** with either a sword or a punch. You can also earn the bonus while standing. You must remain undetected from the start of the swing until contact. Practice bouts are excluded. A successful surprise hit flashes **Sneak attack 2x** and can alert nearby enemies.
+
+### Campaign
+
+Start **Blood and Iron** with Will at the Harbour Smithy. Follow the red trail to the camp, clear the four bandits and search the chest. The shield comes from **The Fallen Watchman** at Brookfield and the armour from **Earn Your Colours** at the castle. Existing saves retain owned equipment.
+
+- **J** opens the journal. Left and Right switch between the main story, preparations and side quests. Up and Down select a quest. Press **E** to track it or **J** to close. The compass and map show one objective. A plus marks a completed quest.
+- Approach the marked location on foot and press **E** to talk, inspect, hand over goods or begin a fight. **R** chooses the second reply when shown. During a campaign encounter **R** withdraws so you can retry.
+- **1** draws or stows your gear. Hold **right click** to block. Use **E** beside Will to repair worn equipment. **M** shows inventory and condition.
+- Look for **F** and **G** prompts at the main buildings. Earn pennies through work and deliveries, buy food, rest, play dice, visit the church or pay for armour lining. **H** consumes a provision to restore health.
+- In **A Town Worth Saving**, prepare the refuge and muster the watch. The other five jobs remain available through **The Last Quiet Night**. Track that quest and report at the castle to commit to battle. Unfinished preparations then close. Side quests resume after the fighting.
+
+Campaign saves use format 6 and remember your crouch stance. The game reads formats 1 to 5 and resumes a failed opening quest with the smith alive. Older game versions cannot read format 6. Back up an old checkpoint before replacing it if you plan to downgrade.
 
 **Options** is available from the title screen and the pause menu. Mouse sensitivity, VSync, the FPS counter, scenery and grass distances, and the shadow toggle are saved per Windows user. The compass tracks your heading in both walk and fly mode. On foot, an invisible PhysX boundary keeps the player inside the playable terrain. Fly mode can still survey the edges.
 

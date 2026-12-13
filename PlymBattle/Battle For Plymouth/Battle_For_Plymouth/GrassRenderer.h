@@ -24,7 +24,7 @@ class GrassRenderer {
 
     struct Vertex {
         float x, y, z;
-        float straw, height;
+        float u, v;
     };
 
     struct Instance {
@@ -40,30 +40,15 @@ class GrassRenderer {
     };
 
     struct Profile {
-        int blades, segments;
-        float minHeight, maxHeight, halfWidth, spread, bend;
-        bool swept;
-        int seedStems;
-    };
-
-    struct Blade {
-        float x, z, height, halfWidth, reach, straw;
-        float dx, dz;
-
-        Vertex point(float t, float across, float colour) const;
+        const wchar_t* image;
+        float width, height;
     };
 
     struct Mesh {
         GLuint vao = 0, vertices = 0, indices = 0, instances = 0;
         GLsizei indexCount = 0;
 
-        static void addBlade(std::vector<Vertex>& points, std::vector<unsigned>& triangles,
-            const Blade& blade, int segments);
-
-        static void addSeedHead(std::vector<Vertex>& points, std::vector<unsigned>& triangles,
-            const Blade& stem);
-
-        void create(const Profile& profile, std::uint32_t seed, bool detailed);
+        void create(const Profile& profile, int planes);
 
         void draw(const std::vector<Instance>& visible) const;
 
@@ -82,8 +67,9 @@ class GrassRenderer {
     };
     std::map<std::pair<int, int>, Chunk> chunks;
     struct GrowthMeshes {
-        Mesh nearMesh, farMesh;
-        std::vector<Instance> nearInstances, farInstances;
+        GLuint texture = 0;
+        Mesh nearMesh, midMesh, farMesh;
+        std::vector<Instance> nearInstances, midInstances, farInstances;
     };
     std::array<GrowthMeshes, GrowthCount> models;
 

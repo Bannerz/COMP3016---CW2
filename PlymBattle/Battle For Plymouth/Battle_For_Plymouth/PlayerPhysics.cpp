@@ -534,7 +534,7 @@ bool PlayerPhysics::start(const char* terrainPath, const char* collidersPath,
 
     PxCapsuleControllerDesc capsule;
     capsule.radius = 0.28f;
-    capsule.height = 1.13f;
+    capsule.height = standingHeight;
     capsule.contactOffset = 0.025f;
     capsule.stepOffset = 0.3f;
     capsule.slopeLimit = 0.67f;
@@ -634,12 +634,48 @@ bool PlayerPhysics::npcMoveClear(const physx::PxVec3& from, const physx::PxVec3&
     return next >= separation * separation || next >= distanceToNpcSpineSquared(x, z, low, high, from);
 }
 
+void PlayerPhysics::updateStance(bool crouch, float dt)
+{
+    using namespace physx;
+    if (!controller || dt <= 0) return;
+    blockedAbove = false;
+    const float target = crouch ? lowHeight : standingHeight;
+    if (target == capsuleHeight) return;
+    if (!crouch) {
+        // Sweep only the extra head space. A full-body overlap would catch the floor.
+        const auto* capsule = static_cast<const PxCapsuleController*>(controller);
+        const auto foot = feet();
+        const float radius = capsule->getRadius() + capsule->getContactOffset();
+        const PxVec3 head(float(foot.x), float(foot.y)+radius+capsuleHeight, float(foot.z));
+        const float rise = standingHeight - capsuleHeight;
+        IgnoreController filter(controller->getActor());
+        const PxQueryFilterData query(PxQueryFlag::eSTATIC | PxQueryFlag::eDYNAMIC |
+            PxQueryFlag::ePREFILTER | PxQueryFlag::eANY_HIT);
+        PxSweepBuffer hit;
+        blockedAbove = scene->sweep(PxSphereGeometry(radius), PxTransform(head),
+            PxVec3(0,1,0), rise, hit, PxHitFlag::eDEFAULT, query, &filter);
+        for (const auto& npc : npcBodies) {
+            if (npc.handle != PX_INVALID_OBSTACLE_HANDLE &&
+                distanceToNpcSpineSquared(head.x,head.z,head.y,head.y+rise,npc.feet) <
+                    (radius+npcRadius)*(radius+npcRadius)) {
+                blockedAbove = true;
+                break;
+            }
+        }
+        if (blockedAbove) return;
+    }
+    const float change = 3.5f * dt;
+    capsuleHeight = crouch ? std::max(target,capsuleHeight-change) : std::min(target,capsuleHeight+change);
+    controller->resize(capsuleHeight); // PhysX preserves the foot position.
+    controller->invalidateCache();
+}
+
 void PlayerPhysics::update(float vx, float vz, bool jump, float dt)
 {
     using namespace physx;
 
     if (dt <= 0.0f) return;
-    if (jump && grounded) verticalSpeed = 5.0f;
+    if (jump && grounded && !crouched()) verticalSpeed = 5.0f;
 
     // Split long frames into smaller moves for steadier collision.
     for (float remaining = std::min(dt, 0.1f); remaining > 1e-6f;) {

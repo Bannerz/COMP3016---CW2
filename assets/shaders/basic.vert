@@ -26,6 +26,7 @@ out vec2 vUV;
 
 layout(location = 2) in vec4 aMapColor;
 out vec3 vMapColor;
+out vec4 vHandSurface;
 out float vBloodAlpha;
 layout(location = 3) in vec3 aSurfaceNormal;
 out vec3 vSurfaceNormal;
@@ -248,11 +249,11 @@ void main()
             local.y += dot(aGrassGroundSlope, local.xz) * (1.0 - aUV.y);
             world = root + local;
 
-            vec3 fresh = mix(vec3(0.059, 0.108, 0.025), vec3(0.149, 0.224, 0.059),
-                aGrassTurnColor.z);
+            // Light the clump as a whole so intersecting planes share the same shading.
+            vSurfaceNormal = vec3(-aGrassGroundSlope.x, 1.0, -aGrassGroundSlope.y);
             float dry = smoothstep(0.78, 1.0, aGrassTurnColor.w);
-            vec3 blades = mix(fresh, vec3(0.25, 0.225, 0.093), dry * 0.55);
-            vMapColor = mix(blades, vec3(0.49, 0.373, 0.151), aUV.x);
+            vMapColor = mix(vec3(.54, .66, .82), vec3(.83, .96, 1.02), aGrassTurnColor.z)
+                * mix(vec3(1.0), vec3(1.22, .95, .78), dry);
         } else if (uWoodlandInstances || uMapInstances) {
             world = vec3(dot(aWoodlandRowX, localPosition), dot(aWoodlandRowY, localPosition),
                 dot(aWoodlandRowZ, localPosition));
@@ -298,6 +299,7 @@ void main()
 
     vec3 viewPosition;
     if (uHeldFist || uHeldShield || uHeldSword) {
+        if (uHeldFist) vHandSurface = vec4(aPosition, aMapColor.a);
         if (uShieldGrip && localPosition.z > 0.16) {
             // Carry the sleeve out of frame while keeping the fist on the grip.
             float sleeve = localPosition.z - 0.16;

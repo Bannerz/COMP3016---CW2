@@ -99,6 +99,7 @@
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>WIN32;_DEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <LanguageStandard>stdcpp17</LanguageStandard>
       <ConformanceMode>true</ConformanceMode>
     </ClCompile>
     <Link>
@@ -113,6 +114,7 @@
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>WIN32;NDEBUG;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <LanguageStandard>stdcpp17</LanguageStandard>
       <ConformanceMode>true</ConformanceMode>
     </ClCompile>
     <Link>
@@ -125,6 +127,7 @@
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
       <PreprocessorDefinitions>_CONSOLE;PX_PHYSX_STATIC_LIB;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <LanguageStandard>stdcpp17</LanguageStandard>
       <ConformanceMode>true</ConformanceMode>
       <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\glew-2.2.0\include;$(GameDependencies)\assimp\include;$(GameSdl)\include;$(ProjectDir)..\third_party\PhysX-106.1-physx-5.4.2\physx\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -196,6 +199,10 @@
     <ClInclude Include="GroundDetail.h" />
     <ClInclude Include="LoadingScreen.h" />
     <ClInclude Include="GameUi.h" />
+    <ClInclude Include="Campaign.h" />
+    <ClInclude Include="CampaignData.inc" />
+    <ClInclude Include="CampaignScene.h" />
+    <ClInclude Include="CampaignServices.h" />
     <ClInclude Include="GameSave.h" />
     <ClInclude Include="GameAudio.h" />
     <ClInclude Include="SmithQuest.h" />

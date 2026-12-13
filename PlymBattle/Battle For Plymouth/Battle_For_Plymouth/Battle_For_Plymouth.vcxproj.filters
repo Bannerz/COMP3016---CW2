@@ -16,6 +16,18 @@
     <ClInclude Include="EquipmentQuest.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Campaign.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CampaignData.inc">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CampaignScene.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="CampaignServices.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="GameSave.h">
       <Filter>Header Files</Filter>
     </ClInclude>

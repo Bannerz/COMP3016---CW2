@@ -4,87 +4,23 @@
 #include "FieldCrops.h"
 #include "SmithyTrail.h"
 
-GrassRenderer::Vertex GrassRenderer::Blade::point(float t, float across, float colour) const
-{
-    const float offset = reach * t * t;
-    return {x + dx * offset - dz * across, height * t,
-        z + dz * offset + dx * across, colour, t};
-}
-
-void GrassRenderer::Mesh::addBlade(std::vector<Vertex>& points, std::vector<unsigned>& triangles,
-    const Blade& blade, int segments)
-{
-    const unsigned first = static_cast<unsigned>(points.size());
-    for (int segment = 0; segment < segments; ++segment) {
-        const float t = float(segment) / segments;
-        const float width = blade.halfWidth * (1.0f - t) * (0.75f + 0.55f * t);
-        points.push_back(blade.point(t, -width, blade.straw));
-        points.push_back(blade.point(t, width, blade.straw));
-        const unsigned left = first + 2 * segment;
-        if (segment + 1 < segments) {
-            triangles.insert(triangles.end(),
-                {left, left + 1, left + 2, left + 1, left + 3, left + 2});
-        } else {
-            triangles.insert(triangles.end(), {left, left + 1, left + 2});
-        }
-    }
-    points.push_back(blade.point(1.0f, 0.0f, blade.straw));
-}
-
-void GrassRenderer::Mesh::addSeedHead(std::vector<Vertex>& points, std::vector<unsigned>& triangles,
-    const Blade& stem)
-{
-    // Two crossed tapered faces give the seed head a distinct silhouette from either side.
-    for (int face = 0; face < 2; ++face) {
-        const unsigned first = static_cast<unsigned>(points.size());
-        Vertex left = stem.point(0.92f, 0.0f, 1.0f);
-        Vertex right = left;
-        const float width = stem.height * 0.022f;
-        const float dx = face == 0 ? stem.dx : -stem.dz;
-        const float dz = face == 0 ? stem.dz : stem.dx;
-        left.x -= dx * width;
-        left.z -= dz * width;
-        right.x += dx * width;
-        right.z += dz * width;
-        points.insert(points.end(),
-            {stem.point(0.81f, 0.0f, 0.72f), left, right, stem.point(1.0f, 0.0f, 0.92f)});
-        triangles.insert(triangles.end(), {first, first + 1, first + 2,
-            first + 1, first + 3, first + 2});
-    }
-}
-
-void GrassRenderer::Mesh::create(const Profile& profile, std::uint32_t seed, bool detailed)
+void GrassRenderer::Mesh::create(const Profile& profile, int planes)
 {
     std::vector<Vertex> points;
     std::vector<unsigned> triangles;
-    const int bladeCount = detailed ? profile.blades : 2;
-    const int segments = detailed ? profile.segments : 1;
-
-    for (int blade = 0; blade < bladeCount; ++blade) {
-        const float rootAngle = tau * randomUnit(seed);
-        const float radius = profile.spread * std::sqrt(randomUnit(seed));
-        const float turn = randomUnit(seed);
-        const float heading = profile.swept ? 1.9f * (turn - 0.5f) : tau * turn;
-        const float height = profile.minHeight + (profile.maxHeight - profile.minHeight) * randomUnit(seed);
-        const float width = profile.halfWidth * (0.60f + 0.85f * randomUnit(seed));
-        const float reach = profile.bend * height * (0.40f + 0.90f * randomUnit(seed));
-        const float straw = randomUnit(seed) * (profile.swept ? 0.23f : 0.12f);
-        addBlade(points, triangles, {std::cos(rootAngle) * radius, std::sin(rootAngle) * radius,
-            height, width * (detailed ? 1.0f : 1.5f), reach, straw,
-            std::cos(heading), std::sin(heading)}, segments);
+    // Double-sided vertical cards. The single distant card uses the camera yaw.
+    for (int i = 0; i < planes; ++i) {
+        const float angle = (tau * 0.5f * i) / planes;
+        const float x = 0.5f * profile.width * std::cos(angle);
+        const float z = 0.5f * profile.width * std::sin(angle);
+        const float u = float(i % 2);
+        const unsigned base = static_cast<unsigned>(points.size());
+        points.push_back({-x, 0, -z, u, 0});
+        points.push_back({ x, 0,  z, 1 - u, 0});
+        points.push_back({-x, profile.height, -z, u, 1});
+        points.push_back({ x, profile.height,  z, 1 - u, 1});
+        triangles.insert(triangles.end(), {base, base + 1, base + 2, base + 2, base + 1, base + 3});
     }
-    // Use an independent seed so the simplified model keeps the same leading stem.
-    seed = 0xae72b35du;
-    const int stems = detailed ? profile.seedStems : std::min(1, profile.seedStems);
-    for (int stem = 0; stem < stems; ++stem) {
-        const float angle = tau * randomUnit(seed);
-        const Blade blade{0.057f * std::cos(angle), 0.048f * std::sin(angle),
-            0.39f + 0.18f * randomUnit(seed), detailed ? 0.0027f : 0.006f,
-            0.045f + 0.07f * randomUnit(seed), 0.37f, std::cos(angle), std::sin(angle)};
-        addBlade(points, triangles, blade, segments);
-        if (detailed) addSeedHead(points, triangles, blade);
-    }
-
     indexCount = static_cast<GLsizei>(triangles.size());
     glGenVertexArrays(1, &vao);
     glGenBuffers(1, &vertices);
@@ -97,7 +33,7 @@ void GrassRenderer::Mesh::create(const Profile& profile, std::uint32_t seed, boo
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-        reinterpret_cast<const void*>(offsetof(Vertex, straw)));
+        reinterpret_cast<const void*>(offsetof(Vertex, u)));
 
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indices);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, triangles.size() * sizeof(unsigned),
@@ -247,16 +183,20 @@ void GrassRenderer::load(const wchar_t* path, const PlayerPhysics& player, const
     if (planted.isEmpty()) return;
 
     const std::array<Profile, GrowthCount> profiles{{
-        {12, 2, 0.075f, 0.175f, 0.0055f, 0.105f, 0.80f, false, 0}, // short turf
-        { 8, 3, 0.130f, 0.285f, 0.0085f, 0.087f, 0.57f, false, 0}, // meadow blades
-        { 7, 3, 0.145f, 0.340f, 0.0070f, 0.090f, 1.03f, true, 0},  // swept grass
-        { 7, 3, 0.105f, 0.260f, 0.0070f, 0.079f, 0.61f, false, 2}, // seed stems
-        {10, 2, 0.145f, 0.305f, 0.0280f, 0.135f, 1.22f, false, 0} // broad woodland leaves
+        {L"assets/terrain/grass/Turf.png",      0.225f, 0.175f},
+        {L"assets/terrain/grass/Meadow.png",    0.320f, 0.285f},
+        {L"assets/terrain/grass/Swept.png",     0.370f, 0.340f},
+        {L"assets/terrain/grass/Seedheads.png", 0.330f, 0.420f},
+        {L"assets/terrain/grass/Woodland.png",  0.380f, 0.305f}
     }};
+    MapTextures textures;
     for (std::size_t i = 0; i < models.size(); ++i) {
-        const std::uint32_t seed = 0x351f724bu * static_cast<std::uint32_t>(i + 1);
-        models[i].nearMesh.create(profiles[i], seed, true);
-        models[i].farMesh.create(profiles[i], seed, false);
+        auto& model = models[i];
+        model.texture = textures.loadPng(profiles[i].image);
+        if (!model.texture) continue;
+        model.nearMesh.create(profiles[i], 3);
+        model.midMesh.create(profiles[i], 2);
+        model.farMesh.create(profiles[i], 1);
     }
 }
 
@@ -297,6 +237,7 @@ void GrassRenderer::draw(const PlayerPhysics& player, const physx::PxVec3& eye,
     const float verticalPadding = tuftRadius * std::sqrt(1.0f + verticalSlope * verticalSlope);
     for (auto& model : models) {
         model.nearInstances.clear();
+        model.midInstances.clear();
         model.farInstances.clear();
     }
     for (int z = back; z <= front; ++z) {
@@ -333,8 +274,12 @@ void GrassRenderer::draw(const PlayerPhysics& player, const physx::PxVec3& eye,
                     std::abs(offset.dot(upAxis)) > depth * verticalSlope + verticalPadding) continue;
 
                 auto& model = models[tuft.growth];
-                if (distanceSquared < tuft.switchDistance * tuft.switchDistance) {
+                if (!model.texture) continue;
+                // Keep the original staggered thinning distance, dropping one plane halfway there.
+                if (distanceSquared < 0.25f * tuft.switchDistance * tuft.switchDistance) {
                     model.nearInstances.push_back(root);
+                } else if (distanceSquared < tuft.switchDistance * tuft.switchDistance) {
+                    model.midInstances.push_back(root);
                 } else {
                     const float distance = std::sqrt(distanceSquared);
                     // Thin by a stable per-tuft threshold to spread the transition over distance.
@@ -342,7 +287,10 @@ void GrassRenderer::draw(const PlayerPhysics& player, const physx::PxVec3& eye,
                         std::min((distance - tuft.switchDistance) / 8.0f, 1.0f);
                     const float farFade = std::min((drawDistance - distance) / 8.0f, 1.0f);
                     if (tuft.keep < nearFade * farFade) {
-                        model.farInstances.push_back(root);
+                        auto billboard = root;
+                        billboard.cosYaw = cosYaw;
+                        billboard.sinYaw = sinYaw;
+                        model.farInstances.push_back(billboard);
                     }
                 }
             }
@@ -350,12 +298,15 @@ void GrassRenderer::draw(const PlayerPhysics& player, const physx::PxVec3& eye,
     }
 
     if (std::all_of(models.begin(), models.end(), [](const GrowthMeshes& model) {
-        return model.nearInstances.empty() && model.farInstances.empty();
+        return model.nearInstances.empty() && model.midInstances.empty() && model.farInstances.empty();
     })) return;
+    glActiveTexture(GL_TEXTURE0);
     glUniform1i(passLocation, 1);
     glUniform1f(timeLocation, time);
     for (const auto& model : models) {
+        glBindTexture(GL_TEXTURE_2D, model.texture);
         model.nearMesh.draw(model.nearInstances);
+        model.midMesh.draw(model.midInstances);
         model.farMesh.draw(model.farInstances);
     }
     glBindVertexArray(0);
@@ -365,7 +316,10 @@ void GrassRenderer::draw(const PlayerPhysics& player, const physx::PxVec3& eye,
 void GrassRenderer::release()
 {
     for (auto& model : models) {
+        glDeleteTextures(1, &model.texture);
+        model.texture = 0;
         model.nearMesh.release();
+        model.midMesh.release();
         model.farMesh.release();
     }
 }

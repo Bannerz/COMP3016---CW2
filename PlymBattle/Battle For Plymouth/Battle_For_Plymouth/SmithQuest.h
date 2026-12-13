@@ -1,7 +1,7 @@
 #pragma once
 
 class SmithQuest {
-    enum class Stage { MeetSmith, FindStamp, ReturnStamp, Complete, Failed };
+    enum class Stage { MeetSmith, FindIron, ReturnIron, Complete, Failed };
     Stage stage = Stage::MeetSmith;
     bool swordBorrowed = false;
     float targetSmithX = smithX;
@@ -17,7 +17,7 @@ class SmithQuest {
     }
 
 public:
-    enum class Interaction { None, BorrowSword, ChestGuarded, SearchChest, ReturnStamp };
+    enum class Interaction { None, BorrowSword, ChestGuarded, SearchChest, ReturnIron };
     int savedStage() const { return static_cast<int>(stage); }
     void restoreProgress(int savedStage, bool borrowed) {
         stage = static_cast<Stage>(savedStage);
@@ -39,7 +39,7 @@ public:
     }
 
     bool hasSword() const { return swordBorrowed; }
-    bool hasStamp() const { return stage == Stage::ReturnStamp; }
+    bool hasIron() const { return stage == Stage::ReturnIron; }
 
     bool fail() {
         if (stage == Stage::Complete || stage == Stage::Failed) return false;
@@ -50,11 +50,11 @@ public:
     const char* objective(bool campGuarded, bool nearCamp) const {
         switch (stage) {
         case Stage::MeetSmith: return "Talk to the smith at the Harbour Smithy";
-        case Stage::FindStamp:
-            if (!campGuarded) return "Search the bandit camp chest for the maker's stamp";
+        case Stage::FindIron:
+            if (!campGuarded) return "Search the bandit camp chest for the stolen iron";
             if (nearCamp) return "Defeat the bandits guarding the camp";
             return "Follow the red trail markers west of the smithy";
-        case Stage::ReturnStamp: return "Return the maker's stamp to the smith";
+        case Stage::ReturnIron: return "Return the stolen iron to the smith";
         case Stage::Failed:
         case Stage::Complete: return nullptr;
         }
@@ -63,8 +63,8 @@ public:
 
     bool markerPosition(float& x, float& z) const {
         if (stage == Stage::Complete || stage == Stage::Failed) return false;
-        x = stage == Stage::FindStamp ? campX : targetSmithX;
-        z = stage == Stage::FindStamp ? campZ : targetSmithZ;
+        x = stage == Stage::FindIron ? campX : targetSmithX;
+        z = stage == Stage::FindIron ? campZ : targetSmithZ;
         return true;
     }
 
@@ -75,13 +75,13 @@ public:
             if (smithAvailable && inReach(x, y, z, targetSmithX, targetSmithY, targetSmithZ))
                 return Interaction::BorrowSword;
             break;
-        case Stage::FindStamp:
+        case Stage::FindIron:
             if (inReach(x, y, z, campX, campY, campZ))
                 return campGuarded ? Interaction::ChestGuarded : Interaction::SearchChest;
             break;
-        case Stage::ReturnStamp:
+        case Stage::ReturnIron:
             if (smithAvailable && inReach(x, y, z, targetSmithX, targetSmithY, targetSmithZ))
-                return Interaction::ReturnStamp;
+                return Interaction::ReturnIron;
             break;
         case Stage::Failed:
         case Stage::Complete:
@@ -96,10 +96,10 @@ public:
         switch (action) {
         case Interaction::BorrowSword:
             swordBorrowed = true;
-            stage = Stage::FindStamp;
+            stage = Stage::FindIron;
             break;
-        case Interaction::SearchChest: stage = Stage::ReturnStamp; break;
-        case Interaction::ReturnStamp: stage = Stage::Complete; break;
+        case Interaction::SearchChest: stage = Stage::ReturnIron; break;
+        case Interaction::ReturnIron: stage = Stage::Complete; break;
         case Interaction::ChestGuarded:
         case Interaction::None: break;
         }

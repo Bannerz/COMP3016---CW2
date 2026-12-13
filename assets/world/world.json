@@ -30,7 +30,7 @@
       "kind": "market",
       "position": [
         -640.0,
-        19.477195739746094,
+        19.477052688598633,
         -380.0
       ]
     },
@@ -75,7 +75,7 @@
       "kind": "market",
       "position": [
         -260.0,
-        20.67365264892578,
+        20.670671463012695,
         -900.0
       ]
     },
@@ -84,7 +84,7 @@
       "kind": "market",
       "position": [
         1150.0,
-        12.956132888793945,
+        12.956086158752441,
         -180.0
       ]
     },
@@ -149,7 +149,7 @@
       "kind": "market",
       "position": [
         -640.0,
-        19.477195739746094,
+        19.477052688598633,
         -380.0
       ]
     },
@@ -175,7 +175,7 @@
   "asset_stats": {
     "source_objects": 84464,
     "box_colliders": 10703,
-    "collision_triangles": 1190419
+    "collision_triangles": 1250439
   },
   "source_blend": "Map_Layout.blend",
   "trade_places": [

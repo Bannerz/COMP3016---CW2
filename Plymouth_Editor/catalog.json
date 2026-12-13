@@ -1945,6 +1945,50 @@
         "Barrels crates and coiled hemp"
       ]
     },
+    "Harbour_Galleon_Battle": {
+      "file": "Templates/Props/Harbour_Galleon_Battle.blend",
+      "collection": "ASSET | Harbour_Galleon_Battle",
+      "kind": "prop",
+      "bounds": [
+        [
+          -8.16657,
+          -22.23,
+          -3.34997
+        ],
+        [
+          8.15656,
+          25.08056,
+          32.17
+        ]
+      ],
+      "part_ids": [
+        "01 | Keel and broadside",
+        "02 | Stern galleries and forecastle",
+        "03 | Masts tops and standing rigging",
+        "04 | Courses topsails and running rigging",
+        "05 | Forked pennants"
+      ]
+    },
+    "Harbour_Galleon_Horizon": {
+      "file": "Templates/Props/Harbour_Galleon_Horizon.blend",
+      "collection": "ASSET | Harbour_Galleon_Horizon",
+      "kind": "prop",
+      "bounds": [
+        [
+          -8.16931,
+          -22.23,
+          -3.34997
+        ],
+        [
+          8.15409,
+          25.07661,
+          32.17
+        ]
+      ],
+      "part_ids": [
+        "01 | Offshore silhouette"
+      ]
+    },
     "Harbour_Clinker_Boat": {
       "file": "Templates/Props/Harbour_Clinker_Boat.blend",
       "collection": "ASSET | Harbour_Clinker_Boat",

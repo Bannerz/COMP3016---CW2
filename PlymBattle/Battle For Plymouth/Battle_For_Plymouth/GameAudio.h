@@ -12,6 +12,7 @@ class ChurchAudioZone {
 
 public:
     void locate(const aiScene& scene);
+    const aiMatrix4x4* worldToLocal() const { return found ? &toChurch : nullptr; }
     bool contains(float x, float feetY, float z) const;
 };
 
@@ -30,6 +31,7 @@ public:
     ~GameAudio();
     void start();
     void stop();
+    float volume() const { return musicGain.load(); }
     void setMusicGain(float gain) { musicGain.store(gain); }
     void update(bool title, bool insideChurch = false, bool inBattle = false);
 };

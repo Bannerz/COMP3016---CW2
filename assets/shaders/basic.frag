@@ -10,6 +10,7 @@ uniform bool uHeldFist;
 uniform bool uHeldShield;
 
 in vec3 vMapColor;
+in vec4 vHandSurface;
 in float vBloodAlpha;
 uniform bool uBloodPass;
 uniform int uFlamePass;
@@ -61,10 +62,11 @@ uniform float uShadowWorldTexel;
 uniform vec3 uSunDirection;
 uniform vec3 uMapTint;
 uniform int uMapTextureMode;
+uniform mat4 uToMinster;
 uniform int uFireCount;
-uniform vec4 uFirePositions[12]; // xyz centre, w radius
-uniform vec4 uFireDirections[12]; // xyz inward wall direction in local units, w distance fade
-uniform float uFireStrengths[12];
+uniform vec4 uFirePositions[24]; // xyz centre, w radius
+uniform vec4 uFireDirections[24]; // xyz inward wall direction in local units, w distance fade
+uniform float uFireStrengths[24];
 uniform vec3 uMapEye;
 
 const int UV_TEXTURE = 1;
@@ -73,6 +75,7 @@ const int CANVAS = 3;
 const int THATCH = 4;
 const int PAINTED_GROUND = 5;
 const int TERRAIN_RELIEF = 21;
+const int MINSTER_GLASS = 22;
 const int LIMESTONE = 6;
 const int COASTAL_FOLIAGE = 7;
 const int TREE_LEAVES = 8;
@@ -943,6 +946,74 @@ float fireFlicker(vec2 position)
                 + 0.07 * sin(uSkyTime * 14.0 - 1.29 * phase);
 }
 
+// Project the visible eye-to-surface segment back onto a window along the sun.
+// Integrate a soft elliptical aperture analytically, without a screen-space blur
+// or ray marching. Walls and columns stop the segment at their visible surface.
+vec3 windowShaft(vec3 eye, vec3 point, vec3 sun, vec3 centre, vec2 radii, vec3 colour)
+{
+    // In this frame +X points out through the window, Z runs along the wall.
+    if (sun.x <= .04 || eye.x >= centre.x) return vec3(0.0);
+    vec3 ray = point - eye;
+    float end = min(1.0, (centre.x - eye.x) / max(ray.x, .0001));
+    vec2 slope = sun.zy / sun.x;
+    vec2 p = (eye.zy - centre.zy + (centre.x - eye.x) * slope) / radii;
+    vec2 delta = (ray.zy - ray.x * slope) / radii;
+    float a = max(dot(delta, delta), 1e-7);
+    float mid = -dot(p, delta) / a;
+    vec2 closest = p + mid * delta;
+    float peak = 1.0 - dot(closest, closest);
+    if (peak <= 0.0) return vec3(0.0);
+    float span = sqrt(peak / a);
+    float lo = max(0.0, mid - span);
+    float hi = min(end, mid + span);
+    if (hi <= lo) return vec3(0.0);
+
+    float t = .5 * (lo + hi);
+    float depth = (centre.x - eye.x - t * ray.x) / sun.x;
+    float density = max(0.0, peak - a * ((t-mid)*(t-mid) + (hi-lo)*(hi-lo)/12.0));
+    // A brighter core and a soft penumbra keep adjacent shafts distinct.
+    float path = length(ray) * (hi-lo) * density * (.45 + .9 * density);
+    float falloff = 1.0 - smoothstep(1.0, 21.0, depth);
+    return colour * (min(path, 6.0) * falloff * smoothstep(.04, .55, sun.x));
+}
+
+vec3 minsterShafts()
+{
+    // An unset transform means this map has no Minster.
+    if (uToMinster[3][3] == 0.0 || uSunDirection.y <= .01) return vec3(0.0);
+    vec3 eye = (uToMinster * vec4(uMapEye, 1.0)).xyz;
+    vec3 inset = min(eye - vec3(-14.43, 0.0, -18.1), vec3(9.51, 14.0, 25.2) - eye);
+    float inside = smoothstep(0.0, 1.25, min(inset.x, min(inset.y, inset.z)));
+    if (inside <= 0.0) return vec3(0.0);
+    vec3 point = (uToMinster * vec4(vPosition, 1.0)).xyz;
+    vec3 sun = normalize(mat3(uToMinster) * uSunDirection);
+    vec3 glow = vec3(0.0);
+    const vec3 ruby = vec3(1.0, .49, .34), azure = vec3(.39, .61, 1.0), amber = vec3(1.0, .79, .43);
+    // Local centres measured from the leaded interior panes, excluding blind tower tracery.
+    const float south[7] = float[7](-15.425, -10.575, -4.025, 2.375, 8.675, 14.975, 20.975);
+    const float north[5] = float[5](-15.425, -10.125, -3.675, 2.775, 9.275);
+    if (sun.x < -.04) {
+        vec3 flip = vec3(-1, 1, 1);
+        for (int i=0; i<7; ++i)
+            glow += windowShaft(eye*flip, point*flip, sun*flip, vec3(14.43,6.65,south[i]),
+                vec2(1.16,3.1), i%3 == 0 ? ruby : (i%3 == 1 ? azure : amber));
+    } else if (sun.x > .04) {
+        for (int i=0; i<5; ++i)
+            glow += windowShaft(eye, point, sun, vec3(9.51,6.62,north[i]), vec2(1.15,3.1), i%2 == 0 ? amber : azure);
+    }
+    if (sun.z < -.04) {
+        vec3 flip = vec3(-1, 1, 1);
+        for (int i=0; i<2; ++i)
+            glow += windowShaft(eye.zyx*flip, point.zyx*flip, sun.zyx*flip,
+                vec3(18.1,6.68,i == 0 ? -10.66 : 5.74), vec2(1.28,3.7), amber);
+    } else if (sun.z > .04) {
+        glow += windowShaft(eye.zyx, point.zyx, sun.zyx, vec3(25.2,7.6,-2.465), vec2(2.35,5.0), amber);
+        glow += windowShaft(eye.zyx, point.zyx, sun.zyx, vec3(24.65,7.1,-10.665), vec2(1.85,4.7), azure);
+        glow += windowShaft(eye.zyx, point.zyx, sun.zyx, vec3(25.55,7.9,5.735), vec2(2.05,4.45), ruby);
+    }
+    return glow * (.038 * inside * smoothstep(.01, .24, sun.y) * cloudSunlight());
+}
+
 vec3 fireLighting(vec3 normal)
 {
     vec3 light = vec3(0.0);
@@ -961,6 +1032,38 @@ vec3 fireLighting(vec3 normal)
             * fade * fade * (0.28 + 0.72 * facing) / (0.63 + 0.36 * distanceSquared);
     }
     return min(light, vec3(2.2, 0.88, 0.24));
+}
+
+// Fine grain stays in model space as the arms turn and the sleeves bend.
+vec3 handColour(vec3 n, vec3 light)
+{
+    vec3 p = vHandSurface.xyz;
+    vec3 view = normalize(-vPosition);
+    float weave = 1.0 - smoothstep(.00065, .0022, length(fwidth(p)));
+    vec2 grainUV = vec2(p.x + .72*p.y, p.z - .41*p.y);
+    float grain = groundNoise(grainUV * 370.0) - .5;
+    float mottling = groundNoise(grainUV * 78.0) - .5;
+    float gloss = max(dot(normalize(view + light), n), 0.0);
+    float diffuse = .32 + .68 * max(dot(n, light), 0.0);
+    float rim = pow(1.0 - clamp(dot(n, view), .0, 1.0), 3.0);
+    vec3 pigment = vMapColor;
+    int finish = int(vHandSurface.w + .5);
+    if (finish == 2) {
+        return pigment * (.28 + diffuse + .5 * rim + .26 * mottling)
+             + vec3(1.0, .75, .4) * pow(gloss, 32.0);
+    }
+    if (finish == 1) {
+        float wear = .31 * mottling + weave * .32 * grain;
+        return pigment * diffuse * (1.0 + wear) + vec3(.036 * pow(gloss, 18.0) + .016 * rim);
+    }
+    if (finish == 3) {
+        vec2 threads = sin(grainUV * 2450.0);
+        float nap = .15 * mottling + weave * (.3 * grain + .11 * threads.x * threads.y);
+        return pigment * diffuse * (1.0 + nap) + vec3(.024 * rim);
+    }
+    float skin = .4 + .6 * max(dot(n, light), 0.0);
+    return pigment * skin * (1.0 + .08 * mottling + .12 * weave * grain)
+         + vec3(1.0, .81, .68) * (.027 * pow(gloss, 16.0) + .032 * rim);
 }
 
 void main()
@@ -1041,11 +1144,11 @@ void main()
         return;
     }
     if (uGrassPass) {
-        // Both sides catch light. Keep the grass roots darker than the tips.
-        float sun = dot(normal, uSunDirection);
-        vec3 sunNormal = sun < 0.0 ? -normal : normal;
-        vec3 light = mapLighting(sunNormal, 0.36 + 0.64 * abs(sun), sunNormal);
-        fragColor = outdoorColor(displayColor(vMapColor * light * mix(0.50, 1.06, vUV.y)));
+        // PNG rows start at the top, but the vertex shader uses zero at the roots.
+        vec4 clump = texture(uBaseColor, vec2(vUV.x, 1.0 - vUV.y));
+        if (clump.a < .38) discard;
+        vec3 light = mapLighting(normal, .36 + .64 * max(dot(normal, uSunDirection), 0.0), normal);
+        fragColor = outdoorColor(displayColor(clump.rgb * vMapColor * light * mix(.68, 1.08, vUV.y)));
         return;
     }
 
@@ -1123,6 +1226,15 @@ void main()
             fragColor = outdoorColor(displayColor(albedo * groundTint * light));
             return;
         }
+        vec3 shafts = minsterShafts();
+        if (uMapTextureMode == MINSTER_GLASS) {
+            // Transmitted daylight keeps dark lead lines intact. Compress the brightest panes.
+            vec3 pigment = texture(uBaseColor, vUV).rgb * tint;
+            float daylight = smoothstep(.0, .28, uSunDirection.y);
+            vec3 transmitted = pigment * (.55 + daylight * (1.5 + 1.3 * cloudSunlight()));
+            fragColor = outdoorColor(displayColor(transmitted / (1.0 + transmitted) + shafts));
+            return;
+        }
         vec3 light = mapLighting(normal, max(dot(normal, uSunDirection), 0.0), normal) + fireLighting(normal);
         if (uMapTextureMode == DEVON_BANK) {
             float along = abs(normal.x) > abs(normal.z) ? vPosition.z : vPosition.x;
@@ -1144,7 +1256,7 @@ void main()
         }
         if (uMapTextureMode == UV_TEXTURE || uMapTextureMode == LIMESTONE || uMapTextureMode == TREE_BARK) {
             vec3 albedo = texture(uBaseColor, vUV).rgb * tint;
-            fragColor = outdoorColor(displayColor(albedo * light));
+            fragColor = outdoorColor(displayColor(albedo * light + shafts));
             return;
         }
         if (uMapTextureMode == GRASS_CLUMP) {
@@ -1183,7 +1295,7 @@ void main()
         else if (uMapTextureMode == CANVAS || uMapTextureMode == THATCH) {
             detail = fibreDetail(normal, uMapTextureMode == THATCH);
         }
-        fragColor = outdoorColor(tint * light * detail);
+        fragColor = outdoorColor(tint * light * detail + shafts);
         return;
     }
 
@@ -1191,7 +1303,7 @@ void main()
     vec3 lightDirection = normalize(vec3(-0.5, 0.7, 1.0));
     float brightness = 0.35 + 0.65 * max(dot(normal, lightDirection), 0.0);
     if (uHeldFist) {
-        fragColor = vec4(displayColor(vMapColor * brightness), 1.0);
+        fragColor = vec4(displayColor(handColour(normal, lightDirection)), 1.0);
         return;
     }
     if (uHeldShield) {

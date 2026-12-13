@@ -17,7 +17,7 @@ class FireLighting {
         float strength;
     };
 
-    std::vector<Light> lights;
+    std::vector<Light> lights, chandeliers;
     GLint countLocation = -1;
     GLint positionsLocation = -1;
     GLint directionsLocation = -1;

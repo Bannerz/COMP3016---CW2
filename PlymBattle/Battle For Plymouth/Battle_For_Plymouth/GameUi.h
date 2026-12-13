@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UiCanvas.h"
+#include "Campaign.h"
 
 #include <SDL3/SDL.h>
 
@@ -18,7 +19,12 @@ public:
     };
 
 private:
-    enum class Screen { Title, Play, Pause, Options, Map };
+    enum class Screen { Title, Play, Pause, Options, Map, Journal };
+    int page = 0;
+    float completionTime = 0;
+    std::string completion;
+    const char* serviceHint = "";
+    story::Campaign* campaign = nullptr;
     enum class MenuAction { Resume, NewGame, LoadGame, SaveGame, Map, Options, Title, Quit };
     struct Picture {
         GLuint texture = 0;
@@ -56,19 +62,21 @@ private:
     const char* questObjective = nullptr;
     const char* questMessage = nullptr;
     bool swordCarried = false;
-    bool stampCarried = false;
+    bool ironCarried = false;
     float health = 1.0f;
     float armourCondition = -1.0f;
     float shieldCondition = -1.0f;
     float damageFlash = 0.0f;
     int campBandits = 0;
     bool swordReady = false;
-    bool shieldQuestAvailable = false;
+
     bool shieldReady = false;
-    bool armourQuestAvailable = false;
+
     bool combatReady = false;
     bool meleeHit = false;
     bool targetLocked = false;
+    const char* stealth = nullptr;
+    bool surpriseHit = false;
     const char* guardFeedback = nullptr;
     const char* crimeStatus = nullptr;
     GLuint compassMarkerTexture = 0;
@@ -114,6 +122,15 @@ public:
     void create();
     void release();
     bool handle(const SDL_Event& event);
+    void showCompletion(const char* title) {
+        completion = std::string("Completed    ") + title;
+        completionTime = 5;
+    }
+    void updateStory(float dt, const char* service) {
+        completionTime -= dt;
+        serviceHint = service;
+    }
+    void bindCampaign(story::Campaign& state) { campaign = &state; }
     bool playing() const { return screen == Screen::Play; }
     bool mapVisible() const { return screen == Screen::Map; }
     bool titleVisible() const { return screen == Screen::Title || (screen == Screen::Options && optionsParent == Screen::Title); }
@@ -133,14 +150,18 @@ public:
     const TravelPoint* takeTravelRequest();
     void finishTravel(bool arrived);
     void updateFps(float elapsed);
+    void setSneakStatus(bool low, bool blocked, const char* status, bool bonus) {
+        stealth = blocked ? "Low ceiling" : low ? status : nullptr;
+        surpriseHit = bonus;
+    }
     void setInteractionPrompt(const char* prompt) { interactionPrompt = prompt; }
-    void setShieldStatus(bool available, float condition, bool equipped) {
-        shieldQuestAvailable = available;
+    void setShieldStatus(float condition, bool equipped) {
+
         shieldCondition = condition;
         shieldReady = equipped;
     }
-    void setArmourStatus(bool questAvailable, float condition) {
-        armourQuestAvailable = questAvailable;
+    void setArmourStatus(float condition) {
+
         armourCondition = condition;
     }
 
@@ -151,11 +172,11 @@ public:
         questMarkerZ = z;
     }
 
-    void setQuestStatus(const char* objective, const char* message, bool hasSword, bool hasStamp) {
+    void setQuestStatus(const char* objective, const char* message, bool hasSword, bool hasIron) {
         questObjective = objective;
         questMessage = message;
         swordCarried = hasSword;
-        stampCarried = hasStamp;
+        ironCarried = hasIron;
     }
     void setCombatStatus(float healthFraction, float damageFeedback, int remaining, bool onFoot, bool drawn,
         bool hit, bool locked, const char* guardMessage, const char* wantedMessage) {

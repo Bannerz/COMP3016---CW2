@@ -1,0 +1,51 @@
+// Run from the repository root with the exported world and PhysX available.
+#include "Campaign.h"
+#include "PlayerPhysics.h"
+#include <cstdio>
+
+int main() {
+    PlayerPhysics player;
+    if (!player.start("assets/world/terrain.bin","assets/world/colliders.bin","assets/world/interiors.bin")) return 1;
+    int tested=0, failures=0;
+    for (auto& q : story::book) for (auto& step : q.steps) {
+        const auto p = step.place;
+        float y = 0;
+        bool ground = player.sampleStandingGround(p.x,p.z,y);
+        bool fits = ground && player.trySetFeet({p.x,y+0.15f,p.z},0.65f);
+        int space = 0;
+        if (step.enemies && fits) {
+            for (int i=0;i<8;++i) {
+                float x=p.x+3*std::sin(i*0.785398f), z=p.z+3*std::cos(i*0.785398f), h=0;
+                if (player.sampleStandingGround(x,z,h) && std::abs(h-y)<2 &&
+                    player.clearMeleePath({p.x,y+1.3f,p.z},{x,h+1.3f,z})) ++space;
+            }
+        }
+        if (!fits || space<step.enemies) {
+            std::printf("Check %s (%g, %g), ground %d, fits %d, spaces %d\n",step.task,p.x,p.z,ground,fits,space);
+            ++failures;
+        }
+        ++tested;
+    }
+    std::printf("Tested %d objectives, %d failures\n",tested,failures);
+    // Verify the live capsule fits under a beam, keeps its feet in place,
+    // and stands automatically after leaving the obstruction.
+    float y=0;
+    const auto farm=story::farm;
+    if (!player.sampleStandingGround(farm.x,farm.z,y) ||
+        !player.trySetFeet({farm.x,y+0.10f,farm.z},0.65f)) return 2;
+    for (int i=0;i<20;++i) player.update(0,0,false,0.016f);
+    const auto before=player.feet();
+    player.updateStance(true,0.08f);
+    if (player.eyeHeight()>=1.65f || player.eyeHeight()<=1.02f) return 3;
+    player.updateStance(true,0.15f);
+    if (!player.sneaking() || std::abs(before.y-player.feet().y)>0.001) return 4;
+    if (!player.addStaticBox({farm.x,y+1.4f,farm.z},{0.65f,0.1f,0.65f})) return 5;
+    player.updateStance(false,0.3f);
+    player.update(0,0,true,0.016f);
+    if (!player.needsHeadroom() || !player.sneaking() || !player.isGrounded()) return 6;
+    for (int i=0;i<80;++i) player.update(1.65f,0,false,0.016f);
+    player.updateStance(false,0.3f);
+    if (player.crouched() || player.needsHeadroom() || player.eyeHeight()!=1.65f) return 7;
+    std::puts("Crouch and automatic standing passed");
+    return failures != 0;
+}

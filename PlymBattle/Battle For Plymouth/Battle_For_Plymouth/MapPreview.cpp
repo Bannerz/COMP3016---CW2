@@ -517,6 +517,8 @@ bool MapPreview::upload(const aiScene* scene,
             if (name.find("Tree bark |") == 0) mode = TreeBark;
             if (name.find("Plymouth terrain | painted ground") == 0) mode = PaintedGround;
             if (relief) mode = TerrainReliefGround;
+            // The outer glazing and tower tracery share the same texture atlases.
+            if (meshName.find("Leaded stained glass | interior faces") == 0) mode = MinsterGlass;
             if (name.find("Hoe limestone |") == 0) mode = Limestone;
             mesh.surface = {texture, mode};
             ++authoredMeshes;
