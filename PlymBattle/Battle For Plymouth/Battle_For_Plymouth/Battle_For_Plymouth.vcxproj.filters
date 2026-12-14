@@ -28,6 +28,9 @@
     <ClInclude Include="CampaignData.inc">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="LookTarget.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="CampaignScene.h">
       <Filter>Header Files</Filter>
     </ClInclude>

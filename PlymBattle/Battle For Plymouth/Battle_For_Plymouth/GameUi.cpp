@@ -61,6 +61,12 @@ struct Layout {
     UiRect rect(UiRect r) const { return {x + r.x * scale, y + r.y * scale, r.w * scale, r.h * scale}; }
 };
 
+constexpr UiRect inventoryAction{59,460,214,39}, inventoryClose{760,460,136,39};
+UiRect inventoryRow(int i) {
+    return {54,152.f+(i%3)*31+(story::goods[i].price ? 144 : 0),283,26};
+}
+UiRect destinationRow(int i) { return {540,130.f+38*i,377,34}; }
+
 UiRect replyRect(int index,int count) {
     return {505,468.f-41.f*(count-index),403,38};
 }
@@ -386,6 +392,27 @@ bool GameUi::handle(const SDL_Event& event)
         return true;
     }
     if (screen == Screen::Inventory) {
+        if (event.type==SDL_EVENT_MOUSE_WHEEL) {
+            const float amount=event.wheel.y*(event.wheel.direction==SDL_MOUSEWHEEL_FLIPPED ? -1 : 1);
+            if (amount!=0) {
+                selected=(selected+story::StackCount+(amount>0 ? -1 : 1))%story::StackCount;
+                inventoryNotice.clear();
+            }
+        } else if (event.type==SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button==SDL_BUTTON_LEFT) {
+            int w,h;
+            if (!SDL_GetWindowSize(window,&w,&h) || w<1 || h<1) return true;
+            const Layout layout{float(w),float(h)};
+            const auto clicked=[&](UiRect r) { return layout.rect(r).contains(event.button.x,event.button.y); };
+            if (clicked(inventoryClose)) change(Screen::Play);
+            else if (clicked(inventoryAction)) requestedItem=selected;
+            else for (int i=0;i<story::StackCount;++i) {
+                if (!clicked(inventoryRow(i))) continue;
+                if (event.button.clicks==2 && selected==i) requestedItem=i;
+                selected=i;
+                inventoryNotice.clear();
+                break;
+            }
+        }
         if (!key) return true;
         switch (event.key.scancode) {
         case SDL_SCANCODE_UP:
@@ -529,7 +556,16 @@ void GameUi::handleMap(const SDL_Event& event)
         switch (event.key.scancode) {
         case SDL_SCANCODE_ESCAPE:
         case SDL_SCANCODE_M: change(mapParent); return;
+        case SDL_SCANCODE_UP:
+        case SDL_SCANCODE_DOWN: {
+            const bool up=event.key.scancode==SDL_SCANCODE_UP;
+            if (mapSelection<0) mapSelection=up ? travelCount-1 : 0;
+            else mapSelection=(mapSelection+(up ? travelCount-1 : 1))%travelCount;
+            travelFailed=false;
+            return;
+        }
         case SDL_SCANCODE_E:
+        case SDL_SCANCODE_RETURN:
             requestTravel();
             return;
         default: return;
@@ -564,7 +600,14 @@ void GameUi::handleMap(const SDL_Event& event)
         } else if (event.button.button == SDL_BUTTON_LEFT) {
             if (closeMap.contains(x, y)) {
                 change(mapParent);
-            } else if (onMap) {
+            } else if (!onMap) {
+                for (int i=0;i<travelCount;++i) if (destinationRow(i).contains(x,y)) {
+                    mapSelection=i;
+                    travelFailed=false;
+                    if (event.button.clicks==2) requestTravel();
+                    break;
+                }
+            } else {
                 const UiRect image = mapImageRect();
                 for (int i = 0; i < travelCount; ++i) {
                     const auto& point = travelPoints[i];
@@ -708,51 +751,13 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
     else fill(closeMap, panel);
     text("Close  M", 873, 63, 19, gold);
     fill({537, 92, 383, 1}, border);
-    text("Inventory", 728, 112, 25, gold);
-    constexpr float slotSize = 60;
-    constexpr float slotGap = 8;
-    for (int row = 0; row < 3; ++row) {
-        for (int column = 0; column < 5; ++column) {
-            const float x = 558 + column * (slotSize + slotGap);
-            const float y = 140 + row * (slotSize + slotGap);
-            fill({x, y, slotSize, slotSize}, panel);
-            fill({x, y, slotSize, 1}, border);
-            fill({x, y + slotSize - 1, slotSize, 1}, border);
-            fill({x, y, 1, slotSize}, border);
-            fill({x + slotSize - 1, y, 1, slotSize}, border);
-        }
+    text("Destinations",728,111,21,gold);
+    for (int i=0;i<travelCount;++i) {
+        const auto row=destinationRow(i);
+        if (mapSelection==i) fill(row,{.33f,.24f,.14f,.92f});
+        text(std::to_string(i+1),566,row.y+17,17,gold);
+        text(travelPoints[i].name,738,row.y+17,18,mapSelection==i ? gold : muted);
     }
-    if (swordCarried) text("Sword", 588, 170, 16, gold);
-    if (ironCarried) text("Iron", 656, 170, 16, gold);
-    if (campaign && campaign->progress[story::Iron]>=2 && campaign->progress[story::Stranger]<3) text("Coin", 860, 170, 16, gold);
-    if (campaign) {
-        if (campaign->fishOrder) text("Fish",588,238,16,gold);
-        if (campaign->lined) text("Lining",656,238,16,gold);
-        if (campaign->blessed) text("Blessed",724,238,14,gold);
-        if (campaign->bag.food()) text("Food "+std::to_string(campaign->bag.food()),792,238,14,gold);
-        if (campaign->pennies) text(std::to_string(campaign->pennies)+"d",860,238,16,gold);
-    }
-    if (campaign) {
-        const auto& items=campaign->bag.items;
-        const char* labels[]={"Bread","Fish","Meat","Loot","Quest"};
-        const int counts[]={items[story::Bread],items[story::SmokedFish],items[story::Meat],
-            items[story::Buckle]+items[story::Brooch]+items[story::SilverCup],int(campaign->questItems().size())};
-        for (int i=0;i<5;++i) if (counts[i]) {
-            text(labels[i],588+i*68,296,15,gold);
-            text(std::to_string(counts[i]),588+i*68,317,14,muted);
-        }
-    }
-    const auto equipmentSlot = [&](const char* name, float condition, float x) {
-        if (condition < 0.0f) return;
-        text(name, x, 160, 16, gold);
-        const auto status = condition > 0.0f
-            ? std::to_string(std::max(1, static_cast<int>(std::lround(condition * 100.0f)))) + "%"
-            : "Broken";
-        text(status, x, 181, 13, muted);
-    };
-    equipmentSlot("Shield", shieldCondition, 724);
-    equipmentSlot("Armour", armourCondition, 792);
-
     if (questObjective) text(questObjective, 268, 523, 15, gold);
     fill({537, 369, 383, 1}, border);
     text("Selected destination", 728, 391, 17, muted);
@@ -763,9 +768,9 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
             text(travelFailed ? "Arrival blocked. Choose another marker." : "Fast travel unavailable",
                 728, 474, 15, gold);
         else
-            text("Press E or double-click marker to travel", 728, 474, 15, muted);
+            text("Press E or double-click to travel", 728, 474, 15, muted);
     } else {
-        text("Click a marker, then press E or double-click it", 728, 429, 15, muted);
+        text("Select a destination or a numbered pin", 728, 429, 15, muted);
     }
     if (compassMarkerTexture)
         canvas.imageRotated(layout.rect({546, 485, 16, 16}), compassMarkerTexture, 1, -yaw);
@@ -937,6 +942,11 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             }
             if (guardFeedback)
                 canvas.text(guardFeedback, centreX, centreY + 25 * scale, 17 * scale, gold);
+            else if (!personName.empty()) {
+                const float y = centreY + 24 * scale;
+                canvas.text(personName, centreX, y + scale, 17 * scale, panel);
+                canvas.text(personName, centreX, y, 17 * scale, {1,.88f,.66f,1});
+            }
         }
         if (interactionPrompt) {
             constexpr float promptWidth = 190;
@@ -986,8 +996,9 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         text("Valuables",201,276,21,gold);
         for (int i=0;i<story::StackCount;++i) {
             const auto& item=story::goods[i];
-            const float y=165+(i%3)*31+(item.price ? 144 : 0);
-            if (i==selected) fill({54,y-13,283,26},{.33f,.24f,.14f,.92f});
+            const auto row=inventoryRow(i);
+            const float y=row.y+row.h/2;
+            if (i==selected) fill(row,{.33f,.24f,.14f,.92f});
             const auto colour = i==selected || bag.items[i] ? gold : muted;
             text(item.name,133,y,16,colour);
             text("x"+std::to_string(bag.items[i]),224,y,16,colour);
@@ -1017,15 +1028,21 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         if (held.empty()) text("No items carried",771,165,16,muted);
         for (std::size_t i=0;i<held.size();++i)
             text(held[i],771,164+23*float(i),16,gold);
-        text("Kept for their quests",771,416,15,muted);
+        if (state.blessed) text("Blessing active",771,396,15,gold);
+        if (state.lined) text("Armour lined",771,416,15,gold);
         fill({53,445,854,1},border);
         const bool food = story::goods[selected].healing>0;
         const bool market = story::nearby(state,worldX,worldZ)==story::Trade;
-        const char* action = !bag.items[selected] ? "None carried" : food ?
-            (health<1 ? "E  Eat one" : "Health is full") :
-            (market ? "E  Sell one to Nell" : "Visit Nell at the market to sell");
-        text(inventoryNotice.empty() ? action : inventoryNotice,480,465,17,gold);
-        text("Up / Down  Select       H  Quick eat in play       I or Esc  Close",480,493,16,muted);
+        const bool enabled=bag.items[selected]>0 && (food ? health<1 : market);
+        const auto button=[&](UiRect r,const char* caption,bool available) {
+            drawMenuPlate(layout.rect(r),layout.scale,15);
+            text(caption,r.x+r.w/2,r.y+r.h/2,17,available ? gold : muted);
+        };
+        button(inventoryAction,food ? "Eat one   E" : "Sell one   E",enabled);
+        button(inventoryClose,"Close   I",true);
+        const char* hint=!bag.items[selected] ? "None carried" : enabled ? "Double-click an item to use it" :
+            food ? "Health is full" : "Visit Nell at the market to sell";
+        text(inventoryNotice.empty() ? hint : inventoryNotice,516,479,16,muted);
         canvas.end();
         return;
     }

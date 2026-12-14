@@ -33,6 +33,24 @@ int main(int argc, char** argv) {
         assert(loaded.campaign.pennies==27 && loaded.campaign.bag.items[story::Bread]==4);
         assert(loaded.campaign.bag.wait[story::Grooming]==0);
     }
+    // The old Watch steps after the strap shift by one, including an active fight.
+    for (int index=0;index<=6;++index) {
+        story::Campaign old;
+        old.progress[story::Iron]=3;
+        old.progress[story::Watch]=index;
+        old.current=old.tracked=index==6 ? story::Colours : story::Watch;
+        old.fighting=index==3;
+        std::ostringstream data;
+        data<<"PLYMOUTH 7 0 0 0 0 0 0 1 1 150 3 1 0 50 50 0 0 0 0 0 0 0 ";
+        old.write(data);
+        data<<"0\n";
+        const auto bytes=data.str();
+        assert(SDL_SaveFile(path.c_str(),bytes.data(),bytes.size()));
+        assert(GameSave::read(path,loaded));
+        assert(loaded.campaign.progress[story::Watch]==index+(index>=2));
+        assert(loaded.campaign.watchAmbush()==(index==3));
+        assert(loaded.campaign.fighting==(index==3));
+    }
     story::serve(saved.campaign,story::Stable);
     saved.campaign.bag.tick(599);
     saved.campaign.bag.items[story::SmokedFish]=3;

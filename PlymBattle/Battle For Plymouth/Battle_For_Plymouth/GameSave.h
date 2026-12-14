@@ -65,7 +65,7 @@ struct GameSave {
         std::string magic;
         int version = 0;
         GameSave next;
-        if (!(data >> magic >> version) || magic != "PLYMOUTH" || version < 1 || version > 7 ||
+        if (!(data >> magic >> version) || magic != "PLYMOUTH" || version < 1 || version > 8 ||
             !(data >> next.x >> next.y >> next.z >> next.yaw >> next.pitch >> next.flying
                 >> next.health >> next.stamina >> next.smithHealth >> next.questStage
                 >> next.swordBorrowed >> next.swordDrawn)) return false;
@@ -79,7 +79,7 @@ struct GameSave {
             next.shieldCondition = 1.0f;
         }
         if (version >= 5) {
-            if (!next.campaign.read(data,version<7)) return false;
+            if (!next.campaign.read(data,version<7,version<8)) return false;
         } else {
             // Legacy failed saves can resume with the smith alive.
             if (next.questStage == 4) next.questStage = next.swordBorrowed ? 1 : 0;
@@ -99,7 +99,7 @@ struct GameSave {
         std::ostringstream data;
         data.imbue(std::locale::classic());
         data << std::setprecision(std::numeric_limits<float>::max_digits10)
-            << "PLYMOUTH 7\n" << x << ' ' << y << ' ' << z << ' ' << yaw << ' ' << pitch << ' ' << flying
+            << "PLYMOUTH 8\n" << x << ' ' << y << ' ' << z << ' ' << yaw << ' ' << pitch << ' ' << flying
             << '\n' << health << ' ' << stamina << ' ' << smithHealth << ' ' << questStage
             << ' ' << swordBorrowed << ' ' << swordDrawn << '\n';
         for (const float value : banditHealth) data << value << ' ';

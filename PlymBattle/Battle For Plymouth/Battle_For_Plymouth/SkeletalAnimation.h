@@ -17,6 +17,7 @@ struct NpcActionPose {
     float recoilTime = 0.0f;
     bool leftPunch = false;
     aiVector3D recoil;
+    bool injured = false;
 };
 
 class SkeletalAnimation {
@@ -66,6 +67,9 @@ private:
         unsigned hand = missingJoint;
     };
     std::array<Arm, 2> arms;
+    struct Leg { unsigned hip, knee, ankle, toe; };
+    std::array<Leg, 2> legs{};
+    unsigned pelvis = missingJoint;
     unsigned chest = missingJoint;
     unsigned head = missingJoint;
     std::array<unsigned, RagdollRig::partCount> ragdollStart{};
@@ -137,6 +141,34 @@ private:
         return aiQuaternion(w, axis.x, axis.y, axis.z).Normalize();
     }
 
+    // Work in the imported skeleton's world axes, before the actor's yaw.
+    // Keep the idle breathing, but seat the pelvis and brace the injured leg.
+    void poseInjured() {
+        if (pelvis == missingJoint) return;
+        const auto aim = [&](unsigned a, unsigned b, aiVector3D direction) {
+            if (a != missingJoint && b != missingJoint)
+                rotateBranch(a,aimRotation(jointPosition(b)-jointPosition(a),direction));
+        };
+        rotateBranch(chest, aiQuaternion(aiVector3D(1,0,0),-.225f));
+        rotateBranch(head, aiQuaternion(aiVector3D(1,0,0),.40f));
+        for (int i=0;i<2;++i) {
+            const auto& leg=legs[i];
+            const float side=i ? 1.f : -1.f;
+            aim(leg.hip,leg.knee,{side*.18f,i ? .64f : -.01f,1});
+            aim(leg.knee,leg.ankle,{side*.10f,i ? -.65f : -.085f,1});
+            aim(leg.ankle,leg.toe,{side*.18f,i ? -.4f : .92f,i ? 1.f : .36f});
+            const auto& arm=arms[i];
+            aim(arm.shoulder,arm.elbow,{side*.42f,-1,i ? .52f : .85f});
+            aim(arm.elbow,arm.hand,{i ? -.20f : .22f,i ? -.13f : -.94f,1});
+        }
+        const auto shift=aiVector3D(0,.21f,0)-jointPosition(pelvis);
+        for (auto& joint:globals) {
+            joint.a4+=shift.x;
+            joint.b4+=shift.y;
+            joint.c4+=shift.z;
+        }
+    }
+
     void posePunch(const Arm& arm, float side, float blend, float reach)
     {
         if (arm.shoulder == missingJoint || arm.elbow == missingJoint || arm.hand == missingJoint) return;
@@ -183,6 +215,9 @@ public:
         };
         arms[0] = {nodeIndex("Upperarm_R"), nodeIndex("Lowerarm_R"), nodeIndex("Hand_R")};
         arms[1] = {nodeIndex("Upperarm_L"), nodeIndex("Lowerarm_L"), nodeIndex("Hand_L")};
+        pelvis = nodeIndex("Pelvis");
+        legs[0] = {nodeIndex("Thigh_R"),nodeIndex("Calf_R"),nodeIndex("Foot_R"),nodeIndex("Ball_R")};
+        legs[1] = {nodeIndex("Thigh_L"),nodeIndex("Calf_L"),nodeIndex("Foot_L"),nodeIndex("Ball_L")};
         chest = nodeIndex("Spine_01");
         head = nodeIndex("Head");
         for (const auto& named : names) {
@@ -388,6 +423,7 @@ public:
             rotateBranch(chest, roll * pitch);
             rotateBranch(head, aiQuaternion(aiVector3D(0, 1, 0), 0.36f * action.recoil.x) * pitch);
         }
+        if (action.injured) poseInjured();
         for (unsigned i = 0; i < joints.size(); ++i) {
             const Joint& joint = joints[i];
             palette[i] = inverseMesh * globals[joint.node] * joint.inverseBind;

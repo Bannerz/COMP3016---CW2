@@ -1,8 +1,9 @@
 // World X/Z in metres. Use the street side of entrances for outdoor conversations.
-inline constexpr Point smith{-281,135}, camp{-484,90}, farm{-560,-212}, shield{-565,-220},
+inline constexpr Point smith{-281,135}, camp{-484,90}, farm{-560,-212}, shield{-578.32f,-234}, lantern{-578,-248}, lane{-576.5f,-234},
     castle{223,550}, yard{202,536}, church{-81,123}, nave{-81,116}, green{-80,73},
     mill{-663,-705}, wind{200,-1103}, fish{302,507}, inn{211,430}, market{-52,46},
     quay{263,134}, hoe{-195,732}, stable{-584,-263}, barn{-541,-261}, wood{-343,96};
+inline constexpr Point watchTrail[]={stable,{-581,-257},lantern,{-576.7f,-241},{-576.9f,-237},{-577.6f,-234}};
 inline const std::array<Quest, Count> book{{
     {1,"Blood and Iron","Will, harbour smith","A stolen load of iron and a sword on loan.",{
         {smith,"Speak to Will at the Harbour Smithy","Will: Take my sword. Follow the red marks west and get my iron back."},
@@ -10,9 +11,10 @@ inline const std::array<Quest, Count> book{{
         {smith,"Return the stolen iron to Will","Will: Keep the blade and that coin. Who pays thieves in fresh silver?",Deliver}}},
     {1,"The Fallen Watchman","Joan, Brookfield","A watchman is overdue on the farm patrol.",{
         spoken("Has the patrol come past the barn?",{barn,"Ask at Brookfield barn about the patrol","Joan: Kit never misses supper. Try the lane by the stable."}),
-        {stable,"Examine the torn strap by the stable","A watch buckle. Blood on the grass leads towards the lane.",Inspect},
-        spoken("Kit! What happened to you?",{shield,"Find Kit by the broken shield strap","Kit: Leg's gone under me. Two of them followed me here."}),
-        {farm,"Drive off Kit's pursuers","The lane is clear. Recover Kit's shield.",Fight,2},
+        {stable,"Examine the torn strap by the stable","A broken watch buckle. Bloody boot prints lead towards a lantern.",Inspect},
+        {lantern,"Follow the tracks to the dropped lantern","Kit's initials on the brass. The blood trail bends round the side of the house.",Inspect},
+        spoken("Kit! What happened to you?",{shield,"Follow the blood trail to Kit","Kit: My leg's gone. Look out! Two men coming up the lane!"}),
+        {lane,"Drive off Kit's pursuers","The lane is clear. Recover Kit's shield.",Fight,2},
         {shield,"Recover the watchman's shield","Kit: Take my shield. Fetch Joan and her cart, would you?",Shield},
         spoken("Kit's hurt. Can you send a cart?",{barn,"Send Joan's cart for Kit","Joan: I'll see him home. The captain shall hear who found him.",Deliver})},3},
     {1,"Earn Your Colours","Captain Rous","Prove yourself to the auxiliary watch.",{

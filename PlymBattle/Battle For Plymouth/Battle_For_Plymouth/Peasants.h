@@ -19,6 +19,7 @@ class Peasants {
 
     struct SpawnPoint {
         aiVector3D location;
+        std::string name;
         bool occupied = false;
         float health = 90.0f;
     };
@@ -88,6 +89,15 @@ public:
             if (person.spawn != noSpawn) visitor(person.fighter, false);
     }
 
+    template<class Visitor>
+    void visitResidents(const Visitor& visit) const {
+        if (smithLoaded() && smithAlive()) visit(smith.position,"Will");
+        for (const auto& person : townsfolk) {
+            if (person.spawn == noSpawn || person.fighter.health <= 0 || !person.fighter.actor.count) continue;
+            visit(person.fighter.position,spawnPoints[person.spawn].name.c_str());
+        }
+    }
+
     void provoke(NpcCombatant& npc) {
         if (npc.health <= 0.0f || npc.reaction != NpcCombatant::Reaction::Peaceful) return;
         npc.reaction = PeasantBrain::random(random, 0.0f, 1.0f) < 0.45f ?
@@ -131,7 +141,20 @@ inline void Peasants::load(MapPreview& map, const PlayerPhysics& player)
             std::fprintf(stderr, "Invalid settlement spawn point on line %u\n", number);
             continue;
         }
-        spawnPoints.push_back({{x, 0.0f, z}});
+        // Residents keep their names when their home acquires a new actor slot.
+        static constexpr const char* given[] = {
+            "Avery","Morgan","Rowan","Ellis","Marion","Francis","Perry","Robin",
+            "Aubrey","Hester","Nicholas","Hilary","Clem","Jory","Kit","Giles",
+            "Thomas","Edith","Margery","Walter","Beatrice","Edmund","John","Mary",
+            "Rose","Gilbert","Alice","Peter","Simon","Matilda","William","Geoffrey"
+        };
+        static constexpr const char* family[] = {
+            "Rowe","Webb","Fry","Goodwin","Hale","Pike","Baker","Cole",
+            "Dyer","Marsh","Reed","Ward","Prowse","Drake","Wren","Brook"
+        };
+        const auto id = spawnPoints.size();
+        const auto surname = (id * 7 + id / std::size(given)) % std::size(family);
+        spawnPoints.push_back({{x, 0.0f, z}, std::string(given[id % std::size(given)]) + " " + family[surname]});
     }
     if (spawnPoints.empty()) return;
 

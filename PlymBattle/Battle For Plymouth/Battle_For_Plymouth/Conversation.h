@@ -112,6 +112,8 @@ inline Conversation conversation(const Campaign& c, bool quest, Service service,
             menu.name="Volunteers";
             menu.speech="We're ready. Where do you want us?";
         }
+        if (c.target()==Watch && menu.name=="Kit")
+            menu.speech="Over here… I can't stand. Did Joan send you?";
         if (menu.name=="Rous") {
             menu.service=service=None;
             menu.speech=c.target()==Battle ? "We're holding the gate. What of the church?" : "What news do you bring?";

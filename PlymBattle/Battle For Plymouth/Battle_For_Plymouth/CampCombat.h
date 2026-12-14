@@ -69,6 +69,7 @@ class CampCombat {
     MapPreview::AnimatedActor instructor{};
     bool practice = false;
     bool wave = false;
+    bool pursuingKit = false;
     float armourCondition = 0.0f;
     float shieldCondition = 0.0f;
     float swingElapsed = 0.0f;
@@ -118,7 +119,7 @@ public:
     void setLining(bool enabled) { lined=enabled; }
     void heal(float points) { health = std::min(100.f, health + points); }
     bool startWave(const aiVector3D& centre, const std::array<float,4>& strength,
-        bool training, const PlayerPhysics& player, MapPreview& map);
+        bool training, const PlayerPhysics& player, MapPreview& map, bool ambush=false);
     void endWave(MapPreview& map);
     void load(MapPreview& map, const PlayerPhysics& player);
     void loadTownGuards(MapPreview& map, const PlayerPhysics& player);
@@ -126,6 +127,16 @@ public:
     void visitCombatants(const Visitor& visitor) const {
         for (const auto& bandit : bandits) visitor(bandit);
         for (const auto& post : townGuards) visitor(post.fighter);
+    }
+    template<class Visitor>
+    void visitFighters(const Visitor& visit) const {
+        const auto living = [&](const NpcCombatant& npc, const char* name) {
+            if (npc.actor.count && npc.health > 0) visit(npc.position,name);
+        };
+        for (const auto& npc : bandits)
+            living(npc, practice ? "Sparring partner" : wave && !pursuingKit ? "Raider" : "Bandit");
+        for (const auto& post : townGuards) living(post.fighter,"Town guard");
+        for (const auto& ally : reserve) living(ally,"Watchman");
     }
     const char* crimeStatus() const;
     void startSwing(PlayerLocomotion& locomotion, bool withSword);

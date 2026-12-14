@@ -79,6 +79,9 @@ struct Campaign {
         const int id = target();
         return open(id) ? &book[id].steps[progress[id]] : nullptr;
     }
+    bool watchAmbush() const {
+        return target()==Watch && objective() && objective()->action==Fight;
+    }
     bool track(int id) {
         if (fighting || !open(id)) return false;
         tracked = id;
@@ -199,12 +202,17 @@ struct Campaign {
         out << '\n';
         bag.write(out);
     }
-    bool read(std::istream& in, bool legacy=false) {
+    bool read(std::istream& in, bool legacy=false, bool beforeLantern=false) {
         bag = {};
         if (!(in >> current >> tracked >> pennies)) return false;
         if (legacy && !(in >> bag.items[Bread])) return false;
         if (!(in >> choices >> fighting >> blessed >> lined >> fishOrder)) return false;
         for (int& n:progress) if (!(in >> n)) return false;
+        // Versions 5-7 had no lantern inspection between the strap and Kit.
+        if (beforeLantern && progress[Watch]>=2) {
+            if (progress[Watch]>=size(Watch)) return false;
+            ++progress[Watch];
+        }
         if (!legacy && !bag.read(in)) return false;
         return valid();
     }

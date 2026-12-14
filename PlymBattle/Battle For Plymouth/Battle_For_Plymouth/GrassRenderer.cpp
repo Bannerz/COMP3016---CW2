@@ -1,8 +1,26 @@
 #define GLEW_STATIC
 
 #include "GrassRenderer.h"
+#include <filesystem>
 #include "FieldCrops.h"
 #include "SmithyTrail.h"
+#include "Campaign.h"
+
+namespace {
+// Keep a narrow worn strip along the patrol route so the clues remain visible.
+bool onWatchTrail(float x,float z) {
+    if (x < -585 || x > -575 || z < -264 || z > -233) return false;
+    const auto& route=story::watchTrail;
+    for (std::size_t i=1;i<std::size(route);++i) {
+        const auto a=route[i-1], b=route[i];
+        const float dx=b.x-a.x, dz=b.z-a.z;
+        const float t=std::clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0.f,1.f);
+        const float sx=x-a.x-t*dx, sz=z-a.z-t*dz;
+        if (sx*sx+sz*sz < .24f) return true;
+    }
+    return false;
+}
+}
 
 void GrassRenderer::Mesh::create(const Profile& profile, int planes)
 {
@@ -117,7 +135,7 @@ void GrassRenderer::populate(const PlayerPhysics& player, int chunkX, int chunkZ
             const float originalPath = density(x, z, pathMask);
             const float trailWear = trail ? trail->wear(x, z) : 0.0f;
             const float painted = density(x, z, mask) * (1.0f - std::max(originalPath, trailWear));
-            if (painted <= 0.0f) continue;
+            if (painted <= 0.0f || onWatchTrail(x,z)) continue;
             if (fields && fields->covers(x, z)) continue;
             const float shaded = density(x, z, woodlandMask) * std::min(painted * 5.0f, 1.0f);
             // The grass mask still controls paths, yards and footprints in town.
@@ -187,7 +205,7 @@ void GrassRenderer::load(const wchar_t* path, const PlayerPhysics& player, const
     mask = MapTextures{}.loadDensityPng(path);
     if (mask.pixels.empty()) return;
     if (woodlandPath) woodlandMask = MapTextures{}.loadDensityPng(woodlandPath);
-    if (paths && std::ifstream(paths).good()) pathMask = MapTextures{}.loadDensityPng(paths);
+    if (paths && std::ifstream(std::filesystem::path(paths)).good()) pathMask = MapTextures{}.loadDensityPng(paths);
     const float pixelWidth = (terrain.maximum.x - terrain.minimum.x) / mask.width;
     const float pixelDepth = (terrain.maximum.z - terrain.minimum.z) / mask.height;
     for (unsigned row = 0; row < mask.height; ++row) {

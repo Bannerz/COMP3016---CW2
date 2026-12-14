@@ -66,12 +66,12 @@ private:
     float seconds = 0;
     unsigned frames = 0;
     std::string settingsPath;
+    std::string personName;
     const char* interactionPrompt = nullptr;
     const char* questObjective = nullptr;
     std::vector<std::string> messageLines;
     const char* questMessage = nullptr;
     bool swordCarried = false;
-    bool ironCarried = false;
     float health = 1.0f;
     float armourCondition = -1.0f;
     float shieldCondition = -1.0f;
@@ -181,6 +181,7 @@ public:
         eye = detected ? UiCanvas::Eye::Open : searching ? UiCanvas::Eye::Half : UiCanvas::Eye::Closed;
         surpriseHit = bonus;
     }
+    void setPersonName(const char* name) { personName = name; }
     void setInteractionPrompt(const char* prompt, bool talk=false) {
         interactionPrompt = prompt;
         talkPrompt = talk;
@@ -216,14 +217,13 @@ public:
         questMarkerZ = z;
     }
 
-    void setQuestStatus(const char* objective, const char* message, bool hasSword, bool hasIron) {
+    void setQuestStatus(const char* objective, const char* message, bool hasSword) {
         questObjective = objective;
         if (questMessage != message) {
             questMessage = message;
             messageLines = story::wrapSpeech(message ? message : "", 46);
         }
         swordCarried = hasSword;
-        ironCarried = hasIron;
     }
     void setCombatStatus(float healthFraction, float damageFeedback, int remaining, bool onFoot, bool drawn,
         bool hit, bool locked, const char* guardMessage, const char* wantedMessage) {

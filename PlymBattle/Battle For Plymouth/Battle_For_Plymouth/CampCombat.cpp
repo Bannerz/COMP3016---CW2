@@ -815,16 +815,17 @@ void CampCombat::endWave(MapPreview& map)
         map.setActorActive(ally.actor,false);
     }
     if (practice && instructor.count) std::swap(instructor,bandits.front().actor);
-    practice = wave = false;
+    practice = wave = pursuingKit = false;
     detected = false;
     cancelSwing();
     focusedActor = noFocusedActor;
 }
 
 bool CampCombat::startWave(const aiVector3D& centre, const std::array<float,4>& strength,
-    bool training, const PlayerPhysics& player, MapPreview& map)
+    bool training, const PlayerPhysics& player, MapPreview& map, bool ambush)
 {
     endWave(map);
+    pursuingKit = ambush;
     if (training && instructor.count && bandits.front().actor.count) {
         std::swap(instructor,bandits.front().actor);
         practice = true;
@@ -833,12 +834,15 @@ bool CampCombat::startWave(const aiVector3D& centre, const std::array<float,4>& 
     for (float hp : strength) {
         if (hp <= 0) continue;
         while (slot < int(bandits.size()) && !bandits[slot].actor.count) ++slot;
-        if (slot == int(bandits.size())) break;
+        if (slot == int(bandits.size())) { endWave(map); return false; }
         auto& npc = bandits[slot];
         bool placed = false;
         for (int attempt=0; attempt<48; ++attempt) {
-            const float angle = slot*1.5707963f + attempt*0.3926991f;
-            const float radius = 3.f + (attempt/16)*1.25f;
+            // Kit faces east. Approach along the open lane beyond the player,
+            // keeping both men out of the house behind him.
+            const float angle = ambush ? 1.57f + (slot%2 ? .37f : -.37f) + ((attempt%16)-7)*.052f :
+                slot*1.5707963f + attempt*0.3926991f;
+            const float radius = ambush ? 10.f + slot - (attempt/16)*1.5f : 3.f + (attempt/16)*1.25f;
             aiVector3D at(centre.x+radius*std::sin(angle),0,centre.z+radius*std::cos(angle));
             if (!player.sampleStandingGround(at.x,at.z,at.y) || std::abs(at.y-centre.y)>2 ||
                 !player.clearMeleePath({centre.x,centre.y+1.3f,centre.z},{at.x,at.y+1.3f,at.z})) continue;
@@ -849,6 +853,11 @@ bool CampCombat::startWave(const aiVector3D& centre, const std::array<float,4>& 
             npc.home = npc.position = at;
             npc.yaw = angle + 3.14159f;
             npc.health = hp;
+            if (ambush) {
+                npc.reaction = Reaction::Fight;
+                npc.lastSeen = centre;
+                npc.searchRemaining = 16.f;
+            }
             npc.fall = 0;
             map.setActorActive(npc.actor,true);
             pose(map,npc,true);

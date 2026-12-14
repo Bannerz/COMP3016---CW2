@@ -83,6 +83,7 @@ private:
         bool moored = false;
         bool rotating = false;
         bool replaced = false;
+        bool hidden = false;
     };
     TerrainLod terrainLod;
     std::size_t terrainPlacement = static_cast<std::size_t>(-1);
@@ -189,6 +190,14 @@ public:
 
     bool loadWoodland(const char* path);
     void loadBushCard(const wchar_t* path);
+
+    struct PropGroup { std::size_t first=0, end=0; };
+    std::size_t placementCount() const { return placements.size(); }
+    void setGroupVisible(PropGroup group, bool visible) {
+        if (group.end>placements.size()) return;
+        for (auto i=group.first;i<group.end;++i) placements[i].hidden=!visible;
+        ++staticShadowRevision;
+    }
 
     bool loadInstances(const char* path, const std::vector<aiMatrix4x4>& transforms,
         std::vector<AnimatedActor>* actors = nullptr);

@@ -859,6 +859,7 @@ void MapPreview::drawShadows(GLint modelLocation, const aiMatrix4x4& lightClip, 
     GLuint leafTexture = 0;
     glUniform1i(mapModeLocation, ColourOnly);
     const auto drawCaster = [&](const Placement& placement) {
+        if (placement.hidden) return;
         if (terrainLod.ready() && &placement == &placements[terrainPlacement]) return;
         if (placement.moored) return;
         if (!includeDoors && placement.doorLeaf) return;
@@ -1006,6 +1007,7 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
         }
     };
     const auto drawVisible = [&](const Placement& placement) {
+        if (placement.hidden) return;
         if (terrainLod.ready() && &placement == &placements[terrainPlacement]) return;
         const Mesh& mesh = meshes[placement.meshIndex];
         const auto mode = mesh.surface.mode;
@@ -1014,6 +1016,7 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
             drawPlacement(placement, mesh);
     };
     const auto batchVisible = [&](const Placement& placement) {
+        if (placement.hidden) return;
         const auto& mesh = meshes[placement.meshIndex];
         if (!mesh.indexCount || !visible(placement.bounds, meshDistance(mesh))) return;
         auto& batch = visibleByMesh[placement.meshIndex];

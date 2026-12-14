@@ -61,6 +61,19 @@ int main() {
         assert(q.title && q.steps.size()>0 && q.steps.size()<=9);
         for (auto& s : q.steps) assert(s.enemies>=0 && s.enemies<=4);
     }
+    Campaign patrol;
+    finish(patrol,Iron);
+    step(patrol); // Joan
+    assert(patrol.objective()->action==Inspect && !patrol.watchAmbush());
+    step(patrol); // strap
+    assert(patrol.objective()->place.within(lantern.x,lantern.z,.1f));
+    step(patrol); // lantern
+    assert(conversation(patrol,true,None,nullptr).name=="Kit" && !patrol.watchAmbush());
+    step(patrol); // commit Kit's reply
+    assert(patrol.watchAmbush() && patrol.objective()->enemies==2);
+    step(patrol);
+    assert(!patrol.watchAmbush() && patrol.objective()->action==Shield);
+
     Campaign jobs;
     auto will = conversation(jobs,true,Smith,nullptr);
     assert(will.name=="Will" && jobs.progress[Iron]==0);
