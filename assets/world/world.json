@@ -175,7 +175,7 @@
   "asset_stats": {
     "source_objects": 84702,
     "box_colliders": 10701,
-    "collision_triangles": 1246567
+    "collision_triangles": 1277235
   },
   "source_blend": "Map_Layout.blend",
   "trade_places": [

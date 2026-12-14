@@ -208,6 +208,53 @@ vec3 devonCoping(vec2 position, float pixelWidth)
     return mix(stone, vec3(0.082, 0.073, 0.056), joint * 0.64);
 }
 
+// Uneven courses of local rubble. Use metres in world space so the stone size
+// stays consistent across separately streamed wall sections and gate posts.
+vec3 fieldStone(vec3 p, vec3 n)
+{
+    float coping = smoothstep(.47, .91, n.y);
+    vec2 face = vec2(abs(n.x) > abs(n.z) ? p.z : p.x, p.y);
+    vec2 uv = mix(face, p.xz, step(.83, n.y));
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    float footprint = max(length(dx), length(dy));
+    float detail = 1.0 - smoothstep(.034, .22, footprint);
+    vec3 rock = vec3(.46);
+    if (uGroundDetailReady && detail > 0.0)
+        rock = textureGrad(uGroundMaterials, vec3(uv * .64, 4), dx * .64, dy * .64).rgb;
+    float grain = dot(rock, vec3(.27,.61,.12));
+    float weather = groundNoise(p.xz * .68 + p.y * .47);
+    vec3 stone = vec3(.205,.198,.176);
+    if (detail > 0.0 && coping < 1.0) {
+        // Warp the bed joints, then change length and stagger on each course.
+        float course = face.y * 4.7 + .49 * groundNoise(face * 1.37)
+                     + .17 * groundNoise(face * 6.7) + .21 * grain;
+        float row = floor(course);
+        float stagger = groundRandom(vec2(row,3.0));
+        float u = face.x * (1.69 + 1.29 * stagger) + 5.7 * stagger;
+        u += .38 * groundNoise(vec2(face.x * 1.95, row))
+           + .14 * groundNoise(face * 9.5);
+        vec2 cell = vec2(floor(u), row);
+        vec2 local = fract(vec2(u,course));
+        vec2 edge = min(local,1.0-local) * vec2(2.0,1.0);
+        float chip = groundNoise(face * 24.0);
+        float seam = min(min(edge.x,edge.y), .71*(edge.x+edge.y)-.055) + .051*(chip-.5);
+        float joint = 1.0 - smoothstep(.018,.091+footprint*.55,seam);
+        float lip = 1.0 - smoothstep(.055,.18,seam);
+        float tint = groundRandom(cell + 19.0);
+        vec3 slab = mix(vec3(.115,.126,.135),vec3(.313,.274,.212),tint);
+        slab *= .86 + .29*groundRandom(cell) + .33*(chip-.5);
+        slab *= 1.0 + lip*(local.y-.48)*.83;
+        vec3 mortar = mix(vec3(.039,.033,.025),vec3(.087,.092,.052),weather);
+        stone = mix(stone, mix(slab, mortar, joint), detail);
+    }
+    if (coping > 0.0)
+        stone = mix(stone,devonCoping(p.xz,footprint*3.1),coping);
+    // Break up the colour with real rock grain and sheltered patches of lichen.
+    stone *= mix(vec3(1), .46 + 1.33*rock, detail);
+    float moss = smoothstep(.57,.79,weather + .34*(grain-.44));
+    return mix(stone,vec3(.092,.116,.048)*(.65+grain),moss*(.34+.36*coping));
+}
+
 float materialNoise(vec2 uv, float cells)
 {
     vec2 p = uv * cells;
@@ -1291,20 +1338,7 @@ void main()
         }
         vec3 light = mapLighting(normal, max(dot(normal, uSunDirection), 0.0), normal) + fireLighting(normal);
         if (uMapTextureMode == DEVON_BANK) {
-            float along = abs(normal.x) > abs(normal.z) ? vPosition.z : vPosition.x;
-            float height = vPosition.y + 0.09 * groundNoise(vPosition.xz * 1.8);
-            float course = floor(height * 4.0);
-            vec2 stones = vec2(along * 1.9 + 0.54 * mod(course, 2.0)
-                + 0.22 * groundNoise(vec2(along * 0.4, course)), height * 4.0);
-            vec2 seam = min(fract(stones), 1.0 - fract(stones));
-            float joint = 1.0 - smoothstep(0.02, 0.085, min(seam.x, seam.y));
-            float variety = groundNoise(floor(stones) + 0.43);
-            vec3 stone = mix(vec3(0.14, 0.133, 0.111), vec3(0.30, 0.263, 0.204), variety);
-            stone *= 0.73 + 0.49 * groundNoise(vPosition.xz * 7.2 + height * 3.4);
-            stone = mix(stone, vec3(0.072, 0.058, 0.040), joint * 0.82);
-            float coping = smoothstep(0.56, 0.86, normal.y);
-            float pixelWidth = length(fwidth(vPosition.xz * 3.1));
-            if (coping > 0.0) stone = mix(stone, devonCoping(vPosition.xz, pixelWidth), coping);
+            vec3 stone = fieldStone(vPosition, normal);
             fragColor = outdoorColor(displayColor(stone * light));
             return;
         }
