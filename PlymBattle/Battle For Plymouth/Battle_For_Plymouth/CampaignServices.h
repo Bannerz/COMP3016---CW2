@@ -3,6 +3,35 @@
 
 namespace story {
 enum Service { None, Chapel, Supper, Trade, Harvest, Labour, Stable, Guard, Smith, Catch, Rumour };
+inline const char* workMessage(Service service) {
+    switch (service) {
+    case Stable: return "Grooming the horse...";
+    case Harvest: return "Bringing in the harvest...";
+    case Labour: return "Grinding grain at the mill...";
+    case Catch: return "Hauling in the fishing nets...";
+    default: return nullptr;
+    }
+}
+
+// A service or a hands-on quest step waits here until the scene fades back in.
+struct Activity {
+    const char* message = nullptr;
+    Service service = None;
+    float elapsed = 0;
+    static constexpr float fade = .45f, hold = 1.6f, duration = 2*fade + hold;
+
+    bool advance(float dt) {
+        if (!message) return false;
+        elapsed += dt;
+        return elapsed >= duration;
+    }
+    float opacity() const {
+        const float edge = elapsed < fade ? elapsed : duration-elapsed;
+        const float t = edge < 0 ? 0 : edge > fade ? 1 : edge/fade;
+        return t*t*(3-2*t);
+    }
+};
+
 inline Service nearby(const Campaign& c, float x, float z) {
     if (c.fighting || c.current==Battle) return None;
     if (church.within(x,z,6)) return Chapel;
@@ -17,19 +46,20 @@ inline Service nearby(const Campaign& c, float x, float z) {
     if (quay.within(x,z,6)) return Rumour;
     return None;
 }
-inline const char* offer(Service service, const Campaign& c) {
-    if (service==Smith && c.done(Colours) && !c.lined) return "F  Talk     G  Line armour  6d";
-    if (service==Supper && c.fishOrder) return "F  Deliver fish     G  Roll dice  1d";
-    if (service==Catch && !c.fishOrder) return "F  Land catch     G  Take delivery";
-    static const char* lines[] = {"","F  Donate 1d for healing and a blessing","F  Supper  2d     G  Roll dice  1d",
-        "F  Buy provisions  1d","F  Help with the harvest","F  Work a shift at the mill",
-        "F  Groom     G  Ride to Northwood  2d","F  Speak to the watch","F  Speak to Will",
-        "F  Help land the catch","F  Ask for news"};
-    return lines[service];
+inline Job workJob(Service service) {
+    switch (service) {
+    case Stable: return Grooming;
+    case Harvest: return Reaping;
+    case Labour: return Milling;
+    case Catch: return Fishing;
+    default: return JobCount;
+    }
 }
 inline const char* extra(Campaign& c, Service service, int die) {
     if (service==Supper) {
+        if (c.bag.wait[Dice]>0) return "Agnes: The next game starts later.";
         if (!c.pennies) return "Agnes: A penny to play. Four or more wins.";
+        c.bag.wait[Dice]=Inventory::cooldown;
         c.pennies+=die>=4 ? 1 : -1;
         return die>=4 ? "Agnes: Four or better! A penny to you." : "Agnes: Under four. That's my penny.";
     }
@@ -40,6 +70,7 @@ inline const char* extra(Campaign& c, Service service, int die) {
         return "Will: There. The lining will soften a blow.";
     }
     if (service==Catch && !c.fishOrder) {
+        if (c.bag.wait[FishRun]>0) return "Tom: The next basket isn't ready yet.";
         c.fishOrder=true;
         return "Tom: Get these to Agnes at the Sutton Anchor. She'll pay you.";
     }
@@ -47,6 +78,11 @@ inline const char* extra(Campaign& c, Service service, int die) {
 }
 struct Benefit { const char* line; float healing = 0; };
 inline Benefit serve(Campaign& c, Service service) {
+    const Job job = workJob(service);
+    if (job!=JobCount) {
+        if (c.bag.wait[job]>0) return {"Come back later for more work."};
+        c.bag.wait[job]=Inventory::cooldown;
+    }
     const bool night = c.current==Night;
     switch (service) {
     case Chapel:
@@ -58,6 +94,7 @@ inline Benefit serve(Campaign& c, Service service) {
     case Supper:
         if (c.fishOrder) {
             c.fishOrder=false;
+            c.bag.wait[FishRun]=Inventory::cooldown;
             c.pennies+=5;
             return {"Agnes: Just in time for supper. Five pennies for the basket."};
         }
@@ -68,12 +105,12 @@ inline Benefit serve(Campaign& c, Service service) {
     case Trade:
         if (!c.pennies) return {"Nell: A penny for a loaf. There's work at Brookfield."};
         --c.pennies;
-        ++c.supplies;
+        ++c.bag.items[Bread];
         return {night ? "Nell: No charge for the extra crust tonight." : "Nell: Fresh bread. H to eat."};
     case Labour: c.pennies+=3; return {"Three pennies for a shift grinding grain."};
     case Stable: ++c.pennies; return {"Groom: A penny for your trouble. She's settled now."};
-    case Harvest: ++c.supplies; return {"Joan: Take a little of what you've gathered. H to eat."};
-    case Catch: c.pennies+=2; return {"Tom: Two pennies for bringing in the nets."};
+    case Harvest: ++c.bag.items[Bread]; return {"Joan: Take a little of what you've gathered. H to eat."};
+    case Catch: ++c.bag.items[SmokedFish]; c.pennies+=2; return {"Tom: Two pennies for bringing in the nets."};
     case Guard: return {night ? "Kit: A year ago I feared the dark. Tonight I fear the dawn." :
         c.done(Watch) ? "Kit: Still carrying my shield? Keep it close." : "Watch: We're short a man at Brookfield."};
     case Smith: return {night ? "Will: Bring the sword back tomorrow. With you still holding it." :

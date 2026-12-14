@@ -1,4 +1,5 @@
 #include "GameSave.h"
+#include "CampaignServices.h"
 #include <cassert>
 #include <iostream>
 
@@ -20,12 +21,30 @@ int main(int argc, char** argv) {
     std::string failed="PLYMOUTH 4 0 0 0 0 0 0 1 1 0 4 1 0 20 0 0 30 0 0 0 0 0";
     assert(SDL_SaveFile(path.c_str(),failed.data(),failed.size()));
     assert(GameSave::read(path,loaded) && loaded.questStage==1 && loaded.smithHealth>0);
-    std::ostringstream oldCampaign;
-    oldCampaign<<"PLYMOUTH 5 0 0 0 0 0 0 1 1 150 0 0 0 0 0 0 0 0 0 0 0 0 ";
-    saved.campaign.write(oldCampaign);
-    const auto legacy=oldCampaign.str();
-    assert(SDL_SaveFile(path.c_str(),legacy.data(),legacy.size()));
-    assert(GameSave::read(path,loaded) && !loaded.crouched);
+    for (int version : {5,6}) {
+        std::ostringstream old;
+        old<<"PLYMOUTH "<<version<<" 0 0 0 0 0 0 1 1 150 0 0 0 0 0 0 0 0 0 0 0 0 "
+           <<"0 0 27 4 0 0 0 0 0";
+        for (int i=0;i<story::Count;++i) old<<" 0";
+        if (version==6) old<<" 1";
+        const auto legacy=old.str();
+        assert(SDL_SaveFile(path.c_str(),legacy.data(),legacy.size()));
+        assert(GameSave::read(path,loaded) && loaded.crouched==(version==6));
+        assert(loaded.campaign.pennies==27 && loaded.campaign.bag.items[story::Bread]==4);
+        assert(loaded.campaign.bag.wait[story::Grooming]==0);
+    }
+    story::serve(saved.campaign,story::Stable);
+    saved.campaign.bag.tick(599);
+    saved.campaign.bag.items[story::SmokedFish]=3;
+    saved.campaign.bag.items[story::Brooch]=1;
+    saved.campaign.bag.remember(story::Brooch,1);
+    assert(saved.write(path) && GameSave::read(path,loaded));
+    story::serve(loaded.campaign,story::Stable);
+    assert(loaded.campaign.pennies==1);
+    loaded.campaign.bag.tick(1);
+    story::serve(loaded.campaign,story::Stable);
+    assert(loaded.campaign.pennies==2);
+    assert(loaded.campaign.bag.recent[0].item==story::Brooch);
     saved.campaign.fishOrder=true;
     int count=0;
     for (;;) {
@@ -42,6 +61,7 @@ int main(int argc, char** argv) {
         saved.crouched=count%2!=0;
         assert(saved.write(path));
         assert(GameSave::read(path,loaded));
+        assert(loaded.campaign.bag.items==c.bag.items && loaded.campaign.bag.wait==c.bag.wait);
         assert(loaded.campaign.progress==c.progress && loaded.campaign.fighting==c.fighting);
         assert(loaded.campaign.fishOrder && loaded.crouched==saved.crouched);
         assert(loaded.banditHealth==saved.banditHealth && loaded.campaign.choices==c.choices);

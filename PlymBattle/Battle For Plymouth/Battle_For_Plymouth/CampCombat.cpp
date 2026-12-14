@@ -113,13 +113,15 @@ void CampCombat::loadTownGuards(MapPreview& map, const PlayerPhysics& player)
         valid.push_back(post);
     }
     std::vector<MapPreview::AnimatedActor> actors;
-    placements.resize(valid.size()+2+reserve.size());
+    placements.resize(valid.size()+reserve.size()+1+speakers.size());
     if (!map.loadInstances("assets/people/runtime/town_guard.glb", placements, &actors) ||
         actors.size() != placements.size()) return;
-    instructor = actors[actors.size()-2];
+    instructor = actors[valid.size()+reserve.size()];
     map.setActorActive(instructor,false);
-    speaker = actors.back();
-    map.setActorActive(speaker,false);
+    for (std::size_t i=0; i<speakers.size(); ++i) {
+        speakers[i] = actors[valid.size()+reserve.size()+1+i];
+        map.setActorActive(speakers[i],false);
+    }
     for (std::size_t i=0;i<reserve.size();++i) {
         reserve[i].actor = actors[valid.size()+i];
         map.setActorActive(reserve[i].actor,false);

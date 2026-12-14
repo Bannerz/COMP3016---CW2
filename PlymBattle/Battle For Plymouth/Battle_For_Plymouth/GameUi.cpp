@@ -1,6 +1,7 @@
 #define GLEW_STATIC
 
 #include "GameUi.h"
+#include "CampaignServices.h"
 #include "GameAudio.h"
 #include "MapTextures.h"
 
@@ -59,6 +60,10 @@ struct Layout {
         y((height - scale * UiCanvas::designHeight) * 0.5f) {}
     UiRect rect(UiRect r) const { return {x + r.x * scale, y + r.y * scale, r.w * scale, r.h * scale}; }
 };
+
+UiRect replyRect(int index,int count) {
+    return {505,468.f-41.f*(count-index),403,38};
+}
 }
 
 void GameUi::startupSplash()
@@ -128,6 +133,14 @@ void GameUi::startupSplash()
 
 void GameUi::create()
 {
+    // Relative mouse mode hides the cursor during first-person play.
+    if (SDL_Surface* hand = SDL_LoadPNG("assets/ui/gauntlet_cursor.png")) {
+        menuCursor = SDL_CreateColorCursor(hand, 2, 3); // Index fingertip at 48 x 48.
+        SDL_DestroySurface(hand);
+    }
+    if (!menuCursor || !SDL_SetCursor(menuCursor))
+        std::fprintf(stderr, "Using system cursor: %s\n", SDL_GetError());
+
     MapTextures loader;
     glActiveTexture(GL_TEXTURE0);
     titleArtwork.texture = loader.loadPng(L"assets/loading/Sutton Harbour in Late Light-4.png");
@@ -341,6 +354,56 @@ bool GameUi::handle(const SDL_Event& event)
     const bool key = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat;
     if (mapVisible()) {
         handleMap(event);
+        return true;
+    }
+    if (talking()) {
+        const int count=int(dialogue.topics.size());
+        const auto choose = [&](int i) {
+            if (i>=0 && i<count && dialogue.topics[i].enabled)
+                pendingReply=dialogue.topics[i].reply;
+        };
+        if (key) {
+            const auto code=event.key.scancode;
+            if (code==SDL_SCANCODE_ESCAPE) pendingReply=story::Reply::Leave;
+            else if (code==SDL_SCANCODE_UP || code==SDL_SCANCODE_W) selected=(selected+count-1)%count;
+            else if (code==SDL_SCANCODE_DOWN || code==SDL_SCANCODE_S) selected=(selected+1)%count;
+            else if (code==SDL_SCANCODE_RETURN || code==SDL_SCANCODE_E) choose(selected);
+            else if (code>=SDL_SCANCODE_1 && code<=SDL_SCANCODE_9) choose(code-SDL_SCANCODE_1);
+        } else if (event.type==SDL_EVENT_MOUSE_MOTION ||
+                   (event.type==SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button==SDL_BUTTON_LEFT)) {
+            int w,h;
+            if (!SDL_GetWindowSize(window,&w,&h) || w<1 || h<1) return true;
+            const Layout layout{float(w),float(h)};
+            const bool click=event.type==SDL_EVENT_MOUSE_BUTTON_DOWN;
+            const float x=click ? event.button.x : event.motion.x;
+            const float y=click ? event.button.y : event.motion.y;
+            for (int i=0;i<count;++i) if (layout.rect(replyRect(i,count)).contains(x,y)) {
+                selected=i;
+                if (click) choose(i);
+                break;
+            }
+        }
+        return true;
+    }
+    if (screen == Screen::Inventory) {
+        if (!key) return true;
+        switch (event.key.scancode) {
+        case SDL_SCANCODE_UP:
+        case SDL_SCANCODE_DOWN:
+            selected = (selected + (event.key.scancode==SDL_SCANCODE_UP ? story::StackCount-1 : 1)) % story::StackCount;
+            inventoryNotice.clear();
+            break;
+        case SDL_SCANCODE_E:
+        case SDL_SCANCODE_RETURN: requestedItem = selected; break;
+        case SDL_SCANCODE_I:
+        case SDL_SCANCODE_ESCAPE: change(Screen::Play); break;
+        default: break;
+        }
+        return true;
+    }
+    if (key && playing() && campaign && event.key.scancode==SDL_SCANCODE_I) {
+        inventoryNotice.clear();
+        change(Screen::Inventory);
         return true;
     }
     if (screen == Screen::Journal) {
@@ -661,13 +724,23 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
     }
     if (swordCarried) text("Sword", 588, 170, 16, gold);
     if (ironCarried) text("Iron", 656, 170, 16, gold);
-    if (campaign && campaign->progress[story::Iron]>=2) text("Coin", 860, 170, 16, gold);
+    if (campaign && campaign->progress[story::Iron]>=2 && campaign->progress[story::Stranger]<3) text("Coin", 860, 170, 16, gold);
     if (campaign) {
         if (campaign->fishOrder) text("Fish",588,238,16,gold);
         if (campaign->lined) text("Lining",656,238,16,gold);
         if (campaign->blessed) text("Blessed",724,238,14,gold);
-        if (campaign->supplies) text("Food "+std::to_string(campaign->supplies),792,238,14,gold);
+        if (campaign->bag.food()) text("Food "+std::to_string(campaign->bag.food()),792,238,14,gold);
         if (campaign->pennies) text(std::to_string(campaign->pennies)+"d",860,238,16,gold);
+    }
+    if (campaign) {
+        const auto& items=campaign->bag.items;
+        const char* labels[]={"Bread","Fish","Meat","Loot","Quest"};
+        const int counts[]={items[story::Bread],items[story::SmokedFish],items[story::Meat],
+            items[story::Buckle]+items[story::Brooch]+items[story::SilverCup],int(campaign->questItems().size())};
+        for (int i=0;i<5;++i) if (counts[i]) {
+            text(labels[i],588+i*68,296,15,gold);
+            text(std::to_string(counts[i]),588+i*68,317,14,muted);
+        }
     }
     const auto equipmentSlot = [&](const char* name, float condition, float x) {
         if (condition < 0.0f) return;
@@ -713,7 +786,8 @@ void GameUi::drawTitleBackground(float width, float height)
     canvas.shadeBottom({0, height * 0.72f, width, height * 0.28f}, 0.45f);
 }
 
-void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float staminaFraction)
+void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float staminaFraction,
+    const story::Activity* activity)
 {
     int iw = 0, ih = 0;
     if (!SDL_GetWindowSizeInPixels(window, &iw, &ih) || iw <= 0 || ih <= 0) return;
@@ -723,6 +797,41 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
     canvas.begin(w, h);
     if (mapVisible()) {
         drawMap(w, h, worldX, worldZ, yaw);
+        canvas.end();
+        return;
+    }
+    if (talking()) {
+        // The upper part of the scene stays clear for the speaker's face.
+        canvas.shadeBottom({0,0,w,h},.86f);
+        const auto label = [&](const std::string& value,float x,float y,float size,UiColour colour) {
+            canvas.text(value,layout.x+x*layout.scale,layout.y+y*layout.scale,size*layout.scale,colour);
+        };
+        const int count=int(dialogue.topics.size());
+        const auto lines=story::wrapSpeech(dialogue.speech,44);
+        const float top=450.f-24.f*float(lines.size())-60;
+        drawMenuPlate(layout.rect({46,top,431,468-top}),layout.scale,18);
+        label(dialogue.name,261,top+26,23,gold);
+        canvas.fill(layout.rect({115,top+46,292,1}),border);
+        canvas.diamond(layout.rect({257,top+42,8,8}),gold);
+        for (std::size_t i=0;i<lines.size();++i)
+            label(lines[i],261,top+67+24*float(i),19,{.96f,.92f,.82f,1});
+        const auto first=replyRect(0,count);
+        drawMenuPlate(layout.rect({496,first.y-8,421,481-first.y}),layout.scale,16);
+        for (int i=0;i<count;++i) {
+            const auto r=replyRect(i,count);
+            const auto& topic=dialogue.topics[i];
+            const bool focus=selected==i;
+            if (focus) {
+                canvas.fill(layout.rect(r),{.38f,.25f,.12f,.80f});
+                canvas.fill(layout.rect({r.x,r.y,3,r.h}),gold);
+            }
+            label(std::to_string(i+1),r.x+19,r.y+19,16,topic.enabled ? gold : muted);
+            const auto rows=story::wrapSpeech(topic.text,42);
+            for (std::size_t j=0;j<rows.size();++j)
+                label(rows[j],r.x+215,r.y+19+(float(j)-.5f*float(rows.size()-1))*16,
+                    rows.size()>1 ? 16 : 18, !topic.enabled ? muted : focus ? UiColour{1,.94f,.8f,1} : gold);
+        }
+        label("Up / Down   Select       E   Reply       Esc   Leave",706,497,15,muted);
         canvas.end();
         return;
     }
@@ -736,13 +845,14 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             drawMenuPlate({(w-460*scale)/2,169*scale,460*scale,32*scale},scale,14);
             canvas.text(completion,w/2,185*scale,18*scale,gold);
         }
-        if (*serviceHint) {
-            drawMenuPlate({(w-360*scale)/2,h-126*scale,360*scale,28*scale},scale,14);
-            canvas.text(serviceHint,w/2,h-112*scale,16*scale,gold);
+        if (rewardTime>0) {
+            const float y = (completionTime>0 ? 226 : 185)*scale;
+            drawMenuPlate({(w-520*scale)/2,y-16*scale,520*scale,32*scale},scale,14);
+            canvas.text(reward,w/2,y,17*scale,gold);
         }
         if (damageFlash > 0.0f) canvas.fill({0, 0, w, h}, {0.62f, 0.06f, 0.04f, 0.28f * damageFlash});
         if (showCompass) compass(w, scale, yaw);
-        if (questObjective) {
+        if (questObjective && !talkPrompt) {
             drawMenuPlate({(w - 540 * scale) * 0.5f, 70 * scale, 540 * scale, 29 * scale}, scale, 14);
             canvas.text(questObjective, w * 0.5f, 84.5f * scale, 16 * scale, gold);
         }
@@ -758,10 +868,15 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             drawMenuPlate({(w - 228 * scale) * 0.5f, top, 228 * scale, 28 * scale}, scale, 14);
             canvas.text(crimeStatus, w * 0.5f, top + 14 * scale, 17 * scale, woundRed);
         }
-        if (questMessage) {
-            const float messageY = h - (armourCondition >= 0.0f || interactionPrompt || *serviceHint ? 162 : 123) * scale;
-            drawMenuPlate({(w - 740 * scale) * 0.5f, messageY, 740 * scale, 34 * scale}, scale, 14);
-            canvas.text(questMessage, w * 0.5f, messageY + 17 * scale, 17 * scale, gold);
+        if (!messageLines.empty()) {
+            float width = 200;
+            for (const auto& line : messageLines)
+                width = std::max(width, 48.f + 9.f * float(line.size()));
+            const float height = 14 + 20 * float(messageLines.size());
+            const float top = h - (height + (armourCondition >= 0.0f || interactionPrompt ? 128 : 89)) * scale;
+            drawMenuPlate({(w - width * scale) * .5f, top, width * scale, height * scale}, scale, 14);
+            for (std::size_t i=0; i<messageLines.size(); ++i)
+                canvas.text(messageLines[i], w * .5f, top + (17 + 20 * float(i)) * scale, 17 * scale, gold);
         }
         if (staminaFraction >= 0.0f) {
             const float x = 16 * scale;
@@ -809,10 +924,16 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
                     canvas.fill({x, centreY - 5 * scale, 2 * scale, 10 * scale}, gold);
                 }
             }
-            if (surpriseHit || stealth) {
-                drawMenuPlate({centreX-99*scale,centreY-57*scale,198*scale,28*scale},scale,14);
-                canvas.text(surpriseHit ? "Sneak attack   2x" : std::string("Crouched    ")+stealth,
-                    centreX,centreY-43*scale,16*scale,gold);
+            if (crouched) {
+                const UiColour tint = eye == UiCanvas::Eye::Closed ? UiColour{.91f,.86f,.73f,.86f} :
+                    eye == UiCanvas::Eye::Half ? gold : UiColour{1,.42f,.29f,1};
+                canvas.eyeIcon({centreX-14*scale,centreY-38*scale,28*scale,16*scale},eye,tint);
+            }
+            if (surpriseHit || lowCeiling) {
+                const float y = centreY - (crouched ? 48 : 30) * scale;
+                const char* note = surpriseHit ? "2x" : "Low ceiling";
+                canvas.text(note,centreX+scale,y+scale,14*scale,panel);
+                canvas.text(note,centreX,y,14*scale,gold);
             }
             if (guardFeedback)
                 canvas.text(guardFeedback, centreX, centreY + 25 * scale, 17 * scale, gold);
@@ -828,25 +949,16 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             canvas.text("E", x + 22 * scale, y + 17 * scale, 17 * scale, gold);
             canvas.text(interactionPrompt, x + 109 * scale, y + 17 * scale, 18 * scale, gold);
         }
-        if (combatReady && staminaFraction >= 0.0f) {
-            const bool usableShield = shieldCondition > 0.0f;
-            const float width = (475.0f + (swordCarried || usableShield ? 135.0f : 0.0f)) * scale;
-            const float x = w - width - 16 * scale;
-            drawMenuPlate({x, h - 49 * scale, width, 33 * scale}, scale, 15);
-            std::string controls = swordReady ? "Left click  Attack" : "Left click  Punch";
-            controls += swordReady || shieldReady ? "    Right click  Block" : "    Right click  Guard";
-            if (swordCarried && usableShield)
-                controls += swordReady && shieldReady ? "    1  Stow both" : "    1  Equip both";
-            else if (swordCarried) controls += swordReady ? "    1  Sheathe" : "    1  Draw sword";
-            else if (usableShield) controls += shieldReady ? "    1  Stow shield" : "    1  Equip shield";
-            controls += stealth ? "    C  Stand    J  Journal" : "    C  Crouch    J  Journal";
-
-            canvas.text(controls, x + width * 0.5f, h - 32.5f * scale, 16 * scale, gold);
-        }
         if (fpsEnabled && fps > 0) {
             drawMenuPlate({w - 103 * scale, 15 * scale, 86 * scale, 30 * scale}, scale, 14);
             canvas.text(std::to_string(static_cast<int>(fps + 0.5f)) + " FPS",
-                w - 60 * scale, 30 * scale, 19 * scale, muted, true);
+                w - 60 * scale, 30 * scale, 19 * scale, muted, UiCanvas::TextSlot::Fps);
+        }
+        if (activity && activity->message) {
+            const float opacity = activity->opacity();
+            canvas.fill({0,0,w,h}, {0,0,0,opacity});
+            canvas.text(activity->message, w*.5f, h*.5f, 26*scale,
+                {gold[0], gold[1], gold[2], opacity*opacity});
         }
         canvas.end();
         return;
@@ -859,6 +971,64 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         canvas.text(label, layout.x + x * layout.scale, layout.y + y * layout.scale,
             size * layout.scale, colour);
     };
+    if (screen == Screen::Inventory) {
+        const auto& state = *campaign;
+        const auto& bag = state.bag;
+        drawMenuPlate(layout.rect({28,28,904,494}),layout.scale,20);
+        text("Inventory",155,70,30,gold);
+        text("Purse    "+story::money(state.pennies),482,68,21,gold);
+        text("Health    "+std::to_string(int(std::round(health*100)))+"%",809,68,18,muted);
+        fill({53,99,854,1},border);
+        fill({353,116,1,317},border);
+        fill({635,116,1,317},border);
+
+        text("Provisions",201,132,21,gold);
+        text("Valuables",201,276,21,gold);
+        for (int i=0;i<story::StackCount;++i) {
+            const auto& item=story::goods[i];
+            const float y=165+(i%3)*31+(item.price ? 144 : 0);
+            if (i==selected) fill({54,y-13,283,26},{.33f,.24f,.14f,.92f});
+            const auto colour = i==selected || bag.items[i] ? gold : muted;
+            text(item.name,133,y,16,colour);
+            text("x"+std::to_string(bag.items[i]),224,y,16,colour);
+            text(item.price ? story::money(item.price) : "+"+std::to_string(item.healing)+" HP",293,y,15,colour);
+        }
+        text("Equipment",494,132,21,gold);
+        const auto condition = [](float n) -> std::string {
+            if (n<0) return "Not owned";
+            if (n==0) return "Broken";
+            return std::to_string(int(std::round(n*100)))+"%";
+        };
+        const auto gear = [&](const char* name,const std::string& value,float y) {
+            text(name,422,y,16,muted);
+            text(value,555,y,16,gold);
+        };
+        gear("Sword",!swordCarried ? "Not owned" : swordReady ? "Drawn" : "Sheathed",165);
+        gear("Shield",condition(shieldCondition),196);
+        gear("Armour",condition(armourCondition),227);
+        text("Recent gains",494,276,21,gold);
+        if (!bag.recent.front().amount) text("No rewards yet",494,311,16,muted);
+        for (std::size_t i=0;i<bag.recent.size();++i)
+            if (bag.recent[i].amount)
+                text(story::Inventory::describe(bag.recent[i]),494,307+22*float(i),16,i==0 ? gold : muted);
+
+        text("Quest items",771,132,21,gold);
+        const auto held=state.questItems();
+        if (held.empty()) text("No items carried",771,165,16,muted);
+        for (std::size_t i=0;i<held.size();++i)
+            text(held[i],771,164+23*float(i),16,gold);
+        text("Kept for their quests",771,416,15,muted);
+        fill({53,445,854,1},border);
+        const bool food = story::goods[selected].healing>0;
+        const bool market = story::nearby(state,worldX,worldZ)==story::Trade;
+        const char* action = !bag.items[selected] ? "None carried" : food ?
+            (health<1 ? "E  Eat one" : "Health is full") :
+            (market ? "E  Sell one to Nell" : "Visit Nell at the market to sell");
+        text(inventoryNotice.empty() ? action : inventoryNotice,480,465,17,gold);
+        text("Up / Down  Select       H  Quick eat in play       I or Esc  Close",480,493,16,muted);
+        canvas.end();
+        return;
+    }
     if (screen == Screen::Journal) {
         const auto& state = *campaign;
         const auto& quest = story::book[page];
@@ -887,7 +1057,7 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         }
         text(std::to_string(state.progress[page])+" / "+std::to_string(state.size(page))+
             (quest.pay ? "     Reward  "+std::to_string(quest.pay)+"d" : ""),636,426,17,muted);
-        text("Purse  "+std::to_string(state.pennies)+"d     Provisions  "+std::to_string(state.supplies)+
+        text("Purse  "+std::to_string(state.pennies)+"d     Provisions  "+std::to_string(state.bag.food())+
             "     Reputation  "+std::to_string(state.reputation()),480,460,17,gold);
         text(state.fighting ? "Finish the encounter before changing quests     J  Close" :
             "Left / Right  Sections      Up / Down  Quests      E  Track      J  Close",480,493,17,muted);
@@ -964,6 +1134,11 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
 
 void GameUi::release()
 {
+    if (menuCursor) {
+        SDL_SetCursor(SDL_GetDefaultCursor());
+        SDL_DestroyCursor(menuCursor);
+        menuCursor = nullptr;
+    }
     glDeleteTextures(1, &titleArtwork.texture);
     glDeleteTextures(1, &menuButtonTexture);
     glDeleteTextures(1, &menuPlateTexture);

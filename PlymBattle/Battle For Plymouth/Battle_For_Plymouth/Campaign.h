@@ -1,4 +1,5 @@
 #pragma once
+#include "Inventory.h"
 #include <array>
 #include <cmath>
 #include <istream>
@@ -26,7 +27,13 @@ struct Objective {
     Action action = Talk;
     int enemies = 0;
     const char* alternative = nullptr;
+    const char* activity = nullptr;
+    const char* playerLine = nullptr;
 };
+inline Objective spoken(const char* playerLine, Objective step) {
+    step.playerLine = playerLine;
+    return step;
+}
 struct Quest {
     int act;
     const char* title;
@@ -40,7 +47,8 @@ struct Quest {
 
 struct Campaign {
     std::array<int,Count> progress{};
-    int current = Iron, tracked = Iron, pennies = 0, supplies = 0;
+    int current = Iron, tracked = Iron, pennies = 0;
+    Inventory bag;
     unsigned choices = 0;
     bool fighting = false, blessed = false, lined = false, fishOrder = false;
     int size(int id) const { return int(book[id].steps.size()); }
@@ -121,20 +129,59 @@ struct Campaign {
             return "Rous: Will's kit held. A full watch stands with you!";
         return step.line;
     }
+    // Carried evidence is derived from saved progress, including legacy saves.
+    std::vector<const char*> questItems() const {
+        std::vector<const char*> held;
+        const auto carrying = [&](int id, int step, const char* name) {
+            if (progress[id]==step && open(id)) held.push_back(name);
+        };
+        carrying(Iron,2,"Stolen iron");
+        if (progress[Iron]>=2 && progress[Stranger]<3) held.push_back("Foreign silver coin");
+        carrying(Stranger,5,"Merchant's letters");
+        carrying(Sails,5,"Sealed pay roll");
+        carrying(Ashes,3,"Salvaged boards");
+        carrying(Forge,1,"Iron for the watch");
+        carrying(Grain,1,"Two sacks of flour");
+        carrying(Muster,1,"Muster roll");
+        carrying(Fortune,2,"Oilskin parcel");
+        carrying(Wind,2,"Spare sailcloth");
+        carrying(Promise,1,"Carved comb");
+        carrying(Silver,1,"Torn map");
+        carrying(Silver,2,"Treasure map");
+        if (fishOrder) held.push_back("Basket for Agnes");
+        return held;
+    }
+    int eat(int item) {
+        if (item<0 || item>=StackCount || !goods[item].healing || !bag.items[item]) return 0;
+        --bag.items[item];
+        return goods[item].healing;
+    }
+    bool sell(int item, bool atMarket) {
+        if (!atMarket || item<0 || item>=StackCount || !goods[item].price ||
+            !bag.items[item] || pennies>1000000-goods[item].price) return false;
+        --bag.items[item];
+        pennies+=goods[item].price;
+        return true;
+    }
     void advance(bool alternate = false) {
         const int id = target();
         if (!open(id)) return;
         if (alternate && objective()->alternative) choices |= 1u << id;
+        // A single salvage award per completed encounter, never per retry or duel.
+        if (objective()->enemies && objective()->action!=Duel) ++bag.items[Buckle];
         fighting = false;
         if (++progress[id] != size(id)) return;
         pennies += book[id].pay;
-        if (id == Grain || id == Sheep || id == Measure) supplies += 2;
+        if (id == Grain || id == Measure) bag.items[Bread] += 2;
+        if (id == Sheep) bag.items[Meat] += 2;
+        if (id == Fortune) ++bag.items[Brooch];
+        if (id == Silver) ++bag.items[SilverCup];
         if (id == current) ++current;
         tracked = current > Ashes ? -1 : current;
     }
     bool valid() const {
         if (current < 0 || current > Ashes+1 || pennies < 0 || pennies > 1000000 ||
-            supplies < 0 || supplies > 1000000 || tracked < -1 || tracked >= Count) return false;
+            !bag.valid() || tracked < -1 || tracked >= Count) return false;
         for (int i=0;i<Count;++i) {
             if (progress[i]<0 || progress[i]>size(i)) return false;
             if (i<=Ashes && (done(i)!=(i<current) || (i>current && progress[i]))) return false;
@@ -146,14 +193,19 @@ struct Campaign {
         return !fighting || (objective() && objective()->enemies);
     }
     void write(std::ostream& out) const {
-        out << current << ' ' << tracked << ' ' << pennies << ' ' << supplies << ' '
+        out << current << ' ' << tracked << ' ' << pennies << ' '
             << choices << ' ' << fighting << ' ' << blessed << ' ' << lined << ' ' << fishOrder;
         for (int n:progress) out << ' ' << n;
         out << '\n';
+        bag.write(out);
     }
-    bool read(std::istream& in) {
-        if (!(in >> current >> tracked >> pennies >> supplies >> choices >> fighting >> blessed >> lined >> fishOrder)) return false;
+    bool read(std::istream& in, bool legacy=false) {
+        bag = {};
+        if (!(in >> current >> tracked >> pennies)) return false;
+        if (legacy && !(in >> bag.items[Bread])) return false;
+        if (!(in >> choices >> fighting >> blessed >> lined >> fishOrder)) return false;
         for (int& n:progress) if (!(in >> n)) return false;
+        if (!legacy && !bag.read(in)) return false;
         return valid();
     }
 };

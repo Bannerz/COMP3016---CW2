@@ -719,10 +719,20 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
     if (loading.closed()) ui.requestQuit();
 
 
-    double serviceReady = 0;
     const auto tell = [&](const char* line) {
         questMessage = line;
         questMessageUntil = worldSeconds + 7;
+    };
+    story::Activity activity;
+    std::string pickup;
+    const auto notify = [&](const std::string& label) {
+        if (!pickup.empty()) pickup += "     ";
+        pickup += label;
+    };
+    const auto completeService = [&](story::Service service) {
+        const auto benefit = story::serve(campaign,service);
+        combat.heal(benefit.healing);
+        return benefit.line;
     };
     const auto finishStep = [&](bool alternate = false) {
         const int id = campaign.target();
@@ -736,12 +746,19 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             armourQuest.restore(true);
             combat.restoreArmour(1);
         } else if (action == story::Duel) combat.heal(100);
+        const auto previous = campaign.questItems();
         campaign.advance(alternate);
+        for (auto item : campaign.questItems())
+            if (std::find(previous.begin(),previous.end(),item)==previous.end()) notify(item);
+        if (id==story::Iron && campaign.progress[id]==1) notify("Sword");
+        if (action==story::Shield) notify("Shield");
+        if (action==story::Armour) notify("Armour");
         if (campaign.done(id)) {
             ui.showCompletion(story::book[id].title);
             if (id==story::Iron) combat.endWave(map);
         }
-        tell(line);
+        if (!ui.talking()) tell(line);
+        return line;
     };
     const auto inReach = [&]() {
         const auto* step = campaign.objective();
@@ -754,10 +771,10 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         float floor=0;
         return player.sampleTerrain(p.x,p.z,floor) && std::abs(mapY-eyeHeight-floor)<=4;
     };
-    const auto interact = [&](bool alt) {
+    const auto interact = [&]() {
         if (!inReach()) return false;
         const auto& step = *campaign.objective();
-        if (alt && !step.alternative) return false;
+        if (story::conversationStep(step)) return false;
         if (step.enemies) {
             combat.cancelSwing();
             campaign.fighting = combat.startWave({mapX,mapY-eyeHeight,mapZ},campaign.opponents(),
@@ -768,20 +785,153 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                 tell(step.action==story::Duel ? "Practice bout. R to yield and try again." :
                     "Defeat the attackers. R to withdraw and retry.");
             } else tell("Find clear ground nearby and press E to try again.");
-        } else finishStep(alt);
+        } else if (step.activity) {
+            activity = {step.activity};
+        } else finishStep();
         return true;
+    };
+
+    // The same proximity check controls both the single HUD prompt and its action.
+    struct Interaction {
+        QuestInteraction smith = QuestInteraction::None;
+        story::Service service = story::None;
+        const char* repair = nullptr;
+        const char* prompt = nullptr;
+        bool quest = false, talk = false, door = false;
+    };
+    const auto interactionHere = [&]() {
+        Interaction here;
+        const auto feet=player.feet();
+        if (smithQuestAvailable && campaign.target()==story::Iron)
+            here.smith=smithQuest.interactionAt(feet.x,feet.y,feet.z,campY,
+                combat.remaining()>0,peasants.smithAvailable());
+        if (inReach()) {
+            const auto& step=*campaign.objective();
+            if (!story::conversationStep(step)) {
+                here.prompt=step.enemies ? "Engage" : step.action==story::Shield ? "Take shield" : "Continue";
+                return here;
+            }
+            here.quest=true;
+        }
+        if (here.smith==QuestInteraction::SearchChest || here.smith==QuestInteraction::ChestGuarded) {
+            here.prompt=here.smith==QuestInteraction::SearchChest ? "Search chest" : "Chest guarded";
+            return here;
+        }
+        here.quest |= here.smith==QuestInteraction::BorrowSword || here.smith==QuestInteraction::ReturnIron;
+        if (!combat.inBattle()) {
+            here.service=story::nearby(campaign,mapX,mapZ);
+            if (here.service==story::Smith && !peasants.smithAvailable()) here.service=story::None;
+            here.repair=repairPrompt({mapX,mapY-eyeHeight,mapZ});
+            if (here.repair) here.service=story::Smith;
+        }
+        if (here.quest && here.service!=story::None) {
+            const auto place=story::servicePlace(here.service,mapX,mapZ);
+            const auto target=campaign.objective()->place;
+            if (!target.within(place.x,place.z,.1f)) here.service=story::None;
+        }
+        here.talk=here.quest || here.service!=story::None || here.repair;
+        here.door=!here.quest && !here.repair && doors.inRange(player);
+        if (here.door) here.prompt=here.talk ? "Door      F  Talk" : "Interact";
+        else if (here.talk) here.prompt="Talk";
+        return here;
+    };
+
+    const auto beginTalk = [&](const Interaction& here) {
+        auto menu=story::conversation(campaign,here.quest,here.service,here.repair);
+        const auto p=here.quest ? campaign.objective()->place : story::servicePlace(here.service,mapX,mapZ);
+        const auto smithPosition=peasants.smithPosition();
+        const auto* speaker=story::smith.within(p.x,p.z) ? &smithPosition : campaignScene.speakerAt(p);
+        if (speaker) {
+            const float dx=speaker->x-mapX, dz=speaker->z-mapZ;
+            const float distance=std::hypot(dx,dz);
+            if (distance>.35f) {
+                mapYaw=std::atan2(dx,-dz);
+                mapPitch=std::atan2(mapY-speaker->y-1.48f,distance);
+            }
+        }
+        combat.cancelSwing();
+        jumpQueuedUntil=0;
+        questMessageUntil=0;
+        ui.beginDialogue(std::move(menu));
+    };
+
+    const auto reply = [&](story::Reply choice) {
+        using R=story::Reply;
+        const auto service=ui.dialogueService();
+        switch (choice) {
+        case R::Idle: return;
+        case R::Leave: ui.endDialogue(); return;
+        case R::Local: ui.answerLocal(); return;
+        case R::Quest:
+        case R::Alternative: {
+            if (campaign.target()==story::Iron) {
+                const auto feet=player.feet();
+                const auto smith=smithQuest.interactAt(feet.x,feet.y,feet.z,campY,
+                    combat.remaining()>0,peasants.smithAvailable());
+                if (smith==QuestInteraction::BorrowSword) swordDrawn=true;
+                else if (smith!=QuestInteraction::ReturnIron) { ui.endDialogue(); return; }
+            }
+            ui.respond(choice,finishStep(choice==R::Alternative));
+            return;
+        }
+        case R::Repair:
+            if (armourNeedsRepair()) combat.restoreArmour(1);
+            if (shieldNeedsRepair()) combat.restoreShield(1);
+            ui.respond(choice,"Will: There. Your gear is sound again.");
+            return;
+        case R::Work:
+            if (const auto* message=story::workMessage(service)) {
+                ui.endDialogue();
+                activity={message,service};
+            } else ui.respond(choice,completeService(service));
+            return;
+        case R::Extra:
+            if (service==story::Stable) {
+                float height=0;
+                if (campaign.pennies<2) ui.respond(choice,"Groom: Two pennies to Northwood.");
+                else if (player.sampleStandingGround(-420,-992,height) &&
+                    player.trySetFeet({-420,height+0.15f,-992},0.65f)) {
+                    campaign.pennies-=2;
+                    mapX=-420;
+                    mapY=height+0.15f+eyeHeight;
+                    mapZ=-992;
+                    locomotion.resetBob();
+                    ui.endDialogue();
+                    tell("You dismount at Northwood Farm.");
+                } else ui.respond(choice,"The lane is blocked. Keep your fare.");
+            } else if (const auto* result=story::extra(campaign,service,SDL_rand(6)+1)) {
+                if (service==story::Catch && campaign.fishOrder) notify("Basket for Agnes");
+                ui.respond(choice,result);
+            }
+            return;
+        }
     };
 
     //each frame processes input, updates the camera, draws and presents the result.
     while (!saveWorldUnavailable && !ui.wantsQuit() && !ui.startRequested()) {
         SDL_Event event;
 
+        const auto previousItems = campaign.bag.items;
+        const int previousPurse = campaign.pennies;
+        pickup.clear();
         bool jumpPressed = false;
         bool attackPressed = false;
         bool manualTurn = false;
 
         while (!ui.startRequested() && SDL_PollEvent(&event)) {
-            if (ui.handle(event)) continue;
+            // Keep quit and pause available. Cancelling before completion
+            // leaves both the player's inventory and quest progress untouched.
+            if (activity.message) {
+                if (event.type == SDL_EVENT_KEY_DOWN && event.key.scancode != SDL_SCANCODE_ESCAPE)
+                    continue;
+                ui.handle(event);
+                if (!ui.playing()) activity = {};
+                continue;
+            }
+            if (ui.handle(event)) {
+                if (ui.talking()) reply(ui.takeReply());
+                continue;
+            }
 
             if (showMap) {
                 if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
@@ -849,79 +999,32 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                             combat.endWave(map);
                             campaign.fighting = false;
                             tell("You withdraw. Return to the marker to try again.");
-                        } else interact(true);
+                        }
                     }
-                    if (key == SDL_SCANCODE_H && !flying && campaign.supplies && combat.healthFraction()<1) {
-                        --campaign.supplies;
-                        combat.heal(35);
-                        tell("You eat a portion of bread.");
-                    }
-                    if ((key == SDL_SCANCODE_F || key == SDL_SCANCODE_G) && !flying && worldSeconds>=serviceReady && !combat.inBattle()) {
-                        const auto service = story::nearby(campaign,mapX,mapZ);
-                        if (key==SDL_SCANCODE_G && service==story::Stable) {
-                            float height=0;
-                            if (campaign.pennies<2) tell("Groom: Two pennies to Northwood.");
-                            else if (player.sampleStandingGround(-420,-992,height) &&
-                                player.trySetFeet({-420,height+0.15f,-992},0.65f)) {
-                                campaign.pennies-=2;
-                                mapX=-420;
-                                mapY=height+0.15f+eyeHeight;
-                                mapZ=-992;
-                                locomotion.resetBob();
-                                tell("You dismount at Northwood Farm.");
-                            } else tell("The lane is blocked. Keep your fare.");
-                        } else if (key==SDL_SCANCODE_G) {
-                            if (const char* result=story::extra(campaign,service,SDL_rand(6)+1)) {
-                                tell(result);
-                                serviceReady=worldSeconds+3;
+                    if (key == SDL_SCANCODE_H && !flying && combat.healthFraction()<1) {
+                        for (int i=0;i<story::StackCount;++i) {
+                            if (const int healing=campaign.eat(i)) {
+                                combat.heal(float(healing));
+                                tell(i==story::Bread ? "You eat some bread." :
+                                    i==story::SmokedFish ? "You eat some smoked fish." : "You eat some roast meat.");
+                                break;
                             }
-                        } else if (service!=story::None) {
-                            const auto benefit = story::serve(campaign,service);
-                            combat.heal(benefit.healing);
-                            tell(benefit.line);
-                            serviceReady = worldSeconds+6;
                         }
                     }
-                    if (key == SDL_SCANCODE_E && !flying) {
-                        if (interact(false)) continue;
-                        const aiVector3D feetAtInteraction(mapX, mapY - eyeHeight, mapZ);
-                        if (repairPrompt(feetAtInteraction)) {
-                            const bool armour = armourNeedsRepair();
-                            const bool shield = shieldNeedsRepair();
-                            if (armour) combat.restoreArmour(1.0f);
-                            if (shield) combat.restoreShield(1.0f);
-                            questMessage = armour && shield ? "The blacksmith repaired your armour and shield." :
-                                armour ? "The blacksmith repaired your armour." : "The blacksmith repaired your shield.";
-                            questMessageUntil = worldSeconds + 6.0;
-                            continue;
+                    if (!flying && (key==SDL_SCANCODE_E || key==SDL_SCANCODE_F || key==SDL_SCANCODE_G)) {
+                        const auto here=interactionHere();
+                        if (here.talk && (!here.door || key!=SDL_SCANCODE_E)) {
+                            jumpPressed=attackPressed=false;
+                            beginTalk(here);
+                        } else if (key==SDL_SCANCODE_E && !interact()) {
+                            if (here.smith==QuestInteraction::SearchChest) {
+                                const auto feet=player.feet();
+                                smithQuest.interactAt(feet.x,feet.y,feet.z,campY,false);
+                                finishStep();
+                            } else if (here.smith==QuestInteraction::ChestGuarded)
+                                tell("Defeat the bandits before searching the chest.");
+                            else if (here.door) doors.toggleNearest(map,player);
                         }
-                        QuestInteraction interaction = QuestInteraction::None;
-                        if (smithQuestAvailable && campaign.target()==story::Iron) {
-                            const auto feet = player.feet();
-                            interaction = smithQuest.interactAt(feet.x, feet.y, feet.z, campY,
-                                combat.remaining() > 0, peasants.smithAvailable());
-                        }
-                        switch (interaction) {
-                        case QuestInteraction::BorrowSword:
-                            swordDrawn = true;
-                            combat.cancelSwing();
-                            attackPressed = false;
-                            finishStep();
-                            break;
-                        case QuestInteraction::SearchChest:
-                            finishStep();
-                            break;
-                        case QuestInteraction::ChestGuarded:
-                            questMessage = "Defeat the bandits before searching the chest.";
-                            break;
-                        case QuestInteraction::ReturnIron:
-                            finishStep();
-                            break;
-                        case QuestInteraction::None:
-                            doors.toggleNearest(map, player);
-                            break;
-                        }
-                        if (interaction != QuestInteraction::None) questMessageUntil = worldSeconds + 7.0;
                     }
                 }
 
@@ -929,6 +1032,22 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             }
         }
         if (ui.wantsQuit() || ui.startRequested()) break;
+        const int item = ui.takeItemRequest();
+        if (item>=0 && item<story::StackCount) {
+            const auto& info = story::goods[item];
+            if (flying || !canWalk) ui.inventoryResult("Return to walking mode first.");
+            else if (!campaign.bag.items[item]) ui.inventoryResult("None carried.");
+            else if (info.healing) {
+                if (combat.healthFraction()>=1) ui.inventoryResult("Health is full.");
+                else {
+                    combat.heal(float(campaign.eat(item)));
+                    ui.inventoryResult(std::string("Consumed one     ")+info.name);
+                }
+            } else if (campaign.sell(item,!combat.inBattle() &&
+                    story::nearby(campaign,mapX,mapZ)==story::Trade)) {
+                ui.inventoryResult(std::string("Sold    ")+info.name+"     +"+story::money(info.price));
+            } else ui.inventoryResult("Visit Nell at the market outside combat.");
+        }
         if (ui.takeSaveRequest()) {
             GameSave snapshot;
             snapshot.x = mapX;
@@ -990,7 +1109,12 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         const Uint64 frameCounter = SDL_GetPerformanceCounter();
         const float frameTime = static_cast<float>((frameCounter - previousCounter) * counterToSeconds);
         previousCounter = frameCounter;
-        const bool active = ui.playing();
+        const bool active = ui.playing() && !activity.message;
+        if (activity.advance(std::min(frameTime, .1f))) {
+            if (activity.service == story::None) finishStep();
+            else tell(completeService(activity.service));
+            activity = {};
+        }
         const float deltaTime = active && !arrived ? frameTime : 0.0f;
         const float animationDt = std::min(deltaTime, 0.1f);
         swordDeployment = advanceDeployment(swordDeployment, swordDrawn, animationDt,
@@ -1007,35 +1131,13 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         if (canUseCombat && attackPressed && !swordInMotion)
             combat.startSwing(locomotion, swordReady);
         worldSeconds += deltaTime;
-        ui.updateStory(deltaTime, active && !flying && !combat.inBattle() && worldSeconds>=serviceReady ?
-            story::offer(story::nearby(campaign,mapX,mapZ),campaign) : "");
+        campaign.bag.tick(deltaTime);
+        ui.updateStory(deltaTime);
         ui.updateFps(frameTime);
 
         if (active) doors.update(deltaTime, map, player);
-        const char* interactionPrompt = nullptr;
-        if (active && canWalk && !flying) {
-            const auto feet = player.feet();
-            const auto interaction = smithQuestAvailable && campaign.target()==story::Iron ?
-                smithQuest.interactionAt(feet.x, feet.y, feet.z, campY, combat.remaining() > 0,
-                    peasants.smithAvailable()) :
-                QuestInteraction::None;
-            switch (interaction) {
-            case QuestInteraction::BorrowSword: interactionPrompt = "Talk to smith"; break;
-            case QuestInteraction::SearchChest: interactionPrompt = "Search chest"; break;
-            case QuestInteraction::ChestGuarded: interactionPrompt = "Chest guarded"; break;
-            case QuestInteraction::ReturnIron: interactionPrompt = "Return iron"; break;
-            case QuestInteraction::None:
-                if (doors.inRange(player)) interactionPrompt = "Interact";
-                break;
-            }
-            const aiVector3D promptFeet(mapX, mapY - eyeHeight, mapZ);
-            if (inReach()) {
-                const auto& step = *campaign.objective();
-                interactionPrompt = step.enemies ? "Engage" : step.action==story::Report ? "Start battle" :
-                    step.action==story::Talk ? "Speak" : step.action==story::Shield ? "Take shield" : "Continue";
-            } else if (const char* repair = repairPrompt(promptFeet)) interactionPrompt = repair;
-        }
-        ui.setInteractionPrompt(interactionPrompt);
+        const auto focus=active && canWalk && !flying ? interactionHere() : Interaction{};
+        ui.setInteractionPrompt(focus.prompt,focus.talk);
 
         if (!active || flying) {
             jumpQueuedUntil = 0;
@@ -1176,16 +1278,15 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             combat.endWave(map);
             finishStep();
         }
-        if (canWalk) campaignScene.update(campaign,{mapX,mapY,mapZ},map,player,peasants,combat,audio.volume());
+        if (canWalk && !ui.talking()) campaignScene.update(campaign,{mapX,mapY,mapZ},map,player,peasants,combat,audio.volume());
         const int banditsRemaining = combat.remaining();
         ui.setSneakStatus(canWalk && !flying && player.crouched(), !flying && player.needsHeadroom(),
-            combat.sneakStatus(), combat.sneakHit());
+            combat.playerDetected(), combat.inBattle(), combat.sneakHit());
         ui.setCombatStatus(combat.healthFraction(), combat.damageFeedback(),
             combat.nearCamp() && banditsRemaining > 0 ? banditsRemaining : 0,
             canWalk && !flying, swordDrawn, combat.landedHit(), combat.hasFocus(),
             combat.guardFeedback(), combat.crimeStatus());
-        ui.setShieldStatus(shieldQuest.collectedItem() ? combat.shieldFraction() : -1.0f,
-            shieldDrawn);
+        ui.setShieldStatus(shieldQuest.collectedItem() ? combat.shieldFraction() : -1.0f);
         ui.setArmourStatus(armourQuest.collectedItem() ? combat.armourFraction() : -1.0f);
         if (active && showMap && packedWorld)
             world.update(map, mapX, mapZ, ui.viewDistance() + 80.0f);
@@ -1211,6 +1312,15 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             const float bearing = std::atan2(markerX - mapX, mapZ - markerZ);
             degreesFromCentre = std::remainder((bearing - mapYaw) * 57.2957795f, 360.0f);
         }
+        const auto recordGain = [&](int type,int amount) {
+            if (amount<=0) return;
+            campaign.bag.remember(type,amount);
+            notify(story::Inventory::describe(campaign.bag.recent.front()));
+        };
+        recordGain(story::StackCount,campaign.pennies-previousPurse);
+        for (int i=0;i<story::StackCount;++i)
+            recordGain(i,campaign.bag.items[i]-previousItems[i]);
+        if (!pickup.empty()) ui.showReward(pickup);
         ui.setQuestMarker(hasMarker, degreesFromCentre, markerX, markerZ);
         const char* objective = step ? step->task : nullptr;
         if (campaign.target()==story::Iron && smithQuestAvailable)
@@ -1334,7 +1444,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             glDepthMask(GL_TRUE);
             map.flames.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ},campaignScene.fires);
             blood.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ}, mapYaw, mapPitch);
-            if (canWalk && !flying) {
+            if (canWalk && !flying && !ui.talking()) {
                 glClear(GL_DEPTH_BUFFER_BIT);
                 glUniform1i(mapPreviewLocation, 0);
                 if (swordDeployment > 0.0f) {
@@ -1386,7 +1496,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
         }
 
-        ui.draw(mapYaw, showMap, mapX, mapZ, !flying ? locomotion.staminaFraction() : -1.0f);
+        ui.draw(mapYaw, showMap, mapX, mapZ, !flying ? locomotion.staminaFraction() : -1.0f, &activity);
         SDL_GL_SwapWindow(window);
         if (!active) SDL_Delay(10);
     }

@@ -1,11 +1,13 @@
 #pragma once
 
 #include "UiCanvas.h"
-#include "Campaign.h"
+#include "Conversation.h"
 
 #include <SDL3/SDL.h>
+#include <utility>
 
 class GameAudio;
+namespace story { struct Activity; }
 
 class GameUi {
 public:
@@ -19,11 +21,16 @@ public:
     };
 
 private:
-    enum class Screen { Title, Play, Pause, Options, Map, Journal };
+    enum class Screen { Title, Play, Pause, Options, Map, Journal, Inventory, Dialogue };
     int page = 0;
     float completionTime = 0;
     std::string completion;
-    const char* serviceHint = "";
+    std::string inventoryNotice, reward;
+    story::Conversation dialogue;
+    story::Reply pendingReply = story::Reply::Idle;
+    bool talkPrompt = false;
+    int requestedItem = -1;
+    float rewardTime = 0;
     story::Campaign* campaign = nullptr;
     enum class MenuAction { Resume, NewGame, LoadGame, SaveGame, Map, Options, Title, Quit };
     struct Picture {
@@ -31,6 +38,7 @@ private:
         float aspect = 1;
     };
     SDL_Window* window;
+    SDL_Cursor* menuCursor = nullptr;
     UiCanvas& canvas;
     GameAudio& audio;
     Picture titleArtwork;
@@ -60,6 +68,7 @@ private:
     std::string settingsPath;
     const char* interactionPrompt = nullptr;
     const char* questObjective = nullptr;
+    std::vector<std::string> messageLines;
     const char* questMessage = nullptr;
     bool swordCarried = false;
     bool ironCarried = false;
@@ -70,12 +79,13 @@ private:
     int campBandits = 0;
     bool swordReady = false;
 
-    bool shieldReady = false;
 
     bool combatReady = false;
     bool meleeHit = false;
     bool targetLocked = false;
-    const char* stealth = nullptr;
+    bool crouched = false;
+    bool lowCeiling = false;
+    UiCanvas::Eye eye = UiCanvas::Eye::Closed;
     bool surpriseHit = false;
     const char* guardFeedback = nullptr;
     const char* crimeStatus = nullptr;
@@ -126,11 +136,26 @@ public:
         completion = std::string("Completed    ") + title;
         completionTime = 5;
     }
-    void updateStory(float dt, const char* service) {
-        completionTime -= dt;
-        serviceHint = service;
+    int takeItemRequest() {
+        const int item = requestedItem;
+        requestedItem = -1;
+        return item;
     }
-    void bindCampaign(story::Campaign& state) { campaign = &state; }
+    void inventoryResult(const std::string& message) { inventoryNotice = message; }
+    void showReward(const std::string& message) {
+        reward = message;
+        rewardTime = 4;
+    }
+    void updateStory(float dt) {
+        rewardTime -= dt;
+        completionTime -= dt;
+
+    }
+    void bindCampaign(story::Campaign& state) {
+        campaign = &state;
+        requestedItem = -1;
+        rewardTime = 0;
+    }
     bool playing() const { return screen == Screen::Play; }
     bool mapVisible() const { return screen == Screen::Map; }
     bool titleVisible() const { return screen == Screen::Title || (screen == Screen::Options && optionsParent == Screen::Title); }
@@ -150,16 +175,35 @@ public:
     const TravelPoint* takeTravelRequest();
     void finishTravel(bool arrived);
     void updateFps(float elapsed);
-    void setSneakStatus(bool low, bool blocked, const char* status, bool bonus) {
-        stealth = blocked ? "Low ceiling" : low ? status : nullptr;
+    void setSneakStatus(bool low, bool blocked, bool detected, bool searching, bool bonus) {
+        crouched = low;
+        lowCeiling = blocked;
+        eye = detected ? UiCanvas::Eye::Open : searching ? UiCanvas::Eye::Half : UiCanvas::Eye::Closed;
         surpriseHit = bonus;
     }
-    void setInteractionPrompt(const char* prompt) { interactionPrompt = prompt; }
-    void setShieldStatus(float condition, bool equipped) {
-
-        shieldCondition = condition;
-        shieldReady = equipped;
+    void setInteractionPrompt(const char* prompt, bool talk=false) {
+        interactionPrompt = prompt;
+        talkPrompt = talk;
     }
+    bool talking() const { return screen==Screen::Dialogue; }
+    void beginDialogue(story::Conversation menu) {
+        dialogue = std::move(menu);
+        pendingReply = story::Reply::Idle;
+        change(Screen::Dialogue);
+    }
+    story::Service dialogueService() const { return dialogue.service; }
+    story::Reply takeReply() {
+        auto choice=pendingReply;
+        pendingReply=story::Reply::Idle;
+        return choice;
+    }
+    void respond(story::Reply reply,const std::string& line) {
+        dialogue.answer(reply,line);
+        selected=int(dialogue.topics.size())-1;
+    }
+    void answerLocal() { respond(story::Reply::Local,dialogue.local); }
+    void endDialogue() { change(Screen::Play); }
+    void setShieldStatus(float condition) { shieldCondition = condition; }
     void setArmourStatus(float condition) {
 
         armourCondition = condition;
@@ -174,7 +218,10 @@ public:
 
     void setQuestStatus(const char* objective, const char* message, bool hasSword, bool hasIron) {
         questObjective = objective;
-        questMessage = message;
+        if (questMessage != message) {
+            questMessage = message;
+            messageLines = story::wrapSpeech(message ? message : "", 46);
+        }
         swordCarried = hasSword;
         ironCarried = hasIron;
     }
@@ -192,5 +239,5 @@ public:
     }
 
     void draw(float yaw, bool showCompass, float worldX = 0.0f, float worldZ = 0.0f,
-        float staminaFraction = -1.0f);
+        float staminaFraction = -1.0f, const story::Activity* activity = nullptr);
 };

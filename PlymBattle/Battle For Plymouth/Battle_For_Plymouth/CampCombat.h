@@ -112,7 +112,8 @@ class CampCombat {
         MapPreview& map, Peasants& peasants);
 
 public:
-    MapPreview::AnimatedActor speaker{};
+    // The captain and the yard watchman can be in view together.
+    std::array<MapPreview::AnimatedActor, 2> speakers{};
     void support(float dt, int count, bool equipped, const PlayerPhysics& player, MapPreview& map);
     void setLining(bool enabled) { lined=enabled; }
     void heal(float points) { health = std::min(100.f, health + points); }
@@ -154,9 +155,7 @@ public:
     int remaining() const;
     bool inBattle() const;
     bool sneakHit() const { return sneakHitTime > 0; }
-    const char* sneakStatus() const {
-        return detected ? "Detected" : inBattle() ? "Searching" : "Hidden";
-    }
+    bool playerDetected() const { return detected; }
     bool hasMovingRagdolls() const;
     bool nearCamp() const { return inRangeOfCamp; }
     bool defeated() const { return health <= 0.0f; }

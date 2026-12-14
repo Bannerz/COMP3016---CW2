@@ -16,7 +16,13 @@
     <ClInclude Include="EquipmentQuest.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Inventory.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Campaign.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Conversation.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="CampaignData.inc">

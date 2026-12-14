@@ -1,15 +1,69 @@
 #pragma once
+#include <algorithm>
 #include <SDL3/SDL.h>
-#include "Campaign.h"
+#include "Conversation.h"
 #include "CampCombat.h"
 #include "Peasants.h"
 
 namespace story {
-// One speaker at the tracked objective, drawn from the existing resident rigs.
 class Scene {
-    MapPreview::AnimatedActor speaker{};
-    const Objective* last = nullptr;
-    aiVector3D position;
+    struct Speaker {
+        Point place;
+        aiVector3D position;
+        MapPreview::AnimatedActor actor;
+    };
+    std::vector<Speaker> nearby;
+
+    void updateSpeakers(const Objective* objective, const aiVector3D& eye, MapPreview& map,
+        const PlayerPhysics& player, const Peasants& people, const CampCombat& combat) {
+        // Match resident streaming distances. Advancing dialogue or switching
+        // quests must never reclaim a rig while the player is still beside it.
+        nearby.erase(std::remove_if(nearby.begin(), nearby.end(), [&](const Speaker& npc) {
+            if (npc.place.within(eye.x,eye.z,135.f)) return false;
+            map.setActorActive(npc.actor,false);
+            return true;
+        }), nearby.end());
+
+        for (const auto& npc : nearby)
+            if (npc.place.within(eye.x,eye.z,8.f)) facePlayer(npc,eye,map);
+        if (objective && conversationStep(*objective))
+            ensureSpeaker(objective->place,eye,map,player,people,combat);
+    }
+
+    void ensureSpeaker(Point p, const aiVector3D& eye, MapPreview& map,
+        const PlayerPhysics& player, const Peasants& people, const CampCombat& combat) {
+        if (!p.within(eye.x,eye.z,105.f) || smith.within(p.x,p.z) || speakerAt(p)) return;
+        const bool watch = castle.within(p.x,p.z,8) || yard.within(p.x,p.z) || shield.within(p.x,p.z);
+        const unsigned model = inn.within(p.x,p.z) ? 1 : church.within(p.x,p.z) ? 2 :
+            market.within(p.x,p.z) ? 3 : barn.within(p.x,p.z) ? 4 : fish.within(p.x,p.z) ? 5 : 0;
+        const auto available = [&](const auto& pool) {
+            for (std::size_t i=0; i<pool.size(); ++i) {
+                const auto& actor = pool[(model+i)%pool.size()];
+                if (actor.count && std::none_of(nearby.begin(),nearby.end(),
+                    [&](const Speaker& npc) { return npc.actor.first==actor.first; }))
+                    return actor;
+            }
+            return MapPreview::AnimatedActor{};
+        };
+        const auto actor = watch ? available(combat.speakers) : available(people.speakers);
+        if (!actor.count) return;
+        for (float a : {0.f,1.57f,3.14f,4.71f}) {
+            aiVector3D pos{p.x+std::sin(a)*1.1f,0,p.z+std::cos(a)*1.1f};
+            if (!player.sampleStandingGround(pos.x,pos.z,pos.y,true)) continue;
+            nearby.push_back({p,pos,actor});
+            facePlayer(nearby.back(),eye,map);
+            map.setActorActive(actor,true);
+            break;
+        }
+    }
+
+    static void facePlayer(const Speaker& npc, const aiVector3D& eye, MapPreview& map) {
+        aiMatrix4x4 t,r;
+        aiMatrix4x4::Translation(npc.position,t);
+        aiMatrix4x4::RotationY(std::atan2(eye.x-npc.position.x,eye.z-npc.position.z),r);
+        map.setActorPose(npc.actor,t*r,0,0);
+    }
+
     std::unique_ptr<SDL_AudioStream, decltype(&SDL_DestroyAudioStream)> bell{nullptr,SDL_DestroyAudioStream};
     bool alarm = false;
     World previous = World::Peace;
@@ -46,6 +100,11 @@ class Scene {
         }
     }
 public:
+    const aiVector3D* speakerAt(Point p) const {
+        for (const auto& npc : nearby)
+            if (npc.place.within(p.x,p.z,.1f)) return &npc.position;
+        return nullptr;
+    }
     std::vector<FlameSprite> fires;
     void update(const Campaign& c, const aiVector3D& eye, MapPreview& map, const PlayerPhysics& player,
         const Peasants& people, CampCombat& combat, float volume) {
@@ -54,33 +113,10 @@ public:
             stageTown(c,map,player,people);
         }
         if (previous==World::Recovery && c.progress[Ashes]>=4) fires.clear();
-        const auto* o = c.objective();
-        if (o != last) {
-            if (speaker.count) map.setActorActive(speaker,false);
-            speaker = {};
-            last = o;
-            if (o && !o->enemies && !smith.within(o->place.x,o->place.z) &&
-                (o->action==Talk || o->action==Armour || o->action==Choice ||
-                 o->action==Deliver || o->action==Report)) {
-                Point p=o->place;
-                const bool watch = castle.within(p.x,p.z,8) || yard.within(p.x,p.z) || shield.within(p.x,p.z);
-                const int model = inn.within(p.x,p.z) ? 1 : church.within(p.x,p.z) ? 2 :
-                    market.within(p.x,p.z) ? 3 : barn.within(p.x,p.z) ? 4 : fish.within(p.x,p.z) ? 5 : 0;
-                for (float a : {0.f,1.57f,3.14f,4.71f}) {
-                    position={p.x+std::sin(a)*1.1f,0,p.z+std::cos(a)*1.1f};
-                    if (!player.sampleStandingGround(position.x,position.z,position.y,true)) continue;
-                    speaker = watch ? combat.speaker : people.speakers[model];
-                    map.setActorActive(speaker,true);
-                    break;
-                }
-            }
-        }
-        if (speaker.count) {
-            aiMatrix4x4 t,r;
-            aiMatrix4x4::Translation(position,t);
-            aiMatrix4x4::RotationY(std::atan2(eye.x-position.x,eye.z-position.z),r);
-            map.setActorPose(speaker,t*r,0,0);
-        }
+        updateSpeakers(c.objective(),eye,map,player,people,combat);
+        const auto service=story::nearby(c,eye.x,eye.z);
+        if (service!=None)
+            ensureSpeaker(servicePlace(service,eye.x,eye.z),eye,map,player,people,combat);
         const bool ring = c.current==Battle && c.progress[Battle]==0;
         if (ring && !alarm) {
             SDL_AudioSpec spec{};

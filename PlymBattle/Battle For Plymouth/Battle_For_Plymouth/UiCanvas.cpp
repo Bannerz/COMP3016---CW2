@@ -115,6 +115,33 @@ bool UiCanvas::create()
                 float distance = point.x + point.y;
                 float aa = fwidth(distance);
                 pixel = vec4(uColour.rgb, uColour.a * (1.0 - smoothstep(1.0 - aa, 1.0, distance)));
+            } else if (uStyle >= 9 && uStyle <= 11) {
+                // Draw the three eye silhouettes in the same 28 x 16 sprite space.
+                vec2 p = (uv - 0.5) * vec2(28.0, 16.0);
+                p.x = abs(p.x);
+                float curve = 1.0 - p.x * p.x / 132.25;
+                float aa = max(0.15, 0.65 * fwidth(p.y));
+                float ink, shape;
+                if (uStyle == 9) {
+                    float lid = length(vec2(max(p.x - 11.0, 0.0), p.y + 3.0 - 4.0 * max(curve, 0.04))) - 0.95;
+                    vec2 lash = p - vec2(6.2, -0.3);
+                    vec2 dir = vec2(1.4, 2.9);
+                    lash -= dir * clamp(dot(lash, dir) / dot(dir, dir), 0.0, 1.0);
+                    float middle = length(vec2(p.x, p.y - clamp(p.y, 1.0, 4.0)));
+                    ink = min(lid, min(length(lash), middle) - 0.72);
+                    shape = ink;
+                } else {
+                    float opening = uStyle == 10 ? 2.65 : 5.4;
+                    shape = abs(p.y) - opening * curve;
+                    float rim = length(vec2(max(p.x - 11.5, 0.0), abs(p.y) - opening * max(curve, 0.0))) - 0.84;
+                    float iris = min(length(p) - (uStyle == 10 ? 2.15 : 2.75), -shape);
+                    ink = min(rim, iris);
+                    shape = min(shape, rim);
+                }
+                // Dark keyline against sky and sunlit surfaces.
+                float coverage = 1.0 - smoothstep(-aa, aa, ink);
+                float alpha = 1.0 - smoothstep(0.95-aa, 0.95+aa, shape);
+                pixel = vec4(mix(vec3(0.055,0.04,0.03), uColour.rgb, coverage), alpha * uColour.a);
             } else {
                 pixel = uColour;
             }
@@ -252,6 +279,11 @@ void UiCanvas::fill(UiRect rect, UiColour colour)
     quad(rect, colour, 0);
 }
 
+void UiCanvas::eyeIcon(UiRect rect, Eye state, UiColour colour)
+{
+    quad(rect, colour, 9 + static_cast<int>(state));
+}
+
 void UiCanvas::diamond(UiRect rect, UiColour colour)
 {
     quad(rect, colour, 8);
@@ -297,19 +329,20 @@ void UiCanvas::progressRing(UiRect rect, float progress, float revolution, UiCol
 }
 
 void UiCanvas::text(const std::string& value, float centreX, float centreY, float size,
-    UiColour colour, bool changing)
+    UiColour colour, TextSlot slot)
 {
     if (value.empty() || size <= 0) return;
     const int pixelHeight = std::max(1, static_cast<int>(std::lround(size)));
     Label label;
-    if (changing) {
-        if (changingText != value || changingHeight != pixelHeight) {
-            glDeleteTextures(1, &changingLabel.texture);
-            changingLabel = makeLabel(value, pixelHeight);
-            changingText = value;
-            changingHeight = pixelHeight;
+    if (slot != TextSlot::Cached) {
+        auto& current = slot == TextSlot::Fps ? fpsLabel : serviceLabel;
+        if (current.text != value || current.height != pixelHeight) {
+            glDeleteTextures(1, &current.label.texture);
+            current.label = makeLabel(value, pixelHeight);
+            current.text = value;
+            current.height = pixelHeight;
         }
-        label = changingLabel;
+        label = current.label;
     } else {
         auto result = labels[pixelHeight].try_emplace(value);
         if (result.second) result.first->second = makeLabel(value, pixelHeight);
@@ -327,10 +360,10 @@ void UiCanvas::clearLabels()
     for (const auto& size : labels)
         for (const auto& item : size.second) glDeleteTextures(1, &item.second.texture);
     labels.clear();
-    glDeleteTextures(1, &changingLabel.texture);
-    changingLabel = {};
-    changingText.clear();
-    changingHeight = 0;
+    glDeleteTextures(1, &fpsLabel.label.texture);
+    glDeleteTextures(1, &serviceLabel.label.texture);
+    fpsLabel = {};
+    serviceLabel = {};
 }
 
 void UiCanvas::release()

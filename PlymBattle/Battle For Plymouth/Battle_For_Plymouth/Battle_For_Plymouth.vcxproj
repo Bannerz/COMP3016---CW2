@@ -199,7 +199,9 @@
     <ClInclude Include="GroundDetail.h" />
     <ClInclude Include="LoadingScreen.h" />
     <ClInclude Include="GameUi.h" />
+    <ClInclude Include="Inventory.h" />
     <ClInclude Include="Campaign.h" />
+    <ClInclude Include="Conversation.h" />
     <ClInclude Include="CampaignData.inc" />
     <ClInclude Include="CampaignScene.h" />
     <ClInclude Include="CampaignServices.h" />

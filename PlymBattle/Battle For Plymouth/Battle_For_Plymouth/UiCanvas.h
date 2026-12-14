@@ -26,9 +26,12 @@ class UiCanvas {
     bool depth = false, blend = false, cull = false;
     float width = 0, height = 0;
     std::unordered_map<int, std::unordered_map<std::string, Label>> labels;
-    Label changingLabel;
-    std::string changingText;
-    int changingHeight = 0;
+    struct DynamicLabel {
+        Label label;
+        std::string text;
+        int height = 0;
+    };
+    DynamicLabel fpsLabel, serviceLabel;
 
     static Label makeLabel(const std::string& text, int pixelHeight);
     void clearLabels();
@@ -43,6 +46,8 @@ public:
     void begin(float viewportWidth, float viewportHeight);
     void end();
     void fill(UiRect rect, UiColour colour);
+    enum class Eye { Closed, Half, Open };
+    void eyeIcon(UiRect rect, Eye state, UiColour colour);
     void diamond(UiRect rect, UiColour colour);
     void fillGlow(UiRect rect, UiColour colour);
     void backdrop();
@@ -51,6 +56,7 @@ public:
     void nineSlice(UiRect rect, GLuint texture, std::array<float, 2> sourceInset, float borderPixels);
     void imageRotated(UiRect rect, GLuint texture, float opacity, float radians);
     void progressRing(UiRect rect, float progress, float revolution, UiColour colour);
+    enum class TextSlot { Cached, Fps, Service };
     void text(const std::string& value, float centreX, float centreY, float size,
-        UiColour colour, bool changing = false);
+        UiColour colour, TextSlot slot = TextSlot::Cached);
 };
