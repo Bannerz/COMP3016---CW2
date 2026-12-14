@@ -23,7 +23,7 @@ from field_hedges import add_field_hedges
 from field_crops import building_clearances, export_field_crops
 from wildflowers import plant_wildflowers
 from site_seating import harbour_surfaces, quay_sites, seat_sites
-from stream_channels import fit_stream
+from stream_channels import fit_cleft, fit_stream
 parser=argparse.ArgumentParser();parser.add_argument('--output',required=True);parser.add_argument('--inspect-only',action='store_true');parser.add_argument('--physics-only',action='store_true');parser.add_argument('--catalog')
 parser.add_argument('--publish-world',type=Path,help='Publish the finished runtime world to this folder')
 parser.add_argument('--fire-only',type=Path,help='Rebuild just the Interior_Fire.glb asset at this path')
@@ -268,6 +268,8 @@ for source in environment.objects:
    'dry stone field wall','west and north enclosure','southern enclosure left','southern enclosure right')):
   ob.data.materials.clear();ob.data.materials.append(devon_wall)
  ob.name=name;link(ob,collection(cols[0] if cols else 'Environment'))
+ if name.startswith(('Broken rock at North ridge cleft', 'Broken rock at Westwood')):
+  fit_cleft(ob,terrain_grade.height)
  if name.endswith(' | artistic stream') and ob.type=='MESH':
   stream_report[name]=fit_stream(ob,collection('Stream banks'),terrain_grade.height,sea_level)
 print('STREAM_CHANNELS',stream_report,flush=True)

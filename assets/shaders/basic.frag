@@ -881,6 +881,32 @@ vec3 reflectedSky(vec3 ray)
     return sky;
 }
 
+// Bank profiles are grey on gravel. On exposed beds R varies the mineral
+// tone, G marks splash-zone stone and B identifies the separate rock faces.
+vec3 ravineStone(vec3 p, vec3 n, vec2 profile)
+{
+    vec3 w = pow(abs(n), vec3(4.0));
+    w /= max(.001, dot(w, vec3(1.0)));
+    float nearDetail = 1.0 - smoothstep(75.0, 165.0, distance(p, uMapEye));
+    vec3 grain = vec3(.45);
+    if (uGroundDetailReady && nearDetail > 0.0) {
+        vec3 q = p * .41;
+        grain = w.x * texture(uGroundMaterials, vec3(q.zy, 4)).rgb
+              + w.y * texture(uGroundMaterials, vec3(q.xz, 4)).rgb
+              + w.z * texture(uGroundMaterials, vec3(q.xy, 4)).rgb;
+    }
+    float stain = groundNoise(p.xz * 1.32 + p.y * .34);
+    float bedding = p.y + .12*p.x - .06*p.z + .14*stain + .09*grain.r;
+    float joint = abs(fract(bedding*3.4)-.5);
+    float split = (1.0-smoothstep(.009, .055, joint)) * (1.0-abs(n.y));
+    vec3 stone = mix(vec3(.105,.124,.14), vec3(.288,.252,.198), profile.r);
+    stone *= mix(vec3(1), (.33 + 3.35*grain*grain) * (1.-.44*split), nearDetail);
+    float moss = smoothstep(.50,.85,stain+.35*(grain.g-.45)) * smoothstep(.06,.95,n.y);
+    stone = mix(stone, vec3(.092,.116,.042) * (.48+grain.g), .73*moss);
+    float wet = smoothstep(.05,.4,profile.g + .05*stain);
+    return stone * (1.-.47*wet);
+}
+
 vec3 streamGravel(vec2 position, float distanceToEye)
 {
     float silt = groundNoise(position * 0.56);
@@ -1336,6 +1362,9 @@ void main()
             fragColor = outdoorColor(displayColor(transmitted / (1.0 + transmitted) + shafts));
             return;
         }
+        // Retain sharp fracture planes while softening their bevels.
+        if (uMapTextureMode == STREAM_BANK && vMapColor.b - vMapColor.g > .45)
+            normal = normalize(mix(normal, geometricNormal, .67));
         vec3 light = mapLighting(normal, max(dot(normal, uSunDirection), 0.0), normal) + fireLighting(normal);
         if (uMapTextureMode == DEVON_BANK) {
             vec3 stone = fieldStone(vPosition, normal);
@@ -1367,6 +1396,11 @@ void main()
             return;
         }
         if (uMapTextureMode == STREAM_BANK) {
+            if (vMapColor.b - vMapColor.g > .45) {
+                vec3 bed = ravineStone(vPosition, normal, vMapColor.rg);
+                fragColor = outdoorColor(displayColor(bed * light));
+                return;
+            }
             float wet = clamp(vMapColor.r, 0.0, 1.0);
             vec3 mud = mix(vec3(0.095, 0.107, 0.039), vec3(0.15, 0.125, 0.069),
                 groundNoise(vPosition.xz * 2.0));

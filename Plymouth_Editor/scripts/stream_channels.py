@@ -4,6 +4,10 @@ import math
 
 import bpy
 
+from mathutils import Vector
+
+from ravine_stone import cleft, westbrook
+
 
 def stream_sections(obj):
     mesh = obj.data
@@ -29,6 +33,27 @@ def bank_material():
     material.node_tree.links.new(node.outputs['Color'],
                                  material.node_tree.nodes.get('Principled BSDF').inputs['Base Color'])
     return material
+
+
+def fit_cleft(obj, terrain_height):
+    x, y, _ = obj.matrix_world.translation
+    vertices, faces, colours = cleft(x, y, terrain_height)
+    inverse = obj.matrix_world.inverted()
+    data = bpy.data.meshes.new(obj.name + ' | fractured beds')
+    data.from_pydata([inverse @ Vector(p) for p in vertices], [], faces)
+    data.update()
+    apply_profile(data, colours)
+    obj.data = data
+    obj['collision_kind'] = 'triangles'
+
+
+def apply_profile(data, colours):
+    for face in data.polygons:
+        face.use_smooth = True
+    profile = data.color_attributes.new(name='Bank profile', type='FLOAT_COLOR', domain='POINT')
+    profile.data.foreach_set('color', [channel for colour in colours for channel in colour])
+    data.color_attributes.active_color = profile
+    data.materials.append(bank_material())
 
 
 def fit_stream(obj, collection, terrain_height, sea_level):
@@ -108,22 +133,21 @@ def fit_stream(obj, collection, terrain_height, sea_level):
                     faces.append(face if side else face[::-1])
             if not faces:
                 continue
+            # Orient the strip before appending independently wound closed stones.
+            a, b, c, _ = (Vector(vertices[i]) for i in faces[0])
+            if (b-a).cross(c-a).z < 0:
+                faces = [f[::-1] for f in faces]
+            smooth_count = len(faces)
+            if obj.name.startswith('Westbrook |'):
+                westbrook(vertices, faces, colours, side, start, terrain_height)
             data = bpy.data.meshes.new(f'{obj.name} | bank {side} {start}')
             data.from_pydata(vertices, [], faces)
             data.update()
-            # Check the winding before PhysX receives the bank triangles.
-            if sum(face.normal.z for face in data.polygons) < 0:
-                data.flip_normals()
-            for face in data.polygons:
-                face.use_smooth = True
-            profile = data.color_attributes.new(name='Bank profile',type='FLOAT_COLOR',domain='POINT')
-            profile.data.foreach_set('color',[channel for colour in colours for channel in colour])
-            data.color_attributes.active_color = profile
-            data.materials.append(bank_material())
+            apply_profile(data, colours)
             bank_obj = bpy.data.objects.new(data.name,data)
             collection.objects.link(bank_obj)
             bank_obj['collision_kind'] = 'triangles'
-            triangles += 2*len(faces)
+            triangles += len(faces) + smooth_count
             chunks += 1
 
     return {'sections':len(distances), 'bank_chunks':chunks, 'bank_triangles':triangles,
