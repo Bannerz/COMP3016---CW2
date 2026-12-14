@@ -206,6 +206,7 @@
     <ClInclude Include="CampaignScene.h" />
     <ClInclude Include="LookTarget.h" />
     <ClInclude Include="CampaignServices.h" />
+    <ClInclude Include="Exploration.h" />
     <ClInclude Include="GameSave.h" />
     <ClInclude Include="GameAudio.h" />
     <ClInclude Include="SmithQuest.h" />

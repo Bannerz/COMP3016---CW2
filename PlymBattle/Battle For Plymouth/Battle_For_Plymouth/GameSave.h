@@ -1,5 +1,6 @@
 #pragma once
 #include "Campaign.h"
+#include "Exploration.h"
 
 #include <SDL3/SDL.h>
 #include <array>
@@ -14,6 +15,7 @@ struct GameSave {
     float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f, pitch = 0.0f;
     float health = 1.0f, stamina = 1.0f, smithHealth = 150.0f;
     story::Campaign campaign;
+    exploration::Progress explored;
     int questStage = 0;
     bool crouched = false;
     bool flying = false, swordBorrowed = false, swordDrawn = false;
@@ -54,7 +56,7 @@ struct GameSave {
         auto* file = SDL_IOFromFile(path.c_str(), "rb");
         if (!file) return false;
         const auto size = SDL_GetIOSize(file);
-        char raw[1024];
+        char raw[8192];
         const bool readAll = size > 0 && size < static_cast<Sint64>(sizeof(raw)) &&
             SDL_ReadIO(file, raw, static_cast<std::size_t>(size)) == static_cast<std::size_t>(size);
         SDL_CloseIO(file);
@@ -65,7 +67,7 @@ struct GameSave {
         std::string magic;
         int version = 0;
         GameSave next;
-        if (!(data >> magic >> version) || magic != "PLYMOUTH" || version < 1 || version > 8 ||
+        if (!(data >> magic >> version) || magic != "PLYMOUTH" || version < 1 || version > 9 ||
             !(data >> next.x >> next.y >> next.z >> next.yaw >> next.pitch >> next.flying
                 >> next.health >> next.stamina >> next.smithHealth >> next.questStage
                 >> next.swordBorrowed >> next.swordDrawn)) return false;
@@ -87,6 +89,7 @@ struct GameSave {
             next.campaign.progress[story::Iron] = next.questStage;
         }
         if (version >= 6 && !(data >> next.crouched)) return false;
+        if (version >= 9 && !next.explored.read(data)) return false;
         if (next.smithHealth == 0) next.smithHealth = 150;
         data >> std::ws;
         if (!data.eof() || !next.valid()) return false;
@@ -99,7 +102,7 @@ struct GameSave {
         std::ostringstream data;
         data.imbue(std::locale::classic());
         data << std::setprecision(std::numeric_limits<float>::max_digits10)
-            << "PLYMOUTH 8\n" << x << ' ' << y << ' ' << z << ' ' << yaw << ' ' << pitch << ' ' << flying
+            << "PLYMOUTH 9\n" << x << ' ' << y << ' ' << z << ' ' << yaw << ' ' << pitch << ' ' << flying
             << '\n' << health << ' ' << stamina << ' ' << smithHealth << ' ' << questStage
             << ' ' << swordBorrowed << ' ' << swordDrawn << '\n';
         for (const float value : banditHealth) data << value << ' ';
@@ -108,6 +111,7 @@ struct GameSave {
         data << shieldCondition << '\n';
         campaign.write(data);
         data << crouched << '\n';
+        explored.write(data);
         const auto bytes = data.str();
         const auto temp = path + "." + std::to_string(SDL_GetPerformanceCounter()) + ".tmp";
         // Keep the previous save until the replacement file is complete.

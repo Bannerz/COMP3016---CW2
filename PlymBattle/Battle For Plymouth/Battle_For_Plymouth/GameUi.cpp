@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <sstream>
+#include <vector>
 
 namespace {
 constexpr UiColour gold{0.89f, 0.75f, 0.52f, 1};
@@ -23,35 +24,9 @@ constexpr int musicVolumeRow = 6;
 constexpr int musicMuteRow = 7;
 constexpr int optionsBackRow = 8;
 
-// X/Z are game metres; U/V are hand-placed on the supplied, illustrated map.
-constexpr std::array<GameUi::TravelPoint, 6> travelPoints{{
-    {"St Andrew's Minster", "The town centre outside the Minster", -80, 0, 73, 3.14f, 0.513f, 0.522f, true},
-    {"Sutton Western Quay", "The stone quay at the harbour", 268.9f, 2.9f, 134, 1.57f, 0.587f, 0.544f},
-    {"Hoe Coastal Overlook", "The grassy headland above the cliffs", -195, 23.45f, 736, 3.14f, 0.385f, 0.716f},
-    {"Brookfield Farm", "The lane beside the farm", -560, 0, -212, 0, 0.309f, 0.416f, true},
-    {"Northwood Farm", "The fields by the northern farm", -420, 0, -992, 0, 0.360f, 0.154f, true},
-    {"Eastmeadow Market", "The eastern market road", 1150, 0, -150, 0, 0.852f, 0.433f, true},
-}};
-constexpr int travelCount = static_cast<int>(travelPoints.size());
-
-std::array<float, 2> mapPosition(float x, float z)
-{
-    // Start with a north-up scale, then interpolate offsets from the nearest
-    // landmarks. The artwork varies in scale, especially around the harbour.
-    constexpr float xScale = 1.0f / 2400;
-    constexpr float zScale = 1.0f / 2900;
-    float sum = 0.0f, u = 0.0f, v = 0.0f;
-    for (const auto& point : travelPoints) {
-        const float dx = x - point.x, dz = z - point.z;
-        const float distanceSquared = dx * dx + dz * dz;
-        if (distanceSquared < 1.0f) return {point.u, point.v};
-        const float weight = 1.0f / distanceSquared;
-        u += (point.u + dx * xScale) * weight;
-        v += (point.v + dz * zScale) * weight;
-        sum += weight;
-    }
-    return {u / sum, v / sum};
-}
+using exploration::travelPoints;
+using exploration::travelCount;
+using exploration::mapPosition;
 
 struct Layout {
     float scale, x, y;
@@ -65,7 +40,7 @@ constexpr UiRect inventoryAction{59,460,214,39}, inventoryClose{760,460,136,39};
 UiRect inventoryRow(int i) {
     return {54,152.f+(i%3)*31+(story::goods[i].price ? 144 : 0),283,26};
 }
-UiRect destinationRow(int i) { return {540,130.f+38*i,377,34}; }
+UiRect destinationRow(int i) { return {540,126.f+24*i,377,24}; }
 
 UiRect replyRect(int index,int count) {
     return {505,468.f-41.f*(count-index),403,38};
@@ -226,6 +201,7 @@ void GameUi::worldReady(bool canShowMap, bool canTravel)
 void GameUi::worldClosed()
 {
     campaign = nullptr;
+    explored = nullptr;
     completionTime = 0;
     ready = mapAvailable = travelAvailable = saveRequested = false;
     travelRequest = nullptr;
@@ -517,6 +493,7 @@ void GameUi::openMap()
         glBindTexture(GL_TEXTURE_2D, oldTexture);
         glActiveTexture(oldUnit);
     }
+    if (mapTexture && explored) updateFog();
     mapSelection = -1;
     travelFailed = false;
     mapParent = screen;
@@ -530,9 +507,86 @@ UiRect GameUi::mapImageRect() const
         mapView.y + mapView.h * 0.5f - mapCentreV * size, size, size};
 }
 
+// Build the overlay only when opening the map. Map and fog share one UV
+// space and scissor, so zooming or dragging never moves them apart.
+void GameUi::updateFog()
+{
+    constexpr int grid = exploration::Progress::size, size = 2*grid;
+    std::vector<unsigned char> opacity(size*size, 255);
+    for (int cell=0; cell<grid*grid; ++cell) {
+        if (!explored->visited[cell]) continue;
+        const int cx=2*(cell%grid), cy=2*(cell/grid);
+        for (int y=std::max(0,cy-12); y<std::min(size,cy+14); ++y) {
+            for (int x=std::max(0,cx-12); x<std::min(size,cx+14); ++x) {
+                const float dx=x-cx-.5f, dy=y-cy-.5f;
+                const float t=std::clamp((dx*dx+dy*dy-36.f)/108.f,0.f,1.f);
+                auto& alpha=opacity[y*size+x];
+                alpha=std::min(alpha,static_cast<unsigned char>(255*t*t*(3-2*t)));
+            }
+        }
+    }
+    // Warm ink with a faint paper grain and a sepia edge along explored routes.
+    std::vector<unsigned char> rgba(size*size*4);
+    // Layer three scales of smooth noise so unexplored country looks clouded.
+    std::array<float,64*64> noise{};
+    unsigned seed=1529;
+    for (float& value : noise) {
+        seed=seed*1664525u+1013904223u;
+        value=float(seed>>24)/255.f;
+    }
+    const auto cloud=[&](float x,float y) {
+        const int col=int(x), row=int(y);
+        const float u=x-col, v=y-row;
+        const float a=u*u*(3-2*u), b=v*v*(3-2*v);
+        const auto sample=[&](int i,int j) {return noise[(i%64)+(j%64)*64];};
+        return (1-b)*((1-a)*sample(col,row)+a*sample(col+1,row))
+                 + b*((1-a)*sample(col,row+1)+a*sample(col+1,row+1));
+    };
+    for (int i=0; i<size*size; ++i) {
+        seed=seed*1664525u+1013904223u;
+        const float x=float(i%size), y=float(i/size);
+        const float veil=.52f*cloud(x/23,y/23)+.31f*cloud(x/9,y/9)+.17f*cloud(x/4,y/4);
+        const int grain=int(seed>>29) + int(44*veil) + (255-opacity[i])/5;
+        rgba[4*i]=36+grain;
+        rgba[4*i+1]=29+grain*3/4;
+        rgba[4*i+2]=24+grain/2;
+        rgba[4*i+3]=opacity[i];
+    }
+    GLint previous=0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);
+    if (!fogTexture) glGenTextures(1,&fogTexture);
+    glBindTexture(GL_TEXTURE_2D,fogTexture);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_SRGB8_ALPHA8,size,size,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());
+    glBindTexture(GL_TEXTURE_2D,previous);
+}
+
+UiRect GameUi::mapPin(int index) const
+{
+    const auto image=mapImageRect();
+    const auto& point=travelPoints[index];
+    return {image.x+point.u*image.w-11, image.y+point.v*image.h-26, 22, 16};
+}
+
+void GameUi::selectDestination(int index)
+{
+    if (!explored || !explored->known(index)) return;
+    mapSelection=index;
+    travelFailed=false;
+    const auto pin=mapPin(index);
+    if (!mapView.contains(pin.x,pin.y) || !mapView.contains(pin.x+pin.w,pin.y+pin.h)) {
+        const float margin=.5f/mapZoom;
+        mapCentreU=std::clamp(travelPoints[index].u,margin,1-margin);
+        mapCentreV=std::clamp(travelPoints[index].v,margin,1-margin);
+    }
+}
+
 void GameUi::requestTravel()
 {
-    if (travelAvailable && mapSelection >= 0)
+    if (travelAvailable && explored && explored->known(mapSelection))
         travelRequest = &travelPoints[mapSelection];
 }
 
@@ -559,9 +613,7 @@ void GameUi::handleMap(const SDL_Event& event)
         case SDL_SCANCODE_UP:
         case SDL_SCANCODE_DOWN: {
             const bool up=event.key.scancode==SDL_SCANCODE_UP;
-            if (mapSelection<0) mapSelection=up ? travelCount-1 : 0;
-            else mapSelection=(mapSelection+(up ? travelCount-1 : 1))%travelCount;
-            travelFailed=false;
+            if (explored) selectDestination(explored->next(mapSelection, up ? -1 : 1));
             return;
         }
         case SDL_SCANCODE_E:
@@ -600,22 +652,14 @@ void GameUi::handleMap(const SDL_Event& event)
         } else if (event.button.button == SDL_BUTTON_LEFT) {
             if (closeMap.contains(x, y)) {
                 change(mapParent);
-            } else if (!onMap) {
-                for (int i=0;i<travelCount;++i) if (destinationRow(i).contains(x,y)) {
-                    mapSelection=i;
-                    travelFailed=false;
-                    if (event.button.clicks==2) requestTravel();
-                    break;
-                }
-            } else {
-                const UiRect image = mapImageRect();
-                for (int i = 0; i < travelCount; ++i) {
-                    const auto& point = travelPoints[i];
-                    const UiRect pin{image.x + point.u * image.w - 14, image.y + point.v * image.h - 28, 28, 30};
-                    if (!pin.contains(x, y)) continue;
-                    mapSelection = i;
-                    travelFailed = false;
-                    if (event.button.clicks >= 2) requestTravel();
+            } else if (explored) {
+                int row=0;
+                for (int i=0; i<travelCount; ++i) {
+                    if (!explored->known(i)) continue;
+                    const auto area=onMap ? mapPin(i) : destinationRow(row++);
+                    if (!area.contains(x,y)) continue;
+                    selectDestination(i);
+                    if (event.button.clicks>=2) requestTravel();
                     break;
                 }
             }
@@ -710,23 +754,21 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
 
         const UiRect image = mapImageRect();
         canvas.image(layout.rect(image), mapTexture);
+        canvas.image(layout.rect(image), fogTexture);
+        for (int i=0; i<travelCount; ++i) {
+            if (!explored || !explored->known(i)) continue;
+            const auto pin=mapPin(i);
+            fill({pin.x+10,pin.y+16,2,10},ink);
+            fill(pin,ink);
+            fill({pin.x+1,pin.y+1,20,14},i==mapSelection ? gold : border);
+            text(std::to_string(i+1),pin.x+11,pin.y+8,13,i==mapSelection ? ink : UiColour{1,1,1,1});
+        }
         const auto position = mapPosition(worldX, worldZ);
         if (position[0] >= 0 && position[0] <= 1 && position[1] >= 0 && position[1] <= 1) {
             const float x = image.x + position[0] * image.w;
             const float y = image.y + position[1] * image.h;
             if (compassMarkerTexture)
                 canvas.imageRotated(layout.rect({x - 13, y - 13, 26, 26}), compassMarkerTexture, 1, -yaw);
-        }
-        for (int i = 0; i < travelCount; ++i) {
-            const auto& point = travelPoints[i];
-            const float x = image.x + point.u * image.w;
-            const float y = image.y + point.v * image.h;
-            const float markerSize = i == mapSelection ? 24.0f : 20.0f;
-            // Lift the pin above its anchor so the player marker remains visible on arrival.
-            fill({x - 1, y - 8, 2, 7}, ink);
-            fill({x - markerSize * 0.5f - 1, y - 25, markerSize + 2, 20}, ink);
-            fill({x - markerSize * 0.5f, y - 24, markerSize, 18}, i == mapSelection ? gold : border);
-            text(std::to_string(i + 1), x, y - 15, 15, i == mapSelection ? ink : UiColour{1, 1, 1, 1});
         }
         if (questMarkerVisible) {
             const auto target = mapPosition(questMarkerX, questMarkerZ);
@@ -751,31 +793,30 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
     else fill(closeMap, panel);
     text("Close  M", 873, 63, 19, gold);
     fill({537, 92, 383, 1}, border);
-    text("Destinations",728,111,21,gold);
-    for (int i=0;i<travelCount;++i) {
-        const auto row=destinationRow(i);
+    const int known=explored ? int(explored->destinations.count()) : 0;
+    text("Discovered   " + std::to_string(known) + " / " + std::to_string(travelCount),728,109,20,gold);
+    int rowIndex=0;
+    for (int i=0; i<travelCount; ++i) {
+        if (!explored || !explored->known(i)) continue;
+        const auto row=destinationRow(rowIndex++);
         if (mapSelection==i) fill(row,{.33f,.24f,.14f,.92f});
-        text(std::to_string(i+1),566,row.y+17,17,gold);
-        text(travelPoints[i].name,738,row.y+17,18,mapSelection==i ? gold : muted);
+        text(std::to_string(i+1),566,row.y+12,16,gold);
+        text(travelPoints[i].name,738,row.y+12,17,mapSelection==i ? gold : muted);
     }
+    if (known<=10) text("Visit places on foot to unlock travel.",728,395,16,muted);
     if (questObjective) text(questObjective, 268, 523, 15, gold);
-    fill({537, 369, 383, 1}, border);
-    text("Selected destination", 728, 391, 17, muted);
-    if (mapSelection >= 0) {
-        text(travelPoints[mapSelection].name, 728, 420, 22, gold);
-        text(travelPoints[mapSelection].description, 728, 449, 16, muted);
-        if (!travelAvailable || travelFailed)
-            text(travelFailed ? "Arrival blocked. Choose another marker." : "Fast travel unavailable",
-                728, 474, 15, gold);
-        else
-            text("Press E or double-click to travel", 728, 474, 15, muted);
+    fill({537,420,383,1},border);
+    if (mapSelection>=0) {
+        text(travelPoints[mapSelection].description,728,442,16,gold);
+        text(travelFailed ? "Arrival blocked. Choose another marker." :
+            !travelAvailable ? "Fast travel unavailable" : "Press E or double-click to travel",728,466,16,muted);
     } else {
-        text("Select a destination or a numbered pin", 728, 429, 15, muted);
+        text("Select a destination or a numbered pin",728,452,16,muted);
     }
     if (compassMarkerTexture)
-        canvas.imageRotated(layout.rect({546, 485, 16, 16}), compassMarkerTexture, 1, -yaw);
-    text("Your position (approx.)", 684, 493, 15, muted);
-    if (mapTexture) text("Scroll to zoom   Right-drag to pan", 728, 517, 15, muted);
+        canvas.imageRotated(layout.rect({546,481,16,16}),compassMarkerTexture,1,-yaw);
+    text("Your position (approx.)",684,489,15,muted);
+    if (mapTexture) text("Scroll to zoom   Right-drag to pan",728,511,15,muted);
 }
 
 void GameUi::drawTitleBackground(float width, float height)
@@ -1161,5 +1202,6 @@ void GameUi::release()
     glDeleteTextures(1, &menuPlateTexture);
     glDeleteTextures(1, &compassMarkerTexture);
     glDeleteTextures(1, &mapTexture);
+    glDeleteTextures(1, &fogTexture);
     glDeleteTextures(1, &mapFrameTexture);
 }

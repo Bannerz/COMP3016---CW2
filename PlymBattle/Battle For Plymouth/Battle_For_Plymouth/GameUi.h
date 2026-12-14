@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UiCanvas.h"
+#include "Exploration.h"
 #include "Conversation.h"
 
 #include <SDL3/SDL.h>
@@ -12,13 +13,7 @@ namespace story { struct Activity; }
 class GameUi {
 public:
     enum class StartRequest { None, NewGame, LoadGame };
-    struct TravelPoint {
-        const char* name;
-        const char* description;
-        float x, feetY, z, yaw;
-        float u, v;
-        bool terrainArrival = false;
-    };
+    using TravelPoint = exploration::TravelPoint;
 
 private:
     enum class Screen { Title, Play, Pause, Options, Map, Journal, Inventory, Dialogue };
@@ -90,7 +85,11 @@ private:
     const char* guardFeedback = nullptr;
     const char* crimeStatus = nullptr;
     GLuint compassMarkerTexture = 0;
-    GLuint mapTexture = 0;
+    GLuint mapTexture = 0, fogTexture = 0;
+    const exploration::Progress* explored = nullptr;
+    void updateFog();
+    void selectDestination(int index);
+    UiRect mapPin(int index) const;
     GLuint mapFrameTexture = 0;
     bool mapLoadAttempted = false;
     bool mapAvailable = false;
@@ -151,7 +150,10 @@ public:
         completionTime -= dt;
 
     }
-    void bindCampaign(story::Campaign& state) {
+    void bindCampaign(story::Campaign& state, const exploration::Progress& progress) {
+        explored = &progress;
+        mapZoom = 1;
+        mapCentreU = mapCentreV = .5f;
         campaign = &state;
         requestedItem = -1;
         rewardTime = 0;

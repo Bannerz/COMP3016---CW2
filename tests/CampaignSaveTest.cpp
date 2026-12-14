@@ -51,6 +51,40 @@ int main(int argc, char** argv) {
         assert(loaded.campaign.watchAmbush()==(index==3));
         assert(loaded.campaign.fighting==(index==3));
     }
+    // Version 8 ends after stance, without a map record.
+    std::ostringstream v8;
+    v8 << "PLYMOUTH 8 -560 10 -212 0 0 0 1 1 150 0 0 0 0 0 0 0 0 0 0 0 0 ";
+    saved.campaign.write(v8);
+    v8 << "0\n";
+    const auto oldBytes = v8.str();
+    assert(SDL_SaveFile(path.c_str(),oldBytes.data(),oldBytes.size()));
+    assert(GameSave::read(path,loaded) && loaded.explored.destinations.none());
+
+    auto& map = saved.explored;
+    using namespace exploration;
+    assert(map.next(-1,1)==-1 && !map.known(-1));
+    const auto& farmGate=travelPoints[brookfield];
+    assert(!map.visit(farmGate.x+41,farmGate.z));
+    assert(map.visit(farmGate.x+40,farmGate.z) && map.known(brookfield));
+    assert(!map.visit(farmGate.x,farmGate.z));
+    assert(map.next(brookfield,1)==brookfield);
+    const auto& millGate=travelPoints[7];
+    assert(map.visit(millGate.x,millGate.z));
+    assert(map.next(-1,-1)==7 && map.next(7,1)==brookfield);
+    assert(map.next(brookfield,-1)==7 && !map.known(northwood));
+    assert(map.visited.count()>=2);
+    assert(saved.write(path) && GameSave::read(path,loaded));
+    assert(loaded.explored.destinations==map.destinations && loaded.explored.visited==map.visited);
+    assert(!loaded.explored.known(northwood));
+    std::ostringstream record;
+    map.write(record);
+    auto damaged=record.str();
+    damaged[damaged.size()-2]='X';
+    std::istringstream invalid(damaged);
+    assert(!loaded.explored.read(invalid));
+    for (const auto& point:travelPoints) map.visit(point.x,point.z);
+    assert(map.destinations.all());
+    map.visited.set();
     story::serve(saved.campaign,story::Stable);
     saved.campaign.bag.tick(599);
     saved.campaign.bag.items[story::SmokedFish]=3;
@@ -79,6 +113,7 @@ int main(int argc, char** argv) {
         saved.crouched=count%2!=0;
         assert(saved.write(path));
         assert(GameSave::read(path,loaded));
+        assert(loaded.explored.destinations.all() && loaded.explored.visited.all());
         assert(loaded.campaign.bag.items==c.bag.items && loaded.campaign.bag.wait==c.bag.wait);
         assert(loaded.campaign.progress==c.progress && loaded.campaign.fighting==c.fighting);
         assert(loaded.campaign.fishOrder && loaded.crouched==saved.crouched);

@@ -1,11 +1,23 @@
 // Run from the repository root with the exported world and PhysX available.
 #include "Campaign.h"
+#include "Exploration.h"
 #include "PlayerPhysics.h"
 #include <cstdio>
 
 int main() {
     PlayerPhysics player;
     if (!player.start("assets/world/terrain.bin","assets/world/colliders.bin","assets/world/interiors.bin")) return 1;
+    for (const auto& stop : exploration::travelPoints) {
+        float feet=stop.feetY;
+        if (stop.terrainArrival) {
+            if (!player.sampleTerrain(stop.x,stop.z,feet) || feet<=.75f) return 1;
+            feet+=.15f;
+        }
+        if (!player.trySetFeet({stop.x,feet,stop.z},.65f)) {
+            std::printf("Blocked fast travel arrival at %s\n",stop.name);
+            return 1;
+        }
+    }
     int tested=0, failures=0;
     for (auto& q : story::book) for (auto& step : q.steps) {
         const auto p = step.place;

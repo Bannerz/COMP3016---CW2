@@ -621,7 +621,8 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
 
 
     story::Campaign campaign = saved ? saved->campaign : story::Campaign{};
-    ui.bindCampaign(campaign);
+    exploration::Progress explored = saved ? saved->explored : exploration::Progress{};
+    ui.bindCampaign(campaign, explored);
     story::Scene campaignScene;
     SmithQuest smithQuest;
     using QuestInteraction = SmithQuest::Interaction;
@@ -705,6 +706,10 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             mapYaw = mapPitch = 0.0f;
         }
     }
+    // Every campaign starts at Brookfield. Old saves have no route history.
+    const auto& startFarm = exploration::travelPoints[exploration::brookfield];
+    explored.visit(startFarm.x, startFarm.z);
+    if (canWalk && !flying) explored.visit(mapX, mapZ);
     const bool saveWorldUnavailable = saved && !canWalk;
     float swordDeployment = swordDrawn ? 1.0f : 0.0f;
     float shieldDeployment = shieldDrawn ? 1.0f : 0.0f;
@@ -849,7 +854,8 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
     };
 
     const auto beginTalk = [&](const Interaction& here) {
-        auto menu=story::conversation(campaign,here.quest,here.service,here.repair);
+        auto menu=story::conversation(campaign,here.quest,here.service,here.repair,
+            explored.known(exploration::northwood));
         const auto p=here.quest ? campaign.objective()->place : story::servicePlace(here.service,mapX,mapZ);
         const auto smithPosition=peasants.smithPosition();
         const auto* speaker=story::smith.within(p.x,p.z) ? &smithPosition : campaignScene.speakerAt(p);
@@ -901,7 +907,9 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         case R::Extra:
             if (service==story::Stable) {
                 float height=0;
-                if (campaign.pennies<2) ui.respond(choice,"Groom: Two pennies to Northwood.");
+                if (!explored.known(exploration::northwood))
+                    ui.respond(choice,"Groom: Visit Northwood Farm first.");
+                else if (campaign.pennies<2) ui.respond(choice,"Groom: Two pennies to Northwood.");
                 else if (player.sampleStandingGround(-420,-992,height) &&
                     player.trySetFeet({-420,height+0.15f,-992},0.65f)) {
                     campaign.pennies-=2;
@@ -1075,6 +1083,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             snapshot.health = combat.healthFraction();
             snapshot.stamina = locomotion.staminaFraction();
             snapshot.campaign = campaign;
+            snapshot.explored = explored;
             snapshot.questStage = smithQuest.savedStage();
             snapshot.swordBorrowed = smithQuest.hasSword();
             snapshot.swordDrawn = swordDrawn;
@@ -1354,6 +1363,10 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         recordGain(story::StackCount,campaign.pennies-previousPurse);
         for (int i=0;i<story::StackCount;++i)
             recordGain(i,campaign.bag.items[i]-previousItems[i]);
+        if (active && canWalk && !flying) {
+            if (const char* name = explored.visit(mapX, mapZ))
+                notify(std::string("Discovered  -  ") + name);
+        }
         if (!pickup.empty()) ui.showReward(pickup);
         ui.setQuestMarker(hasMarker, degreesFromCentre, markerX, markerZ);
         const char* objective = step ? step->task : nullptr;

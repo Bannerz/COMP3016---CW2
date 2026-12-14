@@ -70,7 +70,8 @@ struct Conversation {
     }
 };
 
-inline Conversation conversation(const Campaign& c, bool quest, Service service, const char* repair) {
+inline Conversation conversation(const Campaign& c, bool quest, Service service, const char* repair,
+                                 bool northwoodKnown = false) {
     Conversation menu;
     menu.service=service;
     auto& options=menu.topics;
@@ -163,7 +164,9 @@ inline Conversation conversation(const Campaign& c, bool quest, Service service,
     case Labour: add(Reply::Work,"Work a shift at the mill   [Leave]",Milling); break;
     case Stable:
         add(Reply::Work,"Groom the horse   [Leave]",Grooming);
-        add(Reply::Extra,"Ride to Northwood   2d   [Leave]"); break;
+        if (northwoodKnown) add(Reply::Extra,"Ride to Northwood   2d   [Leave]");
+        else options.push_back({Reply::Extra,"Ride to Northwood   [Undiscovered]",false});
+        break;
     case Guard: add(Reply::Work,"How is the watch holding up?"); break;
     case Smith:
         add(Reply::Work,"How are things at the forge?");
