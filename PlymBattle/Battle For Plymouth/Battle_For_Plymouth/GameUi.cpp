@@ -4,6 +4,7 @@
 #include "CampaignServices.h"
 #include "GameAudio.h"
 #include "MapTextures.h"
+#include "WebPTexture.h"
 
 #include <algorithm>
 #include <cmath>
@@ -50,8 +51,8 @@ UiRect replyRect(int index,int count) {
 void GameUi::startupSplash()
 {
     const wchar_t* files[] = {
-        L"assets/ui/technology/opengl.png", L"assets/ui/technology/physx.png",
-        L"assets/ui/technology/sdl.png", L"assets/ui/technology/cpp.png"
+        L"assets/ui/technology/opengl.webp", L"assets/ui/technology/physx.png",
+        L"assets/ui/technology/sdl.webp", L"assets/ui/technology/cpp.webp"
     };
     const char* names[] = {"OpenGL", "PhysX", "SDL", "C++"};
     std::array<Picture, 4> logos{};
@@ -124,16 +125,14 @@ void GameUi::create()
 
     MapTextures loader;
     glActiveTexture(GL_TEXTURE0);
-    titleArtwork.texture = loader.loadPng(L"assets/loading/Sutton Harbour in Late Light-4.png");
-    if (titleArtwork.texture) {
-        GLint width = 0, height = 0;
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &width);
-        glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &height);
-        if (height > 0) titleArtwork.aspect = float(width) / height;
-    }
-    menuButtonTexture = loader.loadPng(L"assets/ui/menu_button.png");
-    menuPlateTexture = loader.loadPng(L"assets/ui/menu_plate.png");
-    compassMarkerTexture = loader.loadPng(L"assets/ui/Compass_Marker.png");
+    int titleWidth = 0, titleHeight = 0;
+    titleArtwork.texture = WebPTextures::load("assets/loading/Sutton Harbour in Late Light-4.webp",
+        titleWidth, titleHeight);
+    if (titleArtwork.texture && titleHeight > 0)
+        titleArtwork.aspect = float(titleWidth) / titleHeight;
+    menuButtonTexture = loader.loadPng(L"assets/ui/menu_button.webp");
+    menuPlateTexture = loader.loadPng(L"assets/ui/menu_plate.webp");
+    compassMarkerTexture = loader.loadPng(L"assets/ui/Compass_Marker.webp");
     glBindTexture(GL_TEXTURE_2D, 0);
 
     if (char* directory = SDL_GetPrefPath("Battle for Plymouth", "Battle for Plymouth")) {
@@ -488,8 +487,8 @@ void GameUi::openMap()
         glActiveTexture(GL_TEXTURE0);
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTexture);
         MapTextures loader;
-        mapTexture = loader.loadPng(L"assets/ui/Medieval_Plymouth_Map_4K.png", true);
-        mapFrameTexture = loader.loadPng(L"assets/ui/Illuminated Ivy Border Frame.png");
+        mapTexture = loader.loadPng(L"assets/ui/Medieval_Plymouth_Map_4K.webp", true);
+        mapFrameTexture = loader.loadPng(L"assets/ui/Illuminated Ivy Border Frame.webp");
         glBindTexture(GL_TEXTURE_2D, oldTexture);
         glActiveTexture(oldUnit);
     }

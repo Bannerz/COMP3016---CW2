@@ -211,7 +211,7 @@ def export_fire(path, templates, records):
 
         path = Path(path)
         bpy.ops.export_scene.gltf(filepath=str(path), export_format='GLB', use_active_scene=True,
-                                  export_animations=False)
+                                  export_animations=False, export_image_format='WEBP')
         print('INTERIOR_FIRE', torches, 'wall torches,', candle_count, 'candle flames', flush=True)
     finally:
         bpy.context.window.scene = previous

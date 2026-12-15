@@ -23,7 +23,7 @@ UV_NAME = 'Building atlas'
 
 def apply_building_atlas(key, source_hash, parts, directory=DIRECTORY):
     """Attach the baked UVs and shared image to in-memory export meshes."""
-    image_path = directory/(key + '.jpg')
+    image_path = directory/(key + '.webp')
     uv_path = directory/(key + '.npz')
     if not image_path.is_file() or not uv_path.is_file():
         return False
@@ -122,7 +122,7 @@ def main():
     graph = bpy.context.evaluated_depsgraph_get()
     vertices, faces, material_indices, source_uvs = [], [], [], []
     material_slots, materials, part_loops = {}, [], []
-    detail = bpy.data.images.load(str(DIRECTORY/'Lime_Plaster_Detail.png'), check_existing=True)
+    detail = bpy.data.images.load(str(DIRECTORY/'Lime_Plaster_Detail.webp'), check_existing=True)
     atlas = bpy.data.images.new(args.key + ' | Albedo', width=SIZE, height=SIZE, alpha=False)
     for source in template_objects(collection):
         if source.hide_render or source.get('editor_exclude'):
@@ -171,10 +171,10 @@ def main():
     scene.render.threads = args.threads
     scene.cycles.samples = 1
     bpy.ops.object.bake(type='EMIT', uv_layer=UV_NAME, margin=5, margin_type='EXTEND')
-    scene.render.image_settings.file_format = 'JPEG'
-    scene.render.image_settings.quality = 75
+    scene.render.image_settings.file_format = 'WEBP'
+    scene.render.image_settings.quality = 80
     scene.view_settings.view_transform = 'Standard'
-    atlas.save_render(str(DIRECTORY/(args.key + '.jpg')), scene=scene)
+    atlas.save_render(str(DIRECTORY/(args.key + '.webp')), scene=scene)
     coords = np.empty(len(mesh.loops)*2, dtype=np.float32)
     mesh.uv_layers[UV_NAME].data.foreach_get('uv', coords)
     assert np.all(np.isfinite(coords)) and coords.min() >= 0 and coords.max() <= 1

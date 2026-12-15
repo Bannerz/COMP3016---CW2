@@ -110,9 +110,9 @@ public:
         // The first four follow groundMaterialWeights. Cliffs use layer 4 of the
         // existing array once, keeping terrain draws on the same texture units.
         constexpr const wchar_t* paths[] = {
-            L"assets/terrain/ground/Grass.jpg", L"assets/terrain/ground/Earth.jpg",
-            L"assets/terrain/ground/Gravel.jpg", L"assets/terrain/ground/Cobbles.jpg",
-            L"assets/terrain/ground/Limestone.jpg"
+            L"assets/terrain/ground/Grass.webp", L"assets/terrain/ground/Earth.webp",
+            L"assets/terrain/ground/Gravel.webp", L"assets/terrain/ground/Cobbles.webp",
+            L"assets/terrain/ground/Limestone.webp"
         };
         constexpr int layerCount = sizeof(paths) / sizeof(paths[0]);
         allocateArray(materials, materialUnit, GL_RGBA8, materialPixels, layerCount, true);

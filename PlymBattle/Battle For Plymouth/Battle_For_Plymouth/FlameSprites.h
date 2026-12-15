@@ -118,9 +118,9 @@ public:
     {
         pass = glGetUniformLocation(program, "uFlamePass");
         glActiveTexture(GL_TEXTURE0);
-        textures[0] = loader.loadPng(L"assets/textures/fire/candle.png");
-        textures[1] = loader.loadPng(L"assets/textures/fire/torch.png");
-        textures[2] = loader.loadPng(L"assets/textures/fire/fireplace.png");
+        textures[0] = loader.loadPng(L"assets/textures/fire/candle.webp");
+        textures[1] = loader.loadPng(L"assets/textures/fire/torch.webp");
+        textures[2] = loader.loadPng(L"assets/textures/fire/fireplace.webp");
         glGenVertexArrays(1, &vao);
         glBindVertexArray(vao);
         glGenBuffers(1, &buffer);

@@ -220,12 +220,12 @@ void GrassRenderer::load(const wchar_t* path, const PlayerPhysics& player, const
     if (planted.isEmpty()) return;
 
     const std::array<Profile, GrowthCount> profiles{{
-        {L"assets/terrain/grass/Pasture.png",   0.330f, 0.205f, .56f},
-        {L"assets/terrain/grass/Turf.png",      0.235f, 0.190f},
-        {L"assets/terrain/grass/Meadow.png",    0.320f, 0.285f},
-        {L"assets/terrain/grass/Swept.png",     0.370f, 0.340f},
-        {L"assets/terrain/grass/Seedheads.png", 0.330f, 0.420f},
-        {L"assets/terrain/grass/Woodland.png",  0.380f, 0.305f}
+        {L"assets/terrain/grass/Pasture.webp",   0.330f, 0.205f, .56f},
+        {L"assets/terrain/grass/Turf.webp",      0.235f, 0.190f},
+        {L"assets/terrain/grass/Meadow.webp",    0.320f, 0.285f},
+        {L"assets/terrain/grass/Swept.webp",     0.370f, 0.340f},
+        {L"assets/terrain/grass/Seedheads.webp", 0.330f, 0.420f},
+        {L"assets/terrain/grass/Woodland.webp",  0.380f, 0.305f}
     }};
     MapTextures textures;
     for (std::size_t i = 0; i < models.size(); ++i) {

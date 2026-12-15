@@ -9,8 +9,12 @@
 
 #include <GL/glew.h>
 #include <assimp/scene.h>
+#include "WebPTexture.h"
+
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -21,7 +25,7 @@
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "windowscodecs.lib")
 
-// Use Windows Imaging Component to decode the GLB's compressed base-colour images.
+// Decode WebP textures with libwebp and other compressed images with Windows Imaging Component.
 class MapTextures {
 public:
     struct SharedImages {
@@ -63,6 +67,12 @@ private:
     {
         if (image.mHeight != 0 || image.mWidth == 0) {
             throw std::runtime_error("expected a compressed embedded image");
+        }
+        int width = 0, height = 0;
+        if (WebPGetInfo(reinterpret_cast<const std::uint8_t*>(image.pcData), image.mWidth,
+                &width, &height)) {
+            return WebPTextures::loadEncoded(reinterpret_cast<const std::uint8_t*>(image.pcData),
+                image.mWidth, width, height, image.mFilename.C_Str(), wrapS, wrapT);
         }
 
         ensureFactory();
@@ -168,6 +178,21 @@ private:
         auto item = shared->uploaded.emplace(std::make_tuple(relative, wrapS, wrapT), 0);
         if (!item.second) return item.first->second;
         const auto path = shared->directory + "/" + relative;
+        auto webpRelative = relative;
+        const auto extension = webpRelative.rfind('.');
+        if (extension != std::string::npos) webpRelative.replace(extension, std::string::npos, ".webp");
+        const auto webpPath = shared->directory + "/" + webpRelative;
+        if (std::ifstream(webpPath, std::ios::binary).good()) {
+            int width = 0, height = 0;
+            const bool opaque = relative.size() > 4 && relative.compare(relative.size() - 4, 4, ".jpg") == 0;
+            const GLuint texture = WebPTextures::load(webpPath.c_str(), width, height,
+                wrapS, wrapT, opaque);
+            if (texture) {
+                owned.push_back(texture);
+                item.first->second = texture;
+            }
+            return texture;
+        }
         const std::wstring wide(path.begin(), path.end());
         try {
             auto frame = openImage(wide.c_str());
@@ -221,6 +246,18 @@ public:
 
     GLuint loadImage(const wchar_t* path, bool opaque = false)
     {
+        const std::wstring extension = [&] {
+            std::wstring value(path);
+            const auto dot = value.find_last_of(L'.');
+            if (dot != std::wstring::npos) value = value.substr(dot);
+            return value;
+        }();
+        if (extension == L".webp" || extension == L".WEBP") {
+            const auto utf8 = std::filesystem::path(path).u8string();
+            int width = 0, height = 0;
+            return WebPTextures::load(utf8.c_str(), width, height,
+                GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, opaque);
+        }
         try {
             auto frame = openImage(path);
             return uploadFrame(frame.Get(), GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, opaque);

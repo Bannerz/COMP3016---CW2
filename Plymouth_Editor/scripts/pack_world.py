@@ -175,8 +175,11 @@ def pack_world(source, output):
         data = binary[start:start + view["byteLength"]]
         digest = hashlib.sha256(data).digest()
         if digest not in hashes:
-            extension = "jpg" if image.get("mimeType") == "image/jpeg" else "png"
-            path = f"textures/{len(hashes):03}.{extension}"
+            extensions = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
+            mime_type = image.get("mimeType")
+            if mime_type not in extensions:
+                raise ValueError(f"Unsupported packed image type: {mime_type}")
+            path = f"textures/{len(hashes):03}.{extensions[mime_type]}"
             (output / path).write_bytes(data)
             hashes[digest] = path
         path = hashes[digest]

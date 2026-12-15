@@ -82,7 +82,12 @@
     <OutDir>$(GameRepositoryRoot)build\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(GameRepositoryRoot)build\obj\$(Platform)\$(Configuration)\</IntDir>
     <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
-    <VcpkgEnabled>false</VcpkgEnabled>
+    <VcpkgEnabled>true</VcpkgEnabled>
+    <VcpkgTriplet Condition="'$(Platform)'=='x64'">x64-windows-static-md</VcpkgTriplet>
+    <VcpkgTriplet Condition="'$(Platform)'=='Win32'">x86-windows-static-md</VcpkgTriplet>
+    <GameWebpInstalled>$(GameRepositoryRoot)build\dependencies\vcpkg_installed\$(VcpkgTriplet)</GameWebpInstalled>
+    <GameWebpLibraryDirectory Condition="'$(Configuration)'=='Debug'">$(GameWebpInstalled)\debug\lib</GameWebpLibraryDirectory>
+    <GameWebpLibraryDirectory Condition="'$(Configuration)'!='Debug'">$(GameWebpInstalled)\lib</GameWebpLibraryDirectory>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Platform)'=='x64'">
     <GameDependencies>$(GameRepositoryRoot)build\dependencies\$(PlatformToolset)\$(Configuration)</GameDependencies>
@@ -94,6 +99,14 @@
     <GameCMake Condition="'$(GameCMake)'=='' and Exists('$(GameBundledCMake)')">$(GameBundledCMake)</GameCMake>
     <GameCMake Condition="'$(GameCMake)'==''">cmake</GameCMake>
   </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(GameWebpInstalled)\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <AdditionalLibraryDirectories>$(GameWebpLibraryDirectory);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
@@ -221,6 +234,7 @@
     <ClInclude Include="WorldStream.h" />
     <ClInclude Include="TerrainData.h" />
     <ClInclude Include="MapTextures.h" />
+    <ClInclude Include="WebPTexture.h" />
     <ClInclude Include="Peasants.h" />
     <ClInclude Include="PeasantBrain.h" />
     <ClInclude Include="PaintedPaths.h" />

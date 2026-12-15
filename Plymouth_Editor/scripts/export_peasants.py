@@ -180,7 +180,8 @@ def export_peasant(number, output):
     bpy.context.view_layer.objects.active = rig
     bpy.ops.export_scene.gltf(filepath=str(output / f"{name}.glb"), export_format="GLB",
                               use_selection=True, export_animations=True, export_skins=True,
-                              export_frame_step=2, export_animation_mode='ACTIONS')
+                              export_frame_step=2, export_animation_mode='ACTIONS',
+                              export_image_format='WEBP')
 
 
 if __name__ == "__main__":

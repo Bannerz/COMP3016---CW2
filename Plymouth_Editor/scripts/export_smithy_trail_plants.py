@@ -31,7 +31,8 @@ def export_plants():
                             continue
                         material.name = f'Detail foliage | supplied {obj.name}'
         bpy.ops.export_scene.gltf(filepath=str(OUTPUT / f'{name}.glb'), export_format='GLB',
-                                  use_selection=True, export_yup=True, export_animations=False)
+                                  use_selection=True, export_yup=True, export_animations=False,
+                                  export_image_format='WEBP')
 
 
 if __name__ == '__main__':

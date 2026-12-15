@@ -109,8 +109,8 @@ bool FieldCrops::load(const PlayerPhysics& player)
     glProgramUniform1i(program, ready, 1);
     glActiveTexture(GL_TEXTURE0);
 
-    const wchar_t* images[] = {L"assets/terrain/crops/Wheat.png", L"assets/terrain/crops/Barley.png",
-        L"assets/terrain/crops/Oats.png", L"assets/terrain/crops/Beans.png"};
+    const wchar_t* images[] = {L"assets/terrain/crops/Wheat.webp", L"assets/terrain/crops/Barley.webp",
+        L"assets/terrain/crops/Oats.webp", L"assets/terrain/crops/Beans.webp"};
     for (std::size_t i = 0; i < crops.size(); ++i) {
         crops[i].texture = MapTextures{}.loadPng(images[i]);
         crops[i].patches = std::move(loaded[i]);

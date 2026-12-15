@@ -355,13 +355,13 @@ void MapPreview::loadForestCard(const wchar_t* path)
         const auto& upper = group.second.second;
         forestGroups.push_back({(lower + upper) * 0.5f, (upper - lower) * 0.5f});
     }
-    std::printf("Forest impostors: %zu PNG cards\n", forestGroups.size());
+    std::printf("Forest impostors: %zu WebP cards\n", forestGroups.size());
 }
 
 void MapPreview::loadBushCard(const wchar_t* path)
 {
     if (!bushBounds.empty() && loadFoliageCard(bushCard, path, BushCard))
-        std::printf("Bush impostors: %zu PNG cards\n", bushBounds.size());
+        std::printf("Bush impostors: %zu WebP cards\n", bushBounds.size());
 }
 
 bool MapPreview::loadWoodland(const char* path)

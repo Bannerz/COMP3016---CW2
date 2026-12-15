@@ -409,7 +409,7 @@ def main():
     write_mask(args.output / "Woodland_Cover.png", np.rint(grove * 255.0).astype(np.uint8))
     bpy.ops.export_scene.gltf(filepath=str(args.output / "Woodland_Cover.glb"), export_format="GLB",
                               export_animations=False, export_materials="EXPORT", export_vertex_color="ACTIVE",
-                              export_all_vertex_colors=True)
+                              export_all_vertex_colors=True, export_image_format="WEBP")
     print("WOODLAND_COVER", dict(counts), "total", sum(counts.values()), flush=True)
 
 

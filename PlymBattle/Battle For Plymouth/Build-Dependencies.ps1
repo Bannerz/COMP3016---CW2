@@ -38,6 +38,29 @@ $sdlName = 'SDL3-devel-3.4.16-VC.zip'
 $downloads = Join-Path $repository 'build/dependencies/downloads'
 $archive = Join-Path $downloads $sdlName
 $expectedHash = '1A784CB2A5C64D56FE7A62090FE9D242D9865F235E4EA9678F1A6BA4E693E7DE'
+$vcpkgInstallRoot = Join-Path $repository 'build/dependencies/vcpkg_installed'
+$vcpkgBuildtrees = Join-Path $repository 'build/dependencies/vcpkg-buildtrees'
+$vcpkgPackages = Join-Path $repository 'build/dependencies/vcpkg-packages'
+$manifestRoot = Join-Path $PSScriptRoot 'Battle_For_Plymouth'
+$vcpkgExe = $null
+$vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+if (Test-Path -LiteralPath $vswhere) {
+    $versionRange = "[$VisualStudio.0,$([int]$VisualStudio + 1).0)"
+    $installation = & $vswhere -version $versionRange -products '*' -property installationPath | Select-Object -First 1
+    if ($LASTEXITCODE -ne 0) { throw "Could not locate Visual Studio $VisualStudio with vswhere." }
+    if ($installation) { $vcpkgExe = Join-Path $installation 'VC/vcpkg/vcpkg.exe' }
+}
+if (!$vcpkgExe) {
+    $vcpkgExe = (Get-Command 'vcpkg.exe' -CommandType Application -ErrorAction SilentlyContinue).Source
+}
+if (!$vcpkgExe -or !(Test-Path -LiteralPath $vcpkgExe -PathType Leaf)) {
+    throw 'vcpkg.exe is missing. Install the Visual Studio C++ vcpkg tools and build again.'
+}
+Push-Location $manifestRoot
+try {
+    & $vcpkgExe install '--triplet=x64-windows-static-md' "--x-install-root=$vcpkgInstallRoot" "--downloads-root=$downloads" "--x-buildtrees-root=$vcpkgBuildtrees" "--x-packages-root=$vcpkgPackages" '--no-print-usage'
+    if ($LASTEXITCODE -ne 0) { throw "vcpkg install failed with exit code $LASTEXITCODE." }
+} finally { Pop-Location }
 $sdl = Join-Path $Destination 'SDL3-3.4.16'
 if (!(Test-Path -LiteralPath "$sdl/include/SDL3/SDL.h") -or
     !(Test-Path -LiteralPath "$sdl/lib/x64/SDL3.lib") -or !(Test-Path -LiteralPath "$sdl/lib/x64/SDL3.dll") -or

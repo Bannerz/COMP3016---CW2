@@ -118,9 +118,9 @@ The prompt summaries are reconstructed examples of the requests that guided the 
 
 **AI contribution** — Inspected the GLB and identified the default sword scene, geometry counts, UVs and embedded PNG maps. Provided build and link guidance for Assimp, then snippets for putting its positions and triangle indices into the existing OpenGL buffers. AI extracted the sword's base-colour PNG from the GLB and converted its RGB pixels losslessly to a BMP, allowing the first texture test to use SDL3. I integrated the vertex layout, texture upload and shader sampler. AI diagnosed the missing `swordTexture` declaration when it stopped the build.
 
-**Refinement and verification** — My console screenshot showed one imported mesh with 2,430 vertices and 2,848 faces. I then confirmed the sword appeared and the texture worked. The new game draws the sword's base colour from the BMP. Normal and metallic/roughness maps are still embedded in the GLB for future rendering work.
+**Refinement and verification** — My console screenshot showed one imported mesh with 2,430 vertices and 2,848 faces. I then confirmed the sword appeared and the texture worked. The preview texture was later converted from BMP to WebP to reduce asset size. Normal and metallic/roughness maps are still embedded in the GLB for future rendering work.
 
-**References** — `675db2c` (Assimp loading), `e486d4f` (base-colour texture), [sword GLB](assets/weapons/sword_test_model.glb) and [BMP texture](assets/weapons/Sword_BaseColor.bmp).
+**References** — `675db2c` (Assimp loading), `e486d4f` (base-colour texture), [sword GLB](assets/weapons/sword_test_model.glb) and [WebP texture](assets/weapons/Sword_BaseColor.webp).
 
 ### AI-10 — Full map rendering and fly camera (24–25 November 2026)
 

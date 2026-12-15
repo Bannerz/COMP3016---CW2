@@ -245,7 +245,7 @@ def export_graphics():
    for layer in list(o.data.uv_layers):
     if layer.name!='Stream flow':o.data.uv_layers.remove(layer)
  report_progress(85, 'Exporting world models from Blender')
- bpy.ops.export_scene.gltf(filepath=filepath,export_format='GLB',use_selection=True,use_active_scene=True,export_yup=True,export_apply=False,export_texcoords=True,export_normals=True,export_materials='EXPORT',export_cameras=False,export_lights=False,export_animations=False)
+ bpy.ops.export_scene.gltf(filepath=filepath,export_format='GLB',use_selection=True,use_active_scene=True,export_yup=True,export_apply=False,export_texcoords=True,export_normals=True,export_materials='EXPORT',export_cameras=False,export_lights=False,export_animations=False,export_image_format='WEBP')
  report_progress(94, 'Packing shared models and spatial placements')
  pack_world(Path(filepath), Path(ASSETS)/'chunks')
  Path(filepath).unlink()

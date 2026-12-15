@@ -1,0 +1,11 @@
+{
+  "name": "battle-for-plymouth",
+  "version-string": "1.0.0",
+  "builtin-baseline": "356b92879a465679ddbd3d67eb18f7aa5486ad5e",
+  "dependencies": [
+    {
+      "name": "libwebp",
+      "default-features": false
+    }
+  ]
+}

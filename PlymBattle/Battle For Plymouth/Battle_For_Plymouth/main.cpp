@@ -38,6 +38,7 @@
 #include "CloudField.h"
 #include "GroundDetail.h"
 #include "FireLighting.h"
+#include "WebPTexture.h"
 #include "LoadingScreen.h"
 #include "GameUi.h"
 #include "GameAudio.h"
@@ -99,39 +100,11 @@ GLuint compileShader(GLenum type, const char* path) {
     return shader;
 }
 
-//load the sword preview image from a separate BMP and upload it to the GPU.
+// Load the sword preview image from WebP and upload it to the GPU.
 GLuint loadTexture(const char* path)
 {
-    SDL_Surface* bmp = SDL_LoadBMP(path);
-    if (!bmp) {
-        std::fprintf(stderr, "Texture load failed: %s\n", SDL_GetError());
-        return 0;
-    }
-
-    SDL_Surface* rgba = SDL_ConvertSurface(bmp, SDL_PIXELFORMAT_RGBA32);
-    SDL_DestroySurface(bmp);
-    if (!rgba) {
-        std::fprintf(stderr, "Texture conversion failed: %s\n", SDL_GetError());
-        return 0;
-    }
-
-    GLuint texture = 0;
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-
-    //SDL gives the byte stride between rows. OpenGL wants the stride in RGBA pixels.
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, rgba->pitch / 4);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, rgba->w, rgba->h, 0,
-        GL_RGBA, GL_UNSIGNED_BYTE, rgba->pixels);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-
-    //smaller copies reduce shimmering when the sword is far from the camera.
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-    SDL_DestroySurface(rgba);
-    return texture;
+    int width = 0, height = 0;
+    return WebPTextures::load(path, width, height);
 }
 
 static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, GameAudio& audio,
@@ -408,7 +381,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                 std::printf("Uploaded %d sword indices\n", indexCount);
 
                 if (mesh->HasTextureCoords(0)) {
-                    swordTexture = loadTexture("assets/weapons/Sword_BaseColor.bmp");
+                    swordTexture = loadTexture("assets/weapons/Sword_BaseColor.webp");
                 }
             }
         }
@@ -480,8 +453,8 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         if (showMap) {
             map.loadWoodland("assets/terrain/Woodland_Cover.glb");
             map.loadWaterDepth("assets/world/terrain.bin");
-            map.loadForestCard(L"assets/terrain/Forest_Impostor.png");
-            map.loadBushCard(L"assets/terrain/Bush_Impostors.png");
+            map.loadForestCard(L"assets/terrain/Forest_Impostor.webp");
+            map.loadBushCard(L"assets/terrain/Bush_Impostors.webp");
         }
         sunShadows.create(shaderProgram);
         float groundRegion[4]{};
