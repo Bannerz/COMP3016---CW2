@@ -6,6 +6,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from export_progress import report_progress
 from pack_world import pack_world
+from optimize_assets import write_triangles
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS=os.path.abspath(os.environ.get('PLYMOUTH_EXPORT_DIR',os.path.join(ROOT,'assets')));os.makedirs(ASSETS,exist_ok=True)
 REPORTS=os.environ.get('PLYMOUTH_EXPORT_REPORTS',ASSETS)
@@ -86,7 +87,8 @@ with open(os.path.join(ASSETS,'colliders.bin'),'wb') as f:
    for k in order:
     p = o.matrix_world @ me.vertices[k].co
     tris.extend((p.x, p.z, -p.y))
- f.write(struct.pack('<I',len(tris)//9));f.write(np.array(tris,dtype='<f4').tobytes())
+ write_triangles(f, np.asarray(tris, dtype='<f4'))
+ del tris
 
 # Interior collision meshes are cooked once per prototype and instanced by PhysX.
 # This avoids flattening hundreds of identical houses into millions of triangles.

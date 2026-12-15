@@ -173,8 +173,12 @@ private:
 
     GLuint sharedImage(const std::string& relative, GLenum wrapS, GLenum wrapT, std::vector<GLuint>& owned)
     {
-        if (!shared || relative.compare(0, 9, "textures/") != 0 ||
-            relative.find("..") != std::string::npos) return 0;
+        if (!shared || relative.find("..") != std::string::npos) return 0;
+        if (shared->directory == "assets") {
+            if (relative.size() != 76 || relative.compare(0, 7, "shared/") != 0 ||
+                relative.compare(71, 5, ".webp") != 0 ||
+                relative.find_first_not_of("0123456789abcdef", 7) != 71) return 0;
+        } else if (relative.compare(0, 9, "textures/") != 0) return 0;
         auto item = shared->uploaded.emplace(std::make_tuple(relative, wrapS, wrapT), 0);
         if (!item.second) return item.first->second;
         const auto path = shared->directory + "/" + relative;
@@ -291,7 +295,16 @@ public:
         }
         const auto image = scene.GetEmbeddedTextureAndIndex(path.C_Str());
         if (!image.first) {
-            if (shared) return sharedImage(path.C_Str(), wrapMode(wrap[0]), wrapMode(wrap[1]), owned);
+            if (shared) {
+                std::string relative = path.C_Str();
+                // Standalone GLBs use standard relative URIs, one or two levels below assets.
+                if (shared->directory == "assets") {
+                    for (auto& ch : relative) if (ch == '\\') ch = '/';
+                    if (relative.compare(0, 6, "../../") == 0) relative.erase(0, 6);
+                    else if (relative.compare(0, 3, "../") == 0) relative.erase(0, 3);
+                }
+                return sharedImage(relative, wrapMode(wrap[0]), wrapMode(wrap[1]), owned);
+            }
             std::fprintf(stderr, "Map texture missing from GLB: %s\n", path.C_Str());
             return 0;
         }

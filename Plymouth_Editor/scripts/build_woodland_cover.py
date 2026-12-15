@@ -15,6 +15,8 @@ import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pack_world import export_runtime_glb
+from optimize_assets import optimize_woodland
 from build_grass_mask import write_mask
 from editor_common import tree_growth
 
@@ -407,9 +409,10 @@ def main():
     grove *= np.clip(grass[np.ix_(sample_rows, sample_cols)] * 5.0, 0, 1)
     args.output.mkdir(parents=True, exist_ok=True)
     write_mask(args.output / "Woodland_Cover.png", np.rint(grove * 255.0).astype(np.uint8))
-    bpy.ops.export_scene.gltf(filepath=str(args.output / "Woodland_Cover.glb"), export_format="GLB",
-                              export_animations=False, export_materials="EXPORT", export_vertex_color="ACTIVE",
-                              export_all_vertex_colors=True, export_image_format="WEBP")
+    export_runtime_glb(args.output / "Woodland_Cover.glb", export_animations=False,
+                       export_materials="EXPORT", export_vertex_color="ACTIVE",
+                       export_all_vertex_colors=True)
+    optimize_woodland(args.output / "Woodland_Cover.glb")
     print("WOODLAND_COVER", dict(counts), "total", sum(counts.values()), flush=True)
 
 

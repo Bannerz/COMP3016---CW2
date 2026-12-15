@@ -58,7 +58,7 @@ private:
     struct Mesh {
         std::vector<FlameSprite> flames;
         GLuint vao = 0, vbo = 0, ebo = 0, skinBuffer = 0;
-        GLsizei indexCount = 0;
+        GLsizei indexCount = 0, distantCount = 0;
         aiColor4D tint{ 1, 1, 1, 1 };
         Surface surface;
         Bounds bounds;
@@ -138,6 +138,8 @@ private:
 
     std::vector<Mesh> meshes;
     std::vector<GLuint> textures;
+    MapTextures::SharedImages modelImages{"assets"};
+    bool needsHeightmap = false;
     std::vector<Placement> placements;
     std::array<std::vector<std::size_t>, 2> legacyHaystacks;
     std::vector<AnimatedPlacement> animatedPlacements;
@@ -185,7 +187,9 @@ private:
 public:
     FlameBatch flames;
     void configureShader(GLuint program);
-    void loadWaterDepth(const char* terrainPath);
+    static bool readPlacements(const std::string& path, unsigned expected,
+        std::vector<PackedPlacement>& placements);
+    bool loadWaterDepth(const char* terrainPath);
     void loadForestCard(const wchar_t* path);
 
     bool loadWoodland(const char* path);
@@ -251,7 +255,7 @@ private:
 
     void drawWoodlandBatch(const WoodlandBatch& batch) const;
 
-    static void drawInstances(const Mesh& mesh, GLuint buffer, std::size_t first, GLsizei count);
+    static void drawInstances(const Mesh& mesh, GLuint buffer, std::size_t first, GLsizei count, bool distant = false);
 
     void uploadPose(const AnimatedPlacement& instance, const Mesh& mesh) const;
 };

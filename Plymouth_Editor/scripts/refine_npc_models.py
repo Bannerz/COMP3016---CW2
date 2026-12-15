@@ -500,7 +500,7 @@ def surface_arrays(points, weights, faces, materials, charts):
     return packed, indices
 
 
-def refine_model(source, destination, profile):
+def refine_model(source, destination, profile, encode_webp=None):
     glb = Glb(source)
     asset = glb.doc["asset"].setdefault("extras", {})
     if asset.get("plymouthCharacterArt"):
@@ -522,7 +522,11 @@ def refine_model(source, destination, profile):
         "WEIGHTS_0": glb.stream(weights),
     }
     primitive["indices"] = glb.stream(indices, 5123, index=True)
-    glb.replace_view(glb.doc["images"][0]["bufferView"], paint_atlas(profile))
+    atlas = paint_atlas(profile)
+    if encode_webp:
+        atlas = encode_webp(atlas)
+    glb.doc["images"][0]["mimeType"] = "image/webp" if encode_webp else "image/png"
+    glb.replace_view(glb.doc["images"][0]["bufferView"], atlas)
     glb.doc["images"][0]["name"] = profile + "_cloth_and_leather"
     material = glb.doc["materials"][primitive["material"]]
     material.pop("extensions", None)

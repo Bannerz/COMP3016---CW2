@@ -3,6 +3,10 @@
 from pathlib import Path
 
 import bpy
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pack_world import export_runtime_glb
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,9 +34,8 @@ def export_plants():
                         if material.name.startswith(('Wildflower cutout |', 'Tree leaves |')):
                             continue
                         material.name = f'Detail foliage | supplied {obj.name}'
-        bpy.ops.export_scene.gltf(filepath=str(OUTPUT / f'{name}.glb'), export_format='GLB',
-                                  use_selection=True, export_yup=True, export_animations=False,
-                                  export_image_format='WEBP')
+        export_runtime_glb(OUTPUT / f'{name}.glb', use_selection=True,
+                           export_yup=True, export_animations=False)
 
 
 if __name__ == '__main__':

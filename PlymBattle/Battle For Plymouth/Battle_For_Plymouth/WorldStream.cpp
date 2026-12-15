@@ -56,25 +56,33 @@ std::string WorldStream::packPath(std::size_t index) const
     return images.directory + "/part_" + std::to_string(index);
 }
 
-WorldStream::Payload WorldStream::readPack(const std::string& base, std::uint32_t expected)
+bool MapPreview::readPlacements(const std::string& path, unsigned expected,
+    std::vector<PackedPlacement>& placements)
 {
-    Payload result;
-    std::ifstream file(base + ".bin", std::ios::binary);
+    std::ifstream file(path, std::ios::binary);
     char magic[4];
     std::uint32_t models = 0, count = 0;
     if (!read(file, magic) || std::memcmp(magic, "PWP1", 4) != 0 ||
-        !read(file, models) || !models || !read(file, count) || count != expected) return {};
-    result.placements.reserve(count);
+        !read(file, models) || !models || !read(file, count) || !count ||
+        count > 500000 || (expected && count != expected)) return false;
+    placements.reserve(count);
     for (unsigned i = 0; i < count; ++i) {
         unsigned prototype;
         float rows[12];
         if (!read(file, prototype) || prototype >= models || !read(file, rows) ||
             !std::all_of(std::begin(rows), std::end(rows), [](float value) { return std::isfinite(value); }))
-            return {};
-        result.placements.push_back({prototype,
+            return false;
+        placements.push_back({prototype,
             aiMatrix4x4(rows[0], rows[1], rows[2], rows[3], rows[4], rows[5], rows[6], rows[7],
                 rows[8], rows[9], rows[10], rows[11], 0.f, 0.f, 0.f, 1.f)});
     }
+    return file.peek() == std::char_traits<char>::eof();
+}
+
+WorldStream::Payload WorldStream::readPack(const std::string& base, std::uint32_t expected)
+{
+    Payload result;
+    if (!MapPreview::readPlacements(base + ".bin", expected, result.placements)) return {};
     result.model = std::make_unique<Assimp::Importer>();
     if (!result.model->ReadFile(base + ".glb", aiProcess_Triangulate)) {
         std::fprintf(stderr, "World model pack %s: %s\n", base.c_str(), result.model->GetErrorString());

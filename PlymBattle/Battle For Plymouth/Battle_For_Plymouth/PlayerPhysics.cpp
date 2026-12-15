@@ -1,3 +1,4 @@
+#include "CollisionTriangles.h"
 #include "PlayerPhysics.h"
 #include "TerrainData.h"
 
@@ -38,33 +39,16 @@ bool PlayerPhysics::loadTriangleCollider(std::ifstream& file)
 {
     using namespace physx;
 
-    PxU32 triangleCount = 0;
-    if (!file.read(reinterpret_cast<char*>(&triangleCount),
-        sizeof(triangleCount)) || triangleCount > 5000000) {
-        std::fprintf(stderr, "Invalid collision triangle count\n");
+    std::vector<PxVec3> points;
+    std::vector<PxU32> indices;
+    if (!CollisionTriangles::read(file, points, indices)) {
+        std::fprintf(stderr, "Invalid collision mesh\n");
         return false;
     }
-    if (triangleCount == 0) return true;
-
+    if (indices.empty()) return true;
+    const auto pointCount = static_cast<PxU32>(points.size());
+    const auto triangleCount = static_cast<PxU32>(indices.size() / 3);
     std::printf("Cooking %u collision triangles...\n", triangleCount);
-
-    // Each triangle has three XYZ positions stored consecutively.
-    static_assert(sizeof(PxVec3) == 3 * sizeof(float),
-        "The exported collision points are packed XYZ floats");
-
-    const PxU32 pointCount = triangleCount * 3;
-    std::vector<PxVec3> points(pointCount);
-    if (!file.read(reinterpret_cast<char*>(points.data()),
-        points.size() * sizeof(PxVec3))) {
-        std::fprintf(stderr, "Collision triangle data is incomplete\n");
-        return false;
-    }
-
-    // Points 0, 1, 2 form the first triangle, 3, 4, 5 the second, and so on.
-    std::vector<PxU32> indices(pointCount);
-    for (PxU32 i = 0; i < pointCount; ++i) {
-        indices[i] = i;
-    }
 
     PxTriangleMeshDesc meshDesc;
     meshDesc.points.count = pointCount;

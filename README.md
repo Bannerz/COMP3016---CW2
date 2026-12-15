@@ -82,6 +82,16 @@ Run **Open_Map_Editor 5_1.cmd** for Blender 5.1 or **Open_Map_Editor 5_3.cmd** f
 
 The world export stores shared model libraries and compact placement records in `assets/world/chunks`. The game warms the spawn area, then reads nearby scenery packs on a worker and uploads them on the OpenGL thread. Terrain, doors, water, mill parts and lighting anchors load first. Physics collision stays loaded across the world, so travel and door state remain available while scenery streams. Loaded scenery packs stay cached for the session. The loader also accepts an existing `assets/world/world.glb` when a packed export is absent.
 
+The world packer checks the painted grid against `assets/world/terrain.bin` and stores only its material and bounds in `core.glb`. The terrain renderer generates the surface from the height samples at load time. Keep these files together. Collision triangles use an indexed, lossless format. The player can also read older uncompressed exports.
+
+To repack existing runtime assets after exporting standalone models, run the following from the repository root with Blender on your PATH. This updates the runtime files in place and leaves the Blender templates untouched.
+
+```sh
+blender -b --factory-startup --python-exit-code 1 -P Plymouth_Editor/scripts/optimize_assets.py -- assets
+```
+
+The packer rounds static positions to a 1/2048 m grid where safe, normals to 1/1024 and UVs to 1/8192. It skips rigged and animated geometry. When available, meshoptimizer reorders triangles and vertices offline. Set `MESHOPT_LIBRARY` to the native library path if Blender does not bundle it. The game needs no additional decoder. Repeated WebP images are shared by content hash under `assets/shared`. Rebuild the game to copy the complete asset tree.
+
 The smithy trail reads `assets/terrain/Smithy_Trail.txt`. Each row gives an X coordinate, a Z coordinate and the worn half-width in metres. The loader uses the route to shade the ground, thin the grass and position the visible markers and verge plants. Run `Plymouth_Editor/scripts/export_smithy_trail_plants.py` in background Blender to refresh the bundled plant models from their templates. Build again to copy route or plant changes into the game bundle.
 
 `Map_Layout.blend` is the editable map. `Templates` contains the models and their materials in `Buildings`, `Trees`, `Grass`, `Flowers` and `Props`. `World_Environment.blend` supplies the detailed terrain and static scenery during export. Keep these files and `catalog.json` together. Update the corresponding path in `catalog.json` if you move a template.
@@ -136,7 +146,7 @@ Export Map builds `assets/world/Interior_Fire.glb` alongside the main map. The [
 
 The 22 editable [tree templates](Plymouth_Editor/Templates/Trees) have separate UV-mapped bark and leaf materials. Oaks have lobed leaves, willows have narrow hanging sprays, yews have needles, and other broadleaves share the hazel spray. Birches and aspens use pale bark. The map exporter varies height and width by placement and scales trunk collision with the tree. To change the proportions of the whole population, edit `tree_growth` in [editor_common.py](Plymouth_Editor/scripts/editor_common.py), export the world, and regenerate the woodland cover below.
 
-The game loads `assets/terrain/Woodland_Cover.glb` and `Woodland_Cover.png` alongside the world export. Curved sprays of leaves form the crowns, shrubs and ground cover around existing tree groups. Their shared texture is authored in [Hazel_Branch.png](Plymouth_Editor/Templates/Shrubs/Hazel_Branch.png) and embedded in the GLB as WebP. The colour and shadow passes both use its alpha channel to leave gaps between the twigs. The grass renderer uses the woodland mask to favour broad leaves on shaded ground. The original grass mask excludes paths, yards, buildings and water. The renderer draws groups of plants with instancing and culls groups outside the view.
+The game loads woodland prototypes from `assets/terrain/Woodland_Cover.glb`, their transforms from `Woodland_Cover.bin` and the density mask from `Woodland_Cover.png`. Keep all three together. Curved sprays of leaves form the crowns, shrubs and ground cover around existing tree groups. Their shared texture is authored in [Hazel_Branch.png](Plymouth_Editor/Templates/Shrubs/Hazel_Branch.png) and stored as WebP. Distant canopy sprays use one quad each, with the full three curved sections retained close up. The colour and shadow passes both use its alpha channel to leave gaps between the twigs. The grass renderer uses the woodland mask to favour broad leaves on shaded ground. The original grass mask excludes paths, yards, buildings and water. The renderer draws groups of plants with instancing and culls groups outside the view.
 
 Farther away, the renderer draws groups of trees as cutout cards from `assets/terrain/Forest_Impostor.webp`. The card is baked from the English oak template by `build_forest_impostor.py`. The scenery distance setting controls how far these cards and other scenery remain visible. The export also generates `Access_Paths.png` beside the world files to clear procedural grass from new painted approaches.
 

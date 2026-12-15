@@ -4,6 +4,7 @@ from collections import defaultdict
 from pathlib import Path
 
 import bpy
+from pack_world import export_runtime_glb
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
@@ -210,8 +211,7 @@ def export_fire(path, templates, records):
                 add('Candle light', None, matrix @ Matrix.Translation(centre + Vector((0, 0, 0.08))))
 
         path = Path(path)
-        bpy.ops.export_scene.gltf(filepath=str(path), export_format='GLB', use_active_scene=True,
-                                  export_animations=False, export_image_format='WEBP')
+        export_runtime_glb(path, use_active_scene=True, export_animations=False)
         print('INTERIOR_FIRE', torches, 'wall torches,', candle_count, 'candle flames', flush=True)
     finally:
         bpy.context.window.scene = previous

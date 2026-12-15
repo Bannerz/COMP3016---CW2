@@ -121,13 +121,24 @@ def index_woodland(path, clearance):
             lo = [min(p['min'][axis] for p in positions) for axis in range(3)]
             hi = [max(p['max'][axis] for p in positions) for axis in range(3)]
             foliage[i] = corner_points(lo, hi)
-    for node in gltf['nodes']:
-        corners = foliage.get(node.get('mesh'))
+    def instances():
+        if gltf['nodes'][0].get('name') == 'Prototype 0':
+            data = path.with_suffix('.bin').read_bytes()
+            tag, models, count = struct.unpack_from('<4sII', data)
+            if tag != b'PWP1' or models != len(gltf['meshes']) or len(data) != 12 + count*52:
+                raise ValueError(f'Invalid woodland placements: {path}')
+            for index, *rows in struct.iter_unpack('<I12f', memoryview(data)[12:]):
+                yield index, Matrix((rows[:4], rows[4:8], rows[8:], (0, 0, 0, 1)))
+            return
+        for node in gltf['nodes']:
+            qx, qy, qz, qw = node.get('rotation', (0, 0, 0, 1))
+            yield node.get('mesh'), Matrix.LocRotScale(Vector(node.get('translation', (0, 0, 0))),
+                Quaternion((qw, qx, qy, qz)), Vector(node.get('scale', (1, 1, 1))))
+
+    for index, transform in instances():
+        corners = foliage.get(index)
         if corners is None:
             continue
-        qx, qy, qz, qw = node.get('rotation', (0, 0, 0, 1))
-        transform = Matrix.LocRotScale(Vector(node.get('translation', (0, 0, 0))),
-                                      Quaternion((qw, qx, qy, qz)), Vector(node.get('scale', (1, 1, 1))))
         points = [transform @ p for p in corners]
         clearance.add(bounds((p.x, -p.z, p.y) for p in points), None, 'woodland foliage')
 

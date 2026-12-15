@@ -2,6 +2,7 @@
 
 #include "MapPreview.h"
 #include "TerrainData.h"
+#include <filesystem>
 
 namespace {
 float mooringWave(float x, float z, float seconds)
@@ -244,13 +245,13 @@ void MapPreview::configureShader(GLuint program)
     woodlandLocation = glGetUniformLocation(program, "uWoodlandInstances");
 }
 
-void MapPreview::loadWaterDepth(const char* terrainPath)
+bool MapPreview::loadWaterDepth(const char* terrainPath)
 {
-    if (waterDepthTexture) return;
+    if (waterDepthTexture) return !needsHeightmap || terrainLod.ready();
     TerrainData terrain;
     if (!terrain.load(terrainPath)) {
         std::fprintf(stderr, "Water depth: could not read %s\n", terrainPath);
-        return;
+        return !needsHeightmap;
     }
     GLint previousUnit = 0;
     glGetIntegerv(GL_ACTIVE_TEXTURE, &previousUnit);
@@ -299,6 +300,11 @@ void MapPreview::loadWaterDepth(const char* terrainPath)
         }
         break;
     }
+    if (needsHeightmap && !terrainLod.ready()) {
+        std::fprintf(stderr, "Heightmap does not match the packed terrain bounds\n");
+        return false;
+    }
+    return true;
 }
 
 bool MapPreview::loadFoliageCard(Mesh& card, const wchar_t* path, TextureMode mode)
@@ -368,7 +374,19 @@ bool MapPreview::loadWoodland(const char* path)
 {
     if (woodlandBuffer) return true;
     const auto first = placements.size();
-    if (!loadInstances(path, {aiMatrix4x4{}})) return false;
+    Assimp::Importer importer;
+    const auto* scene = importer.ReadFile(path, aiProcess_Triangulate);
+    if (!scene || !scene->mRootNode) return false;
+    std::vector<PackedPlacement> plants;
+    if (scene->mRootNode->FindNode("Prototype 0")) {
+        const auto table = std::filesystem::path(path).replace_extension(".bin").string();
+        if (!readPlacements(table, 0, plants)) {
+            std::fprintf(stderr, "Invalid woodland placements: %s\n", table.c_str());
+            return false;
+        }
+    }
+    if (!upload(scene, {}, {aiMatrix4x4{}}, nullptr, nullptr, plants.empty() ? nullptr : &plants))
+        return false;
 
     // Keep chunks together so both camera and light passes can cull groups of plants.
     std::map<std::tuple<unsigned, int, int>, std::vector<std::size_t>> cells;
@@ -464,7 +482,7 @@ bool MapPreview::upload(const aiScene* scene,
             }
         }
     }
-    MapTextures textureLoader(sharedImages);
+    MapTextures textureLoader(sharedImages ? sharedImages : &modelImages);
     std::size_t authoredMeshes = 0;
     std::size_t fallbackMeshes = 0;
     const auto meshOffset = static_cast<unsigned>(meshes.size());
@@ -484,6 +502,7 @@ bool MapPreview::upload(const aiScene* scene,
         material.Get(AI_MATKEY_NAME, materialName);
         const std::string name = materialName.C_Str();
         const std::string meshName = source->mName.C_Str();
+        if (meshName == "Plymouth heightmap proxy") needsHeightmap = true;
         mesh.legacyHaystack = name == "Hay and straw" && meshName.find(" farm haystack") != std::string::npos;
         constexpr char bushPrefix[] = "Understorey leaves ";
         constexpr std::size_t variantOffset = sizeof(bushPrefix) - 1;
@@ -619,12 +638,29 @@ bool MapPreview::upload(const aiScene* scene,
             glEnableVertexAttribArray(8);
         }
 
+        mesh.indexCount = static_cast<GLsizei>(indices.size());
+        // Each canopy spray has three curved quads. Join the root to the tip
+        // for distant batches, reusing the same vertices, UVs and instance buffer.
+        if (meshName.find("Canopy leaves") == 0 && indices.size() % 18 == 0 &&
+            source->HasTextureCoords(0)) {
+            const auto full = indices.size();
+            for (std::size_t j = 0; j < full; j += 18) {
+                const unsigned a = indices[j], b = indices[j+1], c = indices[j+14], d = indices[j+17];
+                const auto* uv = source->mTextureCoords[0];
+                if (std::abs(uv[a].y - uv[d].y) < 0.99f || std::abs(uv[b].y - uv[c].y) < 0.99f ||
+                    std::abs(uv[a].x - uv[d].x) > .01f || std::abs(uv[b].x - uv[c].x) > .01f) {
+                    indices.resize(full);
+                    break;
+                }
+                indices.insert(indices.end(), {a, b, c, a, c, d});
+            }
+            mesh.distantCount = static_cast<GLsizei>(indices.size() - full);
+        }
         glGenBuffers(1, &mesh.ebo);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ebo);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER,
             indices.size() * sizeof(unsigned int),
             indices.data(), GL_STATIC_DRAW);
-        mesh.indexCount = static_cast<GLsizei>(indices.size());
     }
 
     // Copy the placement data before the local importer releases its scene.
@@ -639,7 +675,8 @@ bool MapPreview::upload(const aiScene* scene,
                 placements.push_back({meshIndex, model, model, transformBounds(meshes[meshIndex].bounds, model)});
             }
         }
-        indexMap();
+        // Woodland placements are consumed immediately and removed by loadWoodland.
+        if (transforms.empty()) indexMap();
         ++staticShadowRevision;
         return placements.size() > firstPlacement;
     }
@@ -1165,7 +1202,9 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
                 continue;
             }
             bindWind(mesh);
-            drawWoodlandBatch(batch);
+            const float farStart = 160.0f + 8.0f * float(batch.firstMatrix % 4);
+            drawInstances(mesh, woodlandBuffer, batch.firstMatrix, batch.count,
+                mesh.distantCount && horizontalSquared > farStart * farStart);
         }
         glUniform1i(woodlandLocation, 0);
         if (!frameMatrices.empty()) {
@@ -1233,6 +1272,8 @@ void MapPreview::release()
     glDeleteQueries(static_cast<GLsizei>(cellQueries.size()), cellQueries.data());
     glDeleteVertexArrays(1, &queryVao);
     textures.clear();
+    modelImages.uploaded.clear();
+    needsHeightmap = false;
 }
 
 void MapPreview::indexMap()
@@ -1304,7 +1345,7 @@ void MapPreview::drawWoodlandBatch(const WoodlandBatch& batch) const
     drawInstances(meshes[batch.meshIndex], woodlandBuffer, batch.firstMatrix, batch.count);
 }
 
-void MapPreview::drawInstances(const Mesh& mesh, GLuint buffer, std::size_t first, GLsizei count)
+void MapPreview::drawInstances(const Mesh& mesh, GLuint buffer, std::size_t first, GLsizei count, bool distant)
 {
     glBindVertexArray(mesh.vao);
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
@@ -1316,7 +1357,9 @@ void MapPreview::drawInstances(const Mesh& mesh, GLuint buffer, std::size_t firs
         glEnableVertexAttribArray(location);
         glVertexAttribDivisor(location, 1);
     }
-    glDrawElementsInstanced(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr, count);
+    const auto offset = distant ? mesh.indexCount * sizeof(unsigned) : 0;
+    glDrawElementsInstanced(GL_TRIANGLES, distant ? mesh.distantCount : mesh.indexCount,
+        GL_UNSIGNED_INT, reinterpret_cast<const void*>(offset), count);
 }
 
 void MapPreview::uploadPose(const AnimatedPlacement& instance, const Mesh& mesh) const

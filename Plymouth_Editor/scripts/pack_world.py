@@ -8,6 +8,7 @@ import json
 import math
 from pathlib import Path
 import struct
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -35,6 +36,57 @@ def read_glb(path):
         if kind != b"BIN\x00":
             raise ValueError("The world GLB has no binary geometry")
         return document, memoryview(file.read(length))
+
+
+def runtime_textures(document):
+    """Expose Blender's WebP source to the game's Assimp 5.4 texture reader.
+
+    Use the same direct image index as the shipped GLBs. The game decodes the
+    bytes itself. Keep other extensions and the original binary payload intact.
+    """
+    images = document.get("images", [])
+    for texture in document.get("textures", []):
+        extensions = texture.get("extensions", {})
+        if "EXT_texture_webp" not in extensions:
+            continue
+        source = extensions.pop("EXT_texture_webp").get("source")
+        if (type(source) is not int or not 0 <= source < len(images)
+                or images[source].get("mimeType") != "image/webp"):
+            raise ValueError(f"Invalid WebP image reference: {source}")
+        texture["source"] = source
+        if not extensions:
+            del texture["extensions"]
+    for key in ("extensionsUsed", "extensionsRequired"):
+        if "EXT_texture_webp" in document.get(key, []):
+            document[key].remove("EXT_texture_webp")
+            if not document[key]:
+                del document[key]
+
+
+def write_glb(output, document, binary):
+    metadata = json.dumps(document, separators=(",", ":")).encode()
+    metadata += b" " * (-len(metadata) % 4)
+    with output.open("wb") as file:
+        file.write(struct.pack("<4sII", b"glTF", 2, 28 + len(metadata) + len(binary)))
+        file.write(struct.pack("<I4s", len(metadata), b"JSON"))
+        file.write(metadata)
+        file.write(struct.pack("<I4s", len(binary), b"BIN\x00"))
+        file.write(binary)
+
+
+def export_runtime_glb(filepath, **options):
+    """Publish standalone Blender exports only after fixing their texture bindings."""
+    import bpy
+    output = Path(filepath)
+    with TemporaryDirectory(dir=output.parent) as staging:
+        intermediate = Path(staging) / output.name
+        if 'FINISHED' not in bpy.ops.export_scene.gltf(filepath=str(intermediate),
+                export_format='GLB', export_image_format='WEBP', **options):
+            raise RuntimeError(f"Blender could not export {output.name}")
+        document, binary = read_glb(intermediate)
+        runtime_textures(document)
+        write_glb(intermediate, document, binary)
+        intermediate.replace(output)
 
 
 def local_transform(node):
@@ -73,6 +125,8 @@ def placements(document):
 
 
 def compact_glb(output, document, binary, meshes, nodes, image_paths):
+    # Resolve before filtering images so each chunk remaps its own indices.
+    runtime_textures(document)
     target = {"asset": {"version": "2.0", "generator": "Battle for Plymouth world packer"},
               "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes}
     if document.get("extensionsUsed"):
@@ -153,14 +207,10 @@ def compact_glb(output, document, binary, meshes, nodes, image_paths):
         add("meshes", mesh, model)
     saved.extend(bytes(-len(saved) % 4))
     target["buffers"] = [{"byteLength": len(saved)}]
-    metadata = json.dumps(target, separators=(",", ":")).encode()
-    metadata += b" " * (-len(metadata) % 4)
-    with output.open("wb") as file:
-        file.write(struct.pack("<4sII", b"glTF", 2, 28 + len(metadata) + len(saved)))
-        file.write(struct.pack("<I4s", len(metadata), b"JSON"))
-        file.write(metadata)
-        file.write(struct.pack("<I4s", len(saved), b"BIN\x00"))
-        file.write(saved)
+    from optimize_assets import heightmap_proxy, optimize_geometry
+    if output.name == "core.glb":
+        saved = heightmap_proxy(target, saved, output.parent.parent / "terrain.bin")
+    write_glb(output, target, optimize_geometry(target, saved))
 
 
 def pack_world(source, output):

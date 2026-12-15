@@ -452,7 +452,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
     if (!loading.closed()) {
         if (showMap) {
             map.loadWoodland("assets/terrain/Woodland_Cover.glb");
-            map.loadWaterDepth("assets/world/terrain.bin");
+            showMap = map.loadWaterDepth("assets/world/terrain.bin");
             map.loadForestCard(L"assets/terrain/Forest_Impostor.webp");
             map.loadBushCard(L"assets/terrain/Bush_Impostors.webp");
         }

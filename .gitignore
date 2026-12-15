@@ -6,25 +6,18 @@ Plymouth_Editor/export/
 *.blend[0-9]*
 __pycache__/
 .vs/
-/PlymBattle/Battle For Plymouth/third_party/PhysX-106.1-physx-5.4.2/flow/_build/
 /PlymBattle/Battle For Plymouth/assimp-local
 /PlymBattle/Battle For Plymouth/build-assimp
 /PlymBattle/Battle For Plymouth/build-physx
 /PlymBattle/Battle For Plymouth/third_party/SDL/
 /PlymBattle/Battle For Plymouth/vcpkg/
-.DS_Store
-assets/.DS_Store
-PlymBattle/.DS_Store
-PlymBattle/Battle For Plymouth/.DS_Store
-PlymBattle/Battle For Plymouth/third_party/.DS_Store
-PlymBattle/Battle For Plymouth/third_party/assimp-5.4.3/.DS_Store
-PlymBattle/Battle For Plymouth/third_party/assimp-5.4.3/contrib/.DS_Store
-PlymBattle/Battle For Plymouth/third_party/assimp-5.4.3/test/.DS_Store
-PlymBattle/Battle For Plymouth/third_party/glew-2.2.0/.DS_Store
-Plymouth_Editor/.DS_Store
-Plymouth_Editor/Templates/.DS_Store
-.DS_Store
-Plymouth_Editor/.DS_Store
-Plymouth_Editor/Templates/.DS_Store
 /PlymBattle/Battle For Plymouth/Battle_For_Plymouth/vcpkg_installed/
 /PlymBattle/Battle For Plymouth/Battle_For_Plymouth/x64/
+/PlymBattle/Battle For Plymouth/x64/
+/PlymBattle/Battle For Plymouth/third_party/*.zip
+*.vcxproj.user
+*.suo
+*.pyc
+*~
+.DS_Store
+Thumbs.db

@@ -178,10 +178,33 @@ def export_peasant(number, output):
     rig.select_set(True)
     mesh.select_set(True)
     bpy.context.view_layer.objects.active = rig
+    # The refiner reads exact PNG swatches before painting the final atlas.
     bpy.ops.export_scene.gltf(filepath=str(output / f"{name}.glb"), export_format="GLB",
                               use_selection=True, export_animations=True, export_skins=True,
                               export_frame_step=2, export_animation_mode='ACTIONS',
-                              export_image_format='WEBP')
+                              export_image_format='AUTO')
+
+
+def encode_atlas(png):
+    """Compress only the painted cloth and leather, after swatch matching."""
+    with TemporaryDirectory(prefix="plymouth-atlas-") as folder:
+        source = Path(folder) / "atlas.png"
+        target = source.with_suffix(".webp")
+        source.write_bytes(png)
+        image = bpy.data.images.load(str(source), check_existing=False)
+        scene = bpy.data.scenes.new("NPC atlas encoding")
+        try:
+            scene.view_settings.view_transform = 'Standard'
+            scene.render.image_settings.file_format = 'WEBP'
+            scene.render.image_settings.quality = 90
+            image.save_render(str(target), scene=scene)
+            data = target.read_bytes()
+            if data[:4] != b'RIFF' or data[8:12] != b'WEBP':
+                raise ValueError("Blender did not encode the NPC atlas as WebP")
+            return data
+        finally:
+            bpy.data.scenes.remove(scene)
+            bpy.data.images.remove(image)
 
 
 if __name__ == "__main__":
@@ -199,9 +222,9 @@ if __name__ == "__main__":
         for number in range(1, 7):
             export_peasant(number, unrefined)
             name = f"peasant_{number}"
-            refine_model(unrefined / f"{name}.glb", finished / f"{name}.glb", name)
+            refine_model(unrefined / f"{name}.glb", finished / f"{name}.glb", name, encode_atlas)
             clips.bake(finished / f"{name}.glb")
-        refine_model(unrefined / "peasant_1.glb", finished / "blacksmith.glb", "blacksmith")
+        refine_model(unrefined / "peasant_1.glb", finished / "blacksmith.glb", "blacksmith", encode_atlas)
         clips.bake(finished / "blacksmith.glb")
         for model in finished.glob("*.glb"):
             copyfile(model, output / model.name)

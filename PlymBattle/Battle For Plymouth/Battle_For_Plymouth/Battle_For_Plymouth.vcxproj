@@ -239,6 +239,7 @@
     <ClInclude Include="PeasantBrain.h" />
     <ClInclude Include="PaintedPaths.h" />
     <ClInclude Include="PlayerPhysics.h" />
+    <ClInclude Include="CollisionTriangles.h" />
     <ClInclude Include="PlayerLocomotion.h" />
     <ClInclude Include="ShadowMap.h" />
     <ClInclude Include="SkeletalAnimation.h" />
