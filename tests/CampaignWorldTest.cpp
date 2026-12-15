@@ -20,10 +20,38 @@ int main() {
     }
     int tested=0, failures=0;
     for (auto& q : story::book) for (auto& step : q.steps) {
-        const auto p = step.place;
+        auto p = step.place;
+        // The player approaches seated Kit from the lane, not inside the wall.
+        const bool kit = story::shield.within(p.x,p.z,.1f);
+        if (kit) p.x += 1.2f;
         float y = 0;
         bool ground = player.sampleStandingGround(p.x,p.z,y);
         bool fits = ground && player.trySetFeet({p.x,y+0.15f,p.z},0.65f);
+        if (kit && fits && step.action==story::Talk)
+            fits = player.clearMeleePath({p.x,y+1.65f,p.z},{step.place.x,y+.8f,p.z});
+        if (kit && fits && step.action==story::Shield) {
+            fits=false;
+            // Match the first available pickup position in main.cpp.
+            for (auto spot : {story::Point{-577.60f,-235},story::Point{-577.45f,-233},story::lane}) {
+                float h;
+                if (!player.sampleStandingGround(spot.x,spot.z,h)) continue;
+                fits = std::hypot(p.x-spot.x,y-h,p.z-spot.z)<=2.f &&
+                    player.clearMeleePath({p.x,y+1.65f,p.z},{spot.x,h+.46f,spot.z});
+                break;
+            }
+        }
+        // Inspect and Reach use proximity. Check a real standing position
+        // inside the interaction radius when scenery occupies the marker.
+        if (!fits && (step.action==story::Inspect || step.action==story::Reach) && !step.enemies) {
+            float floor;
+            if (player.sampleTerrain(p.x,p.z,floor)) {
+                for (int i=0;i<8 && !fits;++i) {
+                    float x=p.x+std::cos(i*.785398f), z=p.z+std::sin(i*.785398f);
+                    fits=player.sampleStandingGround(x,z,y) && std::abs(y-floor)<=4 &&
+                        player.trySetFeet({x,y+.15f,z},.65f);
+                }
+            }
+        }
         int space = 0;
         if (step.enemies && fits) {
             for (int i=0;i<8;++i) {

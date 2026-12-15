@@ -1217,3 +1217,4 @@ A separate full export from the saved Blender layout published a new set of pack
 **AI contribution** — AI wired 1 to toggle all usable held gear and kept 2 for tracking the shield quest. The map inventory shows shield and armour condition, including broken equipment. Successful shield blocks consume 10 condition against armed hits and 5 against unarmed hits. A broken shield stows automatically and stops protecting the player. The blacksmith repairs worn or broken gear. Checkpoints store shield condition, and earlier saves start owned shields at full condition.
 
 **Verification** — Debug and Release x64 built. A game test checked the equipment key with no gear, each item alone and both items, including a mixed equipped state. It triggered shield wear and breakage, used the blacksmith to repair both items, opened the inventory and checked worn and broken shield saves alongside all three earlier checkpoint versions.
+

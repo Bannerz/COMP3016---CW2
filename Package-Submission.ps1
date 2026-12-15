@@ -75,18 +75,24 @@ try {
 		Copy-Item -LiteralPath (Join-Path $release $file) -Destination $staging
 	}
 
-	$sourceAssets = Get-ChildItem -LiteralPath (Join-Path $staging 'assets') -File -Recurse |
-		ForEach-Object { $_.FullName.Substring((Join-Path $staging 'assets').Length + 1) } |
-		Sort-Object
-	$releaseAssets = Get-ChildItem -LiteralPath (Join-Path $release 'assets') -File -Recurse |
-		ForEach-Object { $_.FullName.Substring((Join-Path $release 'assets').Length + 1) } |
-		Sort-Object
-	$missingAssets = Compare-Object -ReferenceObject $releaseAssets -DifferenceObject $sourceAssets -PassThru |
-		Where-Object { $_ -in $releaseAssets }
-	if ($missingAssets) {
-		throw "Source assets do not match the Release bundle; missing: $($missingAssets -join ', '). Rebuild Release before packaging."
+	# A previous incremental build may still contain retired artwork.
+	# Package the source set and verify the actual bytes used by Release.
+	foreach ($asset in Get-ChildItem -LiteralPath (Join-Path $staging 'assets') -File -Recurse) {
+		$relative = $asset.FullName.Substring($staging.Length + 1)
+		$built = Join-Path $release $relative
+		if (!(Test-Path -LiteralPath $built -PathType Leaf) -or
+			(Get-FileHash -LiteralPath $built).Hash -ne (Get-FileHash -LiteralPath $asset.FullName).Hash) {
+			throw "Missing or outdated Release asset '$relative'. Rebuild before packaging."
+		}
 	}
 
+	$webpNotice = Join-Path $repository 'build/dependencies/vcpkg_installed/x64-windows-static-md/share/libwebp/copyright'
+	Copy-Item -LiteralPath $webpNotice -Destination (Join-Path $staging 'libwebp-LICENSE.txt')
+	$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+	$crt = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find 'VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\msvcp140.dll' |
+		Sort-Object -Descending | Select-Object -First 1
+	if (!$crt) { throw 'Install the Visual Studio x64 C++ redistributable files before packaging.' }
+	Get-ChildItem -LiteralPath (Split-Path $crt) -Filter '*.dll' -File | Copy-Item -Destination $staging
 	$outputDirectory = Split-Path -Parent $OutputPath
 	[IO.Directory]::CreateDirectory($outputDirectory) | Out-Null
 	Add-Type -AssemblyName System.IO.Compression
