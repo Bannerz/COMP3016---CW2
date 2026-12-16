@@ -169,11 +169,13 @@ class Scene {
         }
     }
 public:
+    static float speakerHeight(Point place) {
+        return shield.within(place.x,place.z,.1f) ? 1.04f : 1.89f;
+    }
     template<class Visitor>
     void visitSpeakers(const Visitor& visit) const {
         for (const auto& npc : nearby) {
-            const bool seated=shield.within(npc.place.x,npc.place.z,.1f);
-            visit(npc.position,npc.name.c_str(),seated ? 1.04f : 1.89f);
+            visit(npc.position,npc.name.c_str(),speakerHeight(npc.place));
         }
         for (const auto& pos : survivors) visit(pos,"Survivor");
     }
@@ -187,6 +189,7 @@ public:
             if (npc.place.within(p.x,p.z,.1f)) return npc.name.c_str();
         return nullptr;
     }
+    void highlightClue(const Campaign& c,MapPreview& map) const { scenery.highlight(c,map); }
     std::vector<FlameSprite> fires;
     void update(const Campaign& c, const aiVector3D& eye, MapPreview& map, const PlayerPhysics& player,
         const Peasants& people, CampCombat& combat, float volume) {

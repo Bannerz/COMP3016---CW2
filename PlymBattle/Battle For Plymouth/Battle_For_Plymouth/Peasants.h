@@ -32,6 +32,13 @@ class Peasants {
         std::size_t spawn = noSpawn;
     };
 
+    // Ambient residents take staggered breaks. Story speakers have their own pool.
+    double routineSeconds=0;
+    bool night=false;
+    bool resting(std::size_t id) const { return night && id%4!=0; }
+    bool meal(std::size_t id) const {
+        return !night && std::fmod(routineSeconds+37*(id%13),480.)<50.;
+    }
     std::vector<SpawnPoint> spawnPoints;
     std::vector<Townsperson> townsfolk;
     struct Worshipper {
@@ -70,6 +77,39 @@ public:
     void update(float dt, const aiVector3D& playerPosition, bool onFoot,
         const PlayerPhysics& player, MapPreview& map);
 
+    void setRoutine(double seconds,bool afterDark) { routineSeconds=seconds; night=afterDark; }
+    std::string chatter(const aiVector3D& eye,const PlayerPhysics& player,std::string& answer) const {
+        const Townsperson* speaker=nullptr;
+        float closest=36;
+        for (const auto& p : townsfolk) {
+            if (p.spawn==noSpawn || p.fighter.health<=0 || p.fighter.reaction!=NpcCombatant::Reaction::Peaceful) continue;
+            const auto pos=p.fighter.position;
+            const float d=(pos-eye).SquareLength();
+            if (d<closest && player.clearMeleePath({eye.x,eye.y,eye.z},{pos.x,pos.y+1.4f,pos.z})) {
+                closest=d;
+                speaker=&p;
+            }
+        }
+        if (!speaker) return {};
+        const auto id=speaker->spawn;
+        for (const auto& other : townsfolk) {
+            if (&other==speaker || other.spawn==noSpawn || other.fighter.health<=0 ||
+                other.fighter.reaction!=NpcCombatant::Reaction::Peaceful) continue;
+            const auto pos=other.fighter.position;
+            if ((pos-speaker->fighter.position).SquareLength()>10 ||
+                !player.clearMeleePath({eye.x,eye.y,eye.z},{pos.x,pos.y+1.4f,pos.z})) continue;
+            const bool market=(int(routineSeconds/28)+int(id))%2==0;
+            const auto question=night ? "Did you hear the watch?" :
+                market ? "Any flour left at market?" : "Have the boats come in?";
+            const auto response=night ? "Aye. Keep the shutters barred." :
+                market ? "Try Nell before the bells." : "Two at the quay already.";
+            answer=spawnPoints[other.spawn].name+"   "+response;
+            return spawnPoints[id].name+"   "+question;
+        }
+        const char* greeting=night ? "Best get indoors before the bells." : meal(id) ?
+            "A bite of bread before I go back." : closest<10 ? "Good day to you." : "Fair wind for the fishermen.";
+        return spawnPoints[id].name+"   "+greeting;
+    }
     bool smithLoaded() const { return smith.actor.count > 0; }
     bool smithAlive() const { return smith.health > 0.0f; }
     float smithHealth() const { return smith.health; }
@@ -243,7 +283,8 @@ inline void Peasants::refresh(const aiVector3D& nearby, const PlayerPhysics& pla
         if (person.spawn == noSpawn) continue;
         const bool dead = person.fighter.health <= 0.0f;
         const auto& anchor = dead ? person.fighter.position : person.fighter.home;
-        const float range = dead ? corpseDistance : despawnDistance;
+        const bool retiring=resting(person.spawn) && person.fighter.reaction==NpcCombatant::Reaction::Peaceful;
+        const float range = dead ? corpseDistance : retiring ? 80.f : despawnDistance;
         if (distanceSquaredXZ(anchor, nearby) <= range * range &&
             std::abs(anchor.y - nearby.y) <= 62.0f) continue;
         auto& point = spawnPoints[person.spawn];
@@ -256,7 +297,7 @@ inline void Peasants::refresh(const aiVector3D& nearby, const PlayerPhysics& pla
 
     std::vector<std::pair<float, std::size_t>> candidates;
     for (std::size_t i = 0; i < spawnPoints.size(); ++i) {
-        if (spawnPoints[i].occupied || spawnPoints[i].health <= 0.0f) continue;
+        if (resting(i) || spawnPoints[i].occupied || spawnPoints[i].health <= 0.0f) continue;
         const float distance = distanceSquaredXZ(spawnPoints[i].location, nearby);
         // A slot becoming free in a crowded district must not materialise a
         // resident beside the player. Populate the full district on arrival.
@@ -365,6 +406,8 @@ inline void Peasants::update(float dt, const aiVector3D& playerPosition, bool on
             }
             return false;
         };
+        if (meal(person.spawn) && person.brain.state==PeasantBrain::State::Idle)
+            person.brain.wait=std::max(person.brain.wait,1.f);
         person.brain.update(dt, playerPosition, onFoot, random, ground, occupied, plan);
         fighter.position = person.brain.position;
         fighter.yaw = person.brain.yaw;

@@ -232,6 +232,7 @@ void MapPreview::configureShader(GLuint program)
     MapTextures flameLoader;
     flames.init(program, flameLoader);
     mapInstanceLocation = glGetUniformLocation(program, "uMapInstances");
+    highlightLocation=glGetUniformLocation(program,"uInteractable");
     queryPassLocation = glGetUniformLocation(program, "uOcclusionPass");
     cellCentreLocation = glGetUniformLocation(program, "uCellCentre");
     cellHalfLocation = glGetUniformLocation(program, "uCellHalf");
@@ -1028,7 +1029,7 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
     const aiVector3D right(std::cos(yaw), 0, std::sin(yaw));
     const aiVector3D up = heading * std::sin(pitch) + aiVector3D(0, std::cos(pitch), 0);
     const aiVector3D forward = heading * std::cos(pitch) - aiVector3D(0, std::sin(pitch), 0);
-    constexpr float vertical = 0.57735027f;
+    const float vertical = viewSlope;
     const float horizontal = vertical * aspect;
     const auto visible = [&](const Bounds& bounds, float distance = 0.0f) {
         const auto delta = bounds.centre - eye;
@@ -1060,7 +1061,9 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
         uploadModel(modelLocation, placement.transform);
         glBindVertexArray(mesh.vao);
         if (mesh.groundTiles.empty()) {
+            if (placement.highlighted) glUniform1i(highlightLocation,1);
             glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+            if (placement.highlighted) glUniform1i(highlightLocation,0);
             return;
         }
         for (const auto& tile : mesh.groundTiles) {
@@ -1082,6 +1085,7 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
         if (placement.hidden) return;
         const auto& mesh = meshes[placement.meshIndex];
         if (!mesh.indexCount || !visible(placement.bounds, meshDistance(mesh))) return;
+        if (placement.highlighted) { drawPlacement(placement,mesh); return; }
         auto& batch = visibleByMesh[placement.meshIndex];
         if (batch.empty()) activeMeshes.push_back(placement.meshIndex);
         batch.push_back(instanceRows(placement.transform));
@@ -1113,9 +1117,9 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
     // Occlusion is valid only for the same pixel projection and static depth.
     // Skip the query pass while moving and keep using frustum culling.
     const bool sameView = eye == queryView.eye && yaw == queryView.yaw && pitch == queryView.pitch &&
-        sceneryDistance == queryView.distance && width == queryView.width && height == queryView.height;
+        viewSlope==queryView.slope && sceneryDistance == queryView.distance && width == queryView.width && height == queryView.height;
     if (!sameView) {
-        queryView = {eye, yaw, pitch, sceneryDistance, width, height};
+        queryView = {eye, yaw, pitch, sceneryDistance, width, height,viewSlope};
         ++viewRevision;
     }
     const bool queryEnabled = sameView && viewRevision != 0 && width > 0 && height > 0 &&

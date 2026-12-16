@@ -30,6 +30,7 @@ class FieldCrops {
     GLint ready = -1, pass = -1, size = -1, distance = -1;
 
 public:
+    float viewSlope=.57735027f;
     explicit FieldCrops(GLuint shaderProgram);
     bool load(const PlayerPhysics& player);
     bool covers(float x, float z) const;

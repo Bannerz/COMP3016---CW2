@@ -267,7 +267,7 @@ void GrassRenderer::draw(const PlayerPhysics& player, const physx::PxVec3& eye,
     const physx::PxVec3 rightAxis(cosYaw, 0.0f, sinYaw);
     const physx::PxVec3 upAxis(sinYaw * sinPitch, cosPitch, -cosYaw * sinPitch);
     const physx::PxVec3 forward(sinYaw * cosPitch, -sinPitch, -cosYaw * cosPitch);
-    const float verticalSlope = std::tan(tau / 12.0f); // Half of the map's 60-degree vertical FOV.
+    const float verticalSlope = viewSlope;
     const float horizontalSlope = verticalSlope * aspect;
     // Allow for the tallest seed heads and wind movement at the edge of the viewport.
     constexpr float tuftRadius = 1.14f;

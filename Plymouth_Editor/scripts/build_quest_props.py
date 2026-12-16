@@ -230,3 +230,119 @@ for side in (-1,1):
     drum((1.171,.167*side,1.768),.041,.026,brass,1,pi/2)
 oval((-.872,0,.922),(.286,.249,1.182),dark,0,.209)
 save('Mare')
+
+# Churchyard plots face east in game. The head of each plot is local +Y.
+stone, edge, shade = '89867b', 'aba594', '575850'
+for kind in ('ChurchCross', 'ChurchSlab', 'ChurchWood'):
+    if kind == 'ChurchSlab':
+        box((0,0,.042),(.83,1.8,.15),shade)
+        box((0,0,.13),(.77,1.74,.068),stone)
+        box((0,0,.17),(.09,1.43,.025),edge)
+        box((0,.35,.17),(.54,.1,.027),edge)
+        for y in (-.7,.7):
+            for x in (-.3,.3):
+                drum((x,y,.168),.033,.018,shade)
+    else:
+        oval((0,0,.016),(.85,1.75,.23),'626239' if kind=='ChurchCross' else '736642')
+        if kind == 'ChurchCross':
+            box((0,.67,.07),(.61,.46,.21),shade)
+            box((0,.67,.216),(.5,.37,.09),edge)
+            box((0,.67,.64),(.16,.16,.76),stone)
+            box((0,.67,.794),(.56,.17,.147),stone)
+            for y in (.577,.763):
+                box((0,y,.67),(.052,.03,.62),edge)
+                box((0,y,.794),(.46,.032,.04),edge)
+        else:
+            box((0,.67,.375),(.093,.094,.89),'604632')
+            box((0,.61,.586),(.49,.064,.094),'805a38',0,.043)
+            for z in (.563,.61):
+                oval((0,.573,z),(.021,.016,.021),iron)
+    save(kind)
+
+# Three-metre runs of dressed coping over staggered rubble courses.
+box((0,0,.25),(2.99,.34,.65),shade)
+for row in range(3):
+    widths = [.6]*5 if row!=1 else [.3,.6,.6,.6,.6,.3]
+    x=-1.5
+    for i,w in enumerate(widths):
+        box((x+w/2,0,.09+.19*row),(w-.012,.37,.177),
+            [stone,'77756b','888477','737368'][(i+row*3)%4])
+        x+=w
+for x in (-1,0,1):
+    box((x,0,.61),(.989,.432,.104),edge)
+save('ChurchWall')
+
+
+# Upright memorials. Follow the same profile around the back bevel, rim
+# and recessed panel. The west end of the grave is local +Y.
+def carving(outline, centre, layers):
+    def face(points, colour):
+        f = mesh.faces.new(points)
+        rgb = [int(colour[i:i+2], 16)/255 for i in (0, 2, 4)]
+        for loop in f.loops:
+            loop[col] = (*rgb, 1)
+
+    previous = []
+    for y, scale, colour in layers:
+        ring = [mesh.verts.new((x*scale, y, centre+(z-centre)*scale)) for x,z in outline]
+        if not previous:
+            face(ring[::-1], colour)
+        else:
+            for i in range(len(ring)):
+                face([previous[i-1], previous[i], ring[i], ring[i-1]], colour)
+        previous = ring
+    face(previous, layers[-1][2])
+
+
+def headstone(name, crown, base, light, panel, emblem, centre):
+    oval((0,0,.016),(.88,1.73,.22),'67613f')
+    box((0,.67,.043),(.78,.39,.17),shade)
+    box((0,.67,.156),(.71,.32,.065),base)
+    outline = [(-.315,.14),(.315,.14)] + crown
+    carving(outline,.53,[(.764,.955,base),(.745,1,light),(.595,1,base),
+                          (.574,.95,light),(.574,.84,base),(.599,.78,shade),
+                          (.599,.75,panel)])
+    carving(emblem,centre,[(.604,1,shade),(.58,1,base),(.57,.91,light)])
+    bmesh.ops.recalc_face_normals(mesh,faces=list(mesh.faces))
+    save(name)
+
+
+# Round limestone arch with a flared cross.
+arm = [(-.033,.042),(-.065,.18),(.065,.18),(.033,.042)]
+cross = [(x*cos(a)+z*sin(a),.652+z*cos(a)-x*sin(a))
+         for a in (0,pi/2,pi,3*pi/2) for x,z in arm]
+headstone('HeadstoneRound',
+          [(.315*cos(i*pi/12),.76+.315*sin(i*pi/12)) for i in range(13)],
+          '938b77','c2b79e','716958',cross,.652)
+
+# A pointed arch with three lobes cut into the relief.
+lancet = [(.315,.76),(.29,.865),(.23,.977),(.14,1.075),(0,1.19)]
+trefoil = []
+for lobe in range(3):
+    a = pi/2 + lobe*2*pi/3
+    for i in range(12):
+        b = a + (i-6)*pi/9
+        trefoil.append((.098*(cos(a)+cos(b)), .68+.098*(sin(a)+sin(b))))
+headstone('HeadstoneGothic',lancet+[(-x,z) for x,z in lancet[-2::-1]],
+          '747b7b','acb3ad','51595b',trefoil,.68)
+
+# A shouldered tablet with an eight-pointed star.
+shoulder = [(.315,.72),(.27,.765),(.19,.765),(.15,.88),(.09,.94),(0,.966)]
+star = [(r*cos(i*pi/8),.556+r*sin(i*pi/8))
+        for i,r in enumerate([.19,.078,.148,.078]*4)]
+headstone('HeadstoneStar',shoulder+[(-x,z) for x,z in shoulder[-2::-1]],
+          '897a66','bbab8b','685b4a',star,.556)
+
+# Local +X points towards the destination. The game supplies a readable label.
+box((0,0,1.07),(.15,.15,2.24),dark)
+box((0,0,.15),(.23,.23,.36),shade)
+box((0,0,2.17),(.21,.21,.085),oak)
+for y in (-.1,.1):
+    box((.28,y,1.91),(1.18,.055,.235),oak)
+    box((.875,y,1.91),(.18,.054,.18),oak,0,pi/4)
+    box((.37,1.3*y,1.91),(.77,.012,.024),paper)
+    for side in (-1,1):
+        box((.7,1.3*y,1.91+.04*side),(.154,.014,.027),paper,0,side*.58)
+    for z in (1.85,1.97):
+        oval((0,1.3*y,z),(.035,.02,.035),iron)
+save('Fingerpost')

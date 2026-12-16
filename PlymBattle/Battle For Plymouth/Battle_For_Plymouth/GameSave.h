@@ -17,6 +17,11 @@ struct GameSave {
     story::Campaign campaign;
     exploration::Progress explored;
     int questStage = 0;
+    int defeated = 0, earned = 0;
+    double played = 0;
+    static std::string checkpoint(const std::string& path) {
+        return path.empty() ? path : path+".auto";
+    }
     bool crouched = false;
     bool flying = false, swordBorrowed = false, swordDrawn = false;
     bool shieldOwned = false, shieldDrawn = false;
@@ -40,6 +45,7 @@ struct GameSave {
             (swordDrawn && !swordBorrowed) || (shieldDrawn && (!shieldOwned || shieldCondition == 0.0f))) return false;
         for (const float value : banditHealth)
             if (!inRange(value, 0, 150)) return false;
+        if (defeated<0 || earned<0 || !std::isfinite(played) || played<0) return false;
         return campaign.valid() && campaign.progress[story::Iron] == questStage;
     }
 
@@ -67,7 +73,7 @@ struct GameSave {
         std::string magic;
         int version = 0;
         GameSave next;
-        if (!(data >> magic >> version) || magic != "PLYMOUTH" || version < 1 || version > 9 ||
+        if (!(data >> magic >> version) || magic != "PLYMOUTH" || version < 1 || version > 10 ||
             !(data >> next.x >> next.y >> next.z >> next.yaw >> next.pitch >> next.flying
                 >> next.health >> next.stamina >> next.smithHealth >> next.questStage
                 >> next.swordBorrowed >> next.swordDrawn)) return false;
@@ -90,6 +96,7 @@ struct GameSave {
         }
         if (version >= 6 && !(data >> next.crouched)) return false;
         if (version >= 9 && !next.explored.read(data)) return false;
+        if (version>=10 && !(data>>next.defeated>>next.earned>>next.played)) return false;
         if (next.smithHealth == 0) next.smithHealth = 150;
         data >> std::ws;
         if (!data.eof() || !next.valid()) return false;
@@ -102,7 +109,7 @@ struct GameSave {
         std::ostringstream data;
         data.imbue(std::locale::classic());
         data << std::setprecision(std::numeric_limits<float>::max_digits10)
-            << "PLYMOUTH 9\n" << x << ' ' << y << ' ' << z << ' ' << yaw << ' ' << pitch << ' ' << flying
+            << "PLYMOUTH 10\n" << x << ' ' << y << ' ' << z << ' ' << yaw << ' ' << pitch << ' ' << flying
             << '\n' << health << ' ' << stamina << ' ' << smithHealth << ' ' << questStage
             << ' ' << swordBorrowed << ' ' << swordDrawn << '\n';
         for (const float value : banditHealth) data << value << ' ';
@@ -112,6 +119,7 @@ struct GameSave {
         campaign.write(data);
         data << crouched << '\n';
         explored.write(data);
+        data << defeated << ' ' << earned << ' ' << played << '\n';
         const auto bytes = data.str();
         const auto temp = path + "." + std::to_string(SDL_GetPerformanceCounter()) + ".tmp";
         // Keep the previous save until the replacement file is complete.

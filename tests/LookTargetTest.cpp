@@ -34,4 +34,29 @@ int main() {
     LookTarget low(0,1,0,0,-.2f);
     low.consider(0,0,-2,"Kit");
     assert(std::string(low.visible(clear))=="Kit");
+
+    // Projection matches a 60-degree vertical field of view and top-left UI origin.
+    const auto ahead=view.speakerMarker(0,0,-10,1.89f,2,clear);
+    assert(ahead.u==.5f && ahead.opacity==1 && ahead.v<.5f);
+    LookTarget wide(0,1.6f,0,0,0,1.f);
+    const auto wideMarker=wide.speakerMarker(5,0,-10,1.6f,2,clear);
+    assert(wideMarker.u==.625f && wideMarker.v==.5f);
+    const auto beside=view.speakerMarker(5,0,-10,1.6f,2,clear);
+    assert(std::abs(beside.u-.716506f)<.00001f && beside.v==.5f);
+    const auto turnedMarker=turned.speakerMarker(6,0,1,2-4*std::tan(.25f),1,clear);
+    assert(std::abs(turnedMarker.u-.5f)<.00001f && std::abs(turnedMarker.v-.5f)<.00001f);
+    assert(view.speakerMarker(0,0,-10,1.04f,2,clear).v>ahead.v);
+    const auto distant=view.speakerMarker(0,0,-54,1.6f,1,clear);
+    assert(distant.opacity==.5f);
+    casts=0;
+    const auto wall=[&](float,float y,float) {
+        ++casts;
+        assert(std::abs(y-1.69f)<.0001f);
+        return false;
+    };
+    assert(!view.speakerMarker(0,0,5,1.89f,1,wall).opacity);
+    assert(!view.speakerMarker(0,0,-61,1.89f,1,wall).opacity);
+    assert(!view.speakerMarker(10,0,-3,1.89f,1,wall).opacity);
+    assert(casts==0);
+    assert(!view.speakerMarker(0,0,-5,1.89f,1,wall).opacity && casts==1);
 }

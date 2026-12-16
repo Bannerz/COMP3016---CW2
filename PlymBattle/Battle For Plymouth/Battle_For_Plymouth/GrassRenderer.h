@@ -83,6 +83,7 @@ class GrassRenderer {
     static int chunkAt(float coordinate);
 
 public:
+    float viewSlope=.57735027f;
     bool onPath(float x, float z) const {
         return density(x, z, pathMask) > .2f || (!mask.pixels.empty() && density(x, z, mask) < .04f);
     }

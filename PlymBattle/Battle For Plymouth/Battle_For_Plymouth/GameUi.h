@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UiCanvas.h"
+#include "LookTarget.h"
 #include "Exploration.h"
 #include "Conversation.h"
 
@@ -12,12 +13,32 @@ namespace story { struct Activity; }
 
 class GameUi {
 public:
-    enum class StartRequest { None, NewGame, LoadGame };
+    enum class StartRequest { None, NewGame, LoadGame, Checkpoint };
     using TravelPoint = exploration::TravelPoint;
 
 private:
-    enum class Screen { Title, Play, Pause, Options, Map, Journal, Inventory, Dialogue };
-    int page = 0;
+    enum class Screen { Title, Play, Pause, Options, Map, Journal, Inventory, Dialogue, Summary };
+    int page = 0, section=0;
+    int journalStart(const std::vector<int>& entries) const;
+    std::vector<int> journalEntries() const;
+    bool hideTracking=false;
+    int hiddenQuest=-1;
+    Uint64 skipStart=0;
+    bool answered=false, confirmBattle=false;
+    bool checkpointAvailable=false, hideHud=false, summary=false;
+    int kills=0, earnings=0, minutes=0;
+    float enemyHealth=-1, attackAngle=0;
+    float questDistance=0;
+    bool waypoint=false;
+    float pinU=0,pinV=0,pinX=0,pinZ=0,pinAngle=0,pinDistance=0,dragX=0,dragY=0;
+    float dragTravel=0;
+    std::vector<LookTarget::Marker> offers;
+    LookTarget::Marker clue;
+    LookTarget::Marker sign;
+    std::string signText,ambient,ambientReply;
+    int offerId=-1;
+    float offerRange=3.5f;
+    float ambientTime=0;
     float completionTime = 0;
     std::string completion;
     std::string inventoryNotice, reward;
@@ -27,7 +48,7 @@ private:
     int requestedItem = -1;
     float rewardTime = 0;
     story::Campaign* campaign = nullptr;
-    enum class MenuAction { Resume, NewGame, LoadGame, SaveGame, Map, Options, Title, Quit };
+    enum class MenuAction { Resume, NewGame, LoadGame, SaveGame, Map, Options, Title, Quit, Checkpoint };
     struct Picture {
         GLuint texture = 0;
         float aspect = 1;
@@ -51,6 +72,15 @@ private:
     bool verticalSync = true;
     bool fpsEnabled = false;
     int sensitivity = 100;
+    int fov=60, bob=100;
+    bool sprintToggle=false, editingKeys=false, listening=false;
+    inline static constexpr std::array<SDL_Scancode,12> actions{
+        SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_SPACE,
+        SDL_SCANCODE_C, SDL_SCANCODE_H, SDL_SCANCODE_Q, SDL_SCANCODE_1, SDL_SCANCODE_E,
+        SDL_SCANCODE_F, SDL_SCANCODE_R};
+    std::array<SDL_Scancode,actions.size()> bindings=actions;
+    static bool bindable(SDL_Scancode code);
+    const char* keyLabel(SDL_Scancode code) const { return SDL_GetScancodeName(binding(code)); }
     int viewSetting = 2;
     int grassSetting = 2;
     bool shadowsEnabled = true;
@@ -62,6 +92,8 @@ private:
     unsigned frames = 0;
     std::string settingsPath;
     std::string personName;
+    LookTarget::Marker speakerMarker;
+    std::string promptText;
     const char* interactionPrompt = nullptr;
     const char* questObjective = nullptr;
     UiCanvas::TextBlock objectiveText, messageText, rewardText, completionText, speechText;
@@ -136,9 +168,11 @@ public:
     void create();
     void release();
     bool handle(const SDL_Event& event);
-    void showCompletion(const char* title) {
+    void showCompletion(int id) {
+        const auto title=story::book[id].title;
         completion = std::string("Completed    ") + title;
         completionTime = 5;
+        if (id==story::Ashes) summary=true;
     }
     int takeItemRequest() {
         const int item = requestedItem;
@@ -155,6 +189,17 @@ public:
         rewardTime = 4;
     }
     void updateStory(float dt) {
+        if (summary && playing()) { summary=false; change(Screen::Summary); }
+        if (talking() && skipStart && SDL_GetTicks()-skipStart>=650) {
+            skipStart=0;
+            if (answered) endDialogue();
+        }
+        ambientTime-=dt;
+        if (ambientTime<=0 && !ambientReply.empty()) {
+            ambient=std::move(ambientReply);
+            ambientReply.clear();
+            ambientTime=3;
+        }
         rewardTime -= dt;
         completionTime -= dt;
 
@@ -175,8 +220,29 @@ public:
     bool startRequested() const { return requestedStart != StartRequest::None; }
     StartRequest takeStartRequest();
     bool takeSaveRequest();
+    void setCheckpoint(bool available) { checkpointAvailable=available; }
+    void stats(int defeated,int earned,double played) {
+        kills=defeated; earnings=earned; minutes=int(played/60);
+    }
+    void feedback(float hp,float direction) { enemyHealth=hp; attackAngle=direction; }
+    void subtitle(const std::string& line,const std::string& reply) {
+        ambient=line; ambientReply=reply; ambientTime=3;
+    }
+    void addOffer(LookTarget::Marker marker,int id,float range) {
+        if (marker.opacity<=0) return;
+        offers.push_back(marker);
+        if (range<offerRange) { offerId=id; offerRange=range; }
+    }
+    void roadSign(LookTarget::Marker marker,const std::string& label) { sign=marker; signText=label; }
+    void highlight(LookTarget::Marker marker) { clue=marker; }
     void setLoadAvailable(bool available) { loadAvailable = available; }
     void showMenuNotice(const char* notice) { menuNotice = notice; }
+    float verticalSlope() const { return std::tan(fov*.00872664626f); }
+    float bobScale() const { return bob*.01f; }
+    bool hudVisible() const { return !hideHud; }
+    bool toggleSprint() const { return sprintToggle; }
+    SDL_Scancode binding(SDL_Scancode action) const;
+    SDL_Scancode gameplayAction(SDL_Scancode key) const;
     float lookMultiplier() const { return sensitivity / 100.0f; }
     float viewDistance() const;
     float grassDistance() const;
@@ -192,16 +258,33 @@ public:
         eye = detected ? UiCanvas::Eye::Open : searching ? UiCanvas::Eye::Half : UiCanvas::Eye::Closed;
         surpriseHit = bonus;
     }
+    void setSpeakerMarker(LookTarget::Marker marker) { speakerMarker=marker; }
     void setPersonName(const char* name) { personName = name; }
     void setInteractionPrompt(const char* prompt, bool talk=false) {
         interactionPrompt = prompt;
+        if (prompt && talk && std::string(prompt)=="Door") {
+            promptText=std::string("Door      ")+keyLabel(SDL_SCANCODE_F)+"  Talk";
+            interactionPrompt=promptText.c_str();
+        }
         talkPrompt = talk;
     }
     bool talking() const { return screen==Screen::Dialogue; }
     void beginDialogue(story::Conversation menu) {
+        answered=false; skipStart=0; confirmBattle=false;
         dialogue = std::move(menu);
         pendingReply = story::Reply::Idle;
         change(Screen::Dialogue);
+    }
+    bool battleConfirmed() {
+        if (confirmBattle) return true;
+        confirmBattle=true;
+        dialogue.speech="Sound the alarm? Unfinished preparations will be lost.";
+        dialogue.topics={{story::Reply::Leave,"Wait. I need more time."},
+                         {story::Reply::Quest,"Sound the alarm."}};
+        selected=0;
+        answered=false;
+        skipStart=0;
+        return false;
     }
     story::Service dialogueService() const { return dialogue.service; }
     story::Reply takeReply() {
@@ -210,6 +293,7 @@ public:
         return choice;
     }
     void respond(story::Reply reply,const std::string& line) {
+        answered=true;
         dialogue.answer(reply,line);
         selected=int(dialogue.topics.size())-1;
     }
@@ -221,15 +305,18 @@ public:
         armourCondition = condition;
     }
 
+    void navigation(float x,float z,float yaw);
     void setQuestMarker(bool visible, float degreesFromCentre, float x, float z) {
-        questMarkerVisible = visible;
+        offers.clear(); clue={}; sign={}; offerId=-1; offerRange=3.5f;
+        if (campaign && campaign->target()!=hiddenQuest) hideTracking=false;
+        questMarkerVisible = visible && !hideTracking;
         questMarkerDegrees = degreesFromCentre;
         questMarkerX = x;
         questMarkerZ = z;
     }
 
     void setQuestStatus(const char* objective, const char* message, bool hasSword) {
-        questObjective = objective;
+        questObjective = hideTracking ? nullptr : objective;
         questMessage = message;
         swordCarried = hasSword;
     }

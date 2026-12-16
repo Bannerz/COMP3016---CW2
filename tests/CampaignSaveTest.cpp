@@ -60,6 +60,10 @@ int main(int argc, char** argv) {
     assert(SDL_SaveFile(path.c_str(),oldBytes.data(),oldBytes.size()));
     assert(GameSave::read(path,loaded) && loaded.explored.destinations.none());
 
+    for (auto& stop : exploration::travelPoints) {
+        const auto pin=exploration::pinPosition(stop.u,stop.v);
+        assert(std::hypot(pin[0]-stop.x,pin[1]-stop.z)<2.f);
+    }
     auto& map = saved.explored;
     using namespace exploration;
     assert(map.next(-1,1)==-1 && !map.known(-1));
@@ -97,6 +101,24 @@ int main(int argc, char** argv) {
     story::serve(loaded.campaign,story::Stable);
     assert(loaded.campaign.pennies==2);
     assert(loaded.campaign.bag.recent[0].item==story::Brooch);
+    // A v9 save ends immediately after the exploration record.
+    std::ostringstream v9;
+    v9<<"PLYMOUTH 9 -560 10 -212 0 0 0 1 1 150 0 0 0 0 0 0 0 0 0 0 0 0 ";
+    saved.campaign.write(v9);
+    v9<<"0\n";
+    saved.explored.write(v9);
+    const auto legacy9=v9.str();
+    assert(SDL_SaveFile(path.c_str(),legacy9.data(),legacy9.size()));
+    assert(GameSave::read(path,loaded) && loaded.played==0 && loaded.defeated==0);
+    const auto checkpoint=GameSave::checkpoint(path);
+    assert(checkpoint!=path && !SDL_GetPathInfo(checkpoint.c_str(),nullptr));
+    saved.defeated=12;
+    saved.earned=49;
+    saved.played=950.5;
+    assert(saved.write(checkpoint) && GameSave::read(checkpoint,loaded));
+    assert(loaded.defeated==12 && loaded.earned==49 && loaded.played==950.5);
+    assert(GameSave::read(path,loaded) && loaded.played==0);
+    assert(SDL_RemovePath(checkpoint.c_str()));
     saved.campaign.fishOrder=true;
     int count=0;
     for (;;) {

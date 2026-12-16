@@ -70,7 +70,9 @@ uniform ivec2 uTerrainChunkOrigin;
 uniform vec4 uTerrainGrid;
 uniform vec4 uTerrainPaintRegion;
 
-const float focalScale = 1.0 / tan(radians(60.0) * 0.5);
+uniform float uViewSlope;
+const float focalScale = 1.7320508;
+float worldFocal() { return uViewSlope > 0.0 ? 1.0 / uViewSlope : focalScale; }
 
 float windGust(vec2 root, float seconds)
 {
@@ -99,7 +101,7 @@ vec4 mapClipPosition(vec3 world)
     vec3 view = rotatePitch(rotateYaw(world - uMapEye, uMapYaw), uMapPitch);
     const float nearPlane = 0.1;
     const float farPlane = 4500.0;
-    return vec4(view.x * focalScale / uAspect, view.y * focalScale,
+    return vec4(view.x * worldFocal() / uAspect, view.y * worldFocal(),
         -(farPlane + nearPlane) / (farPlane - nearPlane) * view.z
             - (2.0 * farPlane * nearPlane) / (farPlane - nearPlane), -view.z);
 }
@@ -207,7 +209,7 @@ void main()
         vec2 screen = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
         vUV = screen * 0.5 + 0.5;
         if (uSkyPass) {
-            vec3 viewRay = vec3(screen.x * uAspect, screen.y, -focalScale);
+            vec3 viewRay = vec3(screen.x * uAspect, screen.y, -worldFocal());
             vPosition = rotateYaw(rotatePitch(viewRay, -uMapPitch), -uMapYaw);
         }
         gl_Position = vec4(screen, 1.0, 1.0);

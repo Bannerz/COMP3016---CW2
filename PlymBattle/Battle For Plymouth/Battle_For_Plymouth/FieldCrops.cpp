@@ -161,7 +161,7 @@ void FieldCrops::draw(const aiVector3D& eye, float yaw, float pitch, float aspec
     const aiVector3D forward = heading * std::cos(pitch) - aiVector3D(0.0f, std::sin(pitch), 0.0f);
     const aiVector3D right{std::cos(yaw), 0.0f, std::sin(yaw)};
     const aiVector3D up = heading * std::sin(pitch) + aiVector3D(0.0f, std::cos(pitch), 0.0f);
-    const float horizontal = .57735027f * aspect;
+    const float horizontal = viewSlope * aspect;
     const float drawDistance = std::min(86.0f, grassDistance * 2.15f);
     constexpr float sizes[][2] = {{1.08f, 1.12f}, {1.16f, .94f}, {1.13f, 1.13f}, {1.30f, .68f}};
     glUniform1i(pass, 1);
@@ -177,7 +177,7 @@ void FieldCrops::draw(const aiVector3D& eye, float yaw, float pitch, float aspec
             const float reach = drawDistance + patch.radius;
             if (offset.SquareLength() > reach * reach || depth < -patch.radius ||
                 std::abs(offset * right) > depth * horizontal + patch.radius * (1.0f + horizontal) ||
-                std::abs(offset * up) > depth * .57735027f + patch.radius * 1.57735027f) continue;
+                std::abs(offset * up) > depth * viewSlope + patch.radius * (1+viewSlope)) continue;
             visible.insert(visible.end(), patch.plants.begin(), patch.plants.end());
         }
         if (visible.empty()) continue;

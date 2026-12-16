@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <iterator>
 #include <sstream>
 #include <vector>
@@ -25,7 +26,7 @@ constexpr UiRect closeMap{826, 47, 94, 32};
 constexpr int musicVolumeRow = 6;
 constexpr int musicMuteRow = 7;
 constexpr int effectsVolumeRow = 8;
-constexpr int optionsBackRow = 9;
+constexpr int optionsBackRow = 13;
 
 using exploration::travelPoints;
 using exploration::travelCount;
@@ -168,6 +169,21 @@ void GameUi::create()
                     }
                 }
             }
+            int degrees, amount, toggle;
+            if (options>>degrees>>amount>>toggle) {
+                fov=std::clamp(degrees,50,90);
+                bob=std::clamp(amount,0,100);
+                sprintToggle=toggle!=0;
+                auto loaded=actions;
+                bool valid=true;
+                for (auto it=loaded.begin();it!=loaded.end();++it) {
+                    int key;
+                    if (!(options>>key) || key<0 || key>=SDL_SCANCODE_COUNT) { valid=false; break; }
+                    *it=static_cast<SDL_Scancode>(key);
+                    if (!bindable(*it) || std::find(loaded.begin(),it,*it)!=it) { valid=false; break; }
+                }
+                if (valid) bindings=loaded;
+            }
             SDL_free(data);
         }
     }
@@ -177,12 +193,31 @@ void GameUi::create()
 void GameUi::save() const
 {
     if (settingsPath.empty()) return;
-    char data[40];
-    const int size = std::snprintf(data, sizeof(data), "%d %d %d %d %d %d %d %d %d\n",
-        verticalSync, fpsEnabled, sensitivity, viewSetting, grassSetting, shadowsEnabled,
-        musicVolume, musicMuted, effectsVolume);
-    if (size > 0 && !SDL_SaveFile(settingsPath.c_str(), data, size))
+    std::ostringstream out;
+    out<<verticalSync<<' '<<fpsEnabled<<' '<<sensitivity<<' '<<viewSetting<<' '<<grassSetting
+       <<' '<<shadowsEnabled<<' '<<musicVolume<<' '<<musicMuted<<' '<<effectsVolume
+       <<' '<<fov<<' '<<bob<<' '<<sprintToggle;
+    for (auto key : bindings) out<<' '<<int(key);
+    const auto bytes=out.str();
+    if (!SDL_SaveFile(settingsPath.c_str(),bytes.data(),bytes.size()))
         std::fprintf(stderr, "Could not save game options: %s\n", SDL_GetError());
+}
+
+bool GameUi::bindable(SDL_Scancode key)
+{
+    if (key==SDL_SCANCODE_M || key==SDL_SCANCODE_I || key==SDL_SCANCODE_J || key==SDL_SCANCODE_G)
+        return false;
+    return (key>=SDL_SCANCODE_A && key<=SDL_SCANCODE_0) || key==SDL_SCANCODE_SPACE;
+}
+SDL_Scancode GameUi::binding(SDL_Scancode action) const
+{
+    for (std::size_t i=0;i<actions.size();++i) if (actions[i]==action) return bindings[i];
+    return action;
+}
+SDL_Scancode GameUi::gameplayAction(SDL_Scancode key) const
+{
+    for (std::size_t i=0;i<bindings.size();++i) if (bindings[i]==key) return actions[i];
+    return bindable(key) ? SDL_SCANCODE_UNKNOWN : key;
 }
 
 void GameUi::applyAudio()
@@ -211,6 +246,8 @@ void GameUi::worldReady(bool canShowMap, bool canTravel)
 
 void GameUi::worldClosed()
 {
+    waypoint=hideHud=summary=hideTracking=false;
+    ambientTime=0; ambientReply.clear();
     campaign = nullptr;
     explored = nullptr;
     completionTime = 0;
@@ -258,21 +295,21 @@ float GameUi::grassDistance() const
 int GameUi::rowCount() const
 {
     if (screen == Screen::Options) return optionsBackRow + 1;
-    return screen == Screen::Pause ? (mapAvailable ? 6 : 5) : (ready ? 5 : 4);
+    return screen == Screen::Pause ? (mapAvailable ? 6 : 5) : (ready ? 6 : 5);
 }
 
 UiRect GameUi::itemRect(int index) const
 {
     if (screen == Screen::Options)
-        return index == optionsBackRow ? UiRect{370, 443, 220, 39} : UiRect{267, 150.0f + 32 * index, 426, 30};
-    if (screen == Screen::Title) return {50, 226.0f + 48 * index, 239, 42};
+        return index == optionsBackRow ? UiRect{370, 443, 220, 39} : UiRect{267, 150.0f + 22 * index, 426, 21};
+    if (screen == Screen::Title) return {50, 212.0f + 45 * index, 239, 42};
     return {337, 158.0f + 50 * index, 286, 44};
 }
 
 GameUi::MenuAction GameUi::menuAction(int index) const
 {
     static constexpr MenuAction title[] = {
-        MenuAction::Resume, MenuAction::NewGame, MenuAction::LoadGame, MenuAction::Options, MenuAction::Quit};
+        MenuAction::Resume, MenuAction::NewGame, MenuAction::LoadGame, MenuAction::Checkpoint, MenuAction::Options, MenuAction::Quit};
     static constexpr MenuAction pause[] = {MenuAction::Resume, MenuAction::Map, MenuAction::SaveGame,
         MenuAction::Options, MenuAction::Title, MenuAction::Quit};
     if (screen == Screen::Title) return title[index + (ready ? 0 : 1)];
@@ -296,9 +333,19 @@ void GameUi::activate(int direction)
 {
     if (screen == Screen::Options) {
         if (selected == optionsBackRow) {
-            change(optionsParent);
+            if (editingKeys) { editingKeys=false; selected=12; }
+            else change(optionsParent);
             return;
         }
+        if (editingKeys) {
+            if (selected==12) { bindings=actions; save(); }
+            else listening=true;
+            return;
+        }
+        if (selected==9) fov=std::clamp(fov+direction*5,50,90);
+        if (selected==10) bob=std::clamp(bob+direction*25,0,100);
+        if (selected==11) sprintToggle=!sprintToggle;
+        if (selected==12) { editingKeys=true; selected=0; return; }
         if (selected == 0) sensitivity = std::max(50, std::min(200, sensitivity + 25 * direction));
         if (selected == 1) {
             verticalSync = !verticalSync;
@@ -324,6 +371,10 @@ void GameUi::activate(int direction)
     case MenuAction::LoadGame:
         if (!loadAvailable) menuNotice = "No saved game";
         else if (confirmRestart("Load Game")) requestedStart = StartRequest::LoadGame;
+        break;
+    case MenuAction::Checkpoint:
+        if (!checkpointAvailable) menuNotice="No autosave";
+        else if (confirmRestart("Load autosave")) requestedStart=StartRequest::Checkpoint;
         break;
     case MenuAction::SaveGame:
         if (travelAvailable) saveRequested = true;
@@ -354,11 +405,28 @@ bool GameUi::handle(const SDL_Event& event)
         return true;
     }
     const bool key = event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat;
+    if (screen==Screen::Options && listening) {
+        if (key && event.key.scancode==SDL_SCANCODE_ESCAPE) listening=false;
+        else if (key && bindable(event.key.scancode)) {
+            auto old=std::find(bindings.begin(),bindings.end(),event.key.scancode);
+            if (old!=bindings.end()) std::swap(*old,bindings[selected]);
+            else bindings[selected]=event.key.scancode;
+            save();
+            listening=false;
+        }
+        return true;
+    }
+    if (screen==Screen::Summary) {
+        if (key || event.type==SDL_EVENT_MOUSE_BUTTON_DOWN) change(Screen::Play);
+        return true;
+    }
     if (mapVisible()) {
         handleMap(event);
         return true;
     }
     if (talking()) {
+        if ((event.type==SDL_EVENT_KEY_UP && event.key.scancode==SDL_SCANCODE_SPACE) || event.type==SDL_EVENT_WINDOW_FOCUS_LOST) skipStart=0;
+        if (key && event.key.scancode==SDL_SCANCODE_SPACE && answered) skipStart=SDL_GetTicks();
         const int count=int(dialogue.topics.size());
         const auto choose = [&](int i) {
             if (i>=0 && i<count && dialogue.topics[i].enabled)
@@ -432,27 +500,82 @@ bool GameUi::handle(const SDL_Event& event)
         }
         return true;
     }
-    if (screen == Screen::Journal) {
-        if (!key) return true;
-        switch (event.key.scancode) {
-        case SDL_SCANCODE_UP: page = (page + story::Count - 1) % story::Count; break;
-        case SDL_SCANCODE_DOWN: page = (page + 1) % story::Count; break;
-        case SDL_SCANCODE_LEFT: page = page >= story::Sheep ? story::Forge : page >= story::Forge ? 0 : story::Sheep; break;
-        case SDL_SCANCODE_RIGHT: page = page < story::Forge ? story::Forge : page < story::Sheep ? story::Sheep : 0; break;
+    if (screen==Screen::Journal) {
+        auto entries=journalEntries();
+        auto move=[&](int direction) {
+            if (entries.empty()) return;
+            const int n=int(entries.size());
+            const int i=int(std::find(entries.begin(),entries.end(),page)-entries.begin());
+            page=entries[(i+direction+n)%n];
+        };
+        auto tab=[&](int index) {
+            section=(index+4)%4;
+            entries=journalEntries();
+            page=entries.empty() ? -1 : entries.front();
+        };
+        auto track=[&] {
+            if (page<0 || campaign->fighting) return;
+            if (page==campaign->tracked && !hideTracking) {
+                if (page>story::Ashes && campaign->current<=story::Ashes) campaign->track(campaign->current);
+                else { hiddenQuest=campaign->target(); hideTracking=true; }
+            } else if (campaign->track(page)) hideTracking=false;
+            else return;
+            change(Screen::Play);
+        };
+        if (event.type==SDL_EVENT_MOUSE_WHEEL) move(event.wheel.y>0 ? -1 : 1);
+        if (event.type==SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button==SDL_BUTTON_LEFT) {
+            int w,h;
+            if (!SDL_GetWindowSize(window,&w,&h) || w<=0 || h<=0) return true;
+            const Layout l{float(w),float(h)};
+            auto hit=[&](UiRect r){return l.rect(r).contains(event.button.x,event.button.y);};
+            for (int i=0;i<4;++i) if (hit({51.f+74*i,52,73,34})) { tab(i); return true; }
+            const int start=journalStart(entries);
+            for (int i=start;i<int(entries.size()) && i<start+12;++i)
+                if (hit({53,96.f+(i-start)*28,286,26})) {
+                    page=entries[i];
+                    if (event.button.clicks>=2) track();
+                    return true;
+                }
+            if (hit({785,474,120,32})) change(Screen::Play);
+            else if (hit({52,474,175,32})) track();
+        }
+        if (key) switch (event.key.scancode) {
+        case SDL_SCANCODE_UP: move(-1); break;
+        case SDL_SCANCODE_DOWN: move(1); break;
+        case SDL_SCANCODE_LEFT: tab(section-1); break;
+        case SDL_SCANCODE_RIGHT: tab(section+1); break;
         case SDL_SCANCODE_E:
-        case SDL_SCANCODE_RETURN:
-            if (campaign->track(page)) change(Screen::Play);
-            break;
+        case SDL_SCANCODE_RETURN: track(); break;
         case SDL_SCANCODE_ESCAPE:
         case SDL_SCANCODE_J: change(Screen::Play); break;
         default: break;
         }
         return true;
     }
-    if (key && playing() && campaign && event.key.scancode == SDL_SCANCODE_J) {
-        page = campaign->tracked < 0 ? story::Ashes : campaign->tracked;
-        change(Screen::Journal);
-        return true;
+    if (key && playing() && campaign) {
+        switch (event.key.scancode) {
+        case SDL_SCANCODE_G:
+            if (offerId>=0 && campaign->open(offerId)) {
+                page=offerId;
+                section=int(campaign->status(page))-1;
+                change(Screen::Journal);
+            }
+            return true;
+        case SDL_SCANCODE_F5:
+            if (travelAvailable) saveRequested=true;
+            return true;
+        case SDL_SCANCODE_F9:
+            if (!loadAvailable) showReward("No manual save yet");
+            else if (confirmRestart("Load manual save")) requestedStart=StartRequest::LoadGame;
+            return true;
+        case SDL_SCANCODE_F10: hideHud=!hideHud; return true;
+        case SDL_SCANCODE_J:
+            page=campaign->tracked<0 ? story::Ashes : campaign->tracked;
+            section=int(campaign->status(page))-1;
+            change(Screen::Journal);
+            return true;
+        default: break;
+        }
     }
     if (key && event.key.scancode == SDL_SCANCODE_M && mapAvailable && (playing() || screen == Screen::Pause)) {
         openMap();
@@ -471,14 +594,15 @@ bool GameUi::handle(const SDL_Event& event)
         case SDL_SCANCODE_DOWN: selected = (selected + 1) % rowCount(); break;
         case SDL_SCANCODE_LEFT:
         case SDL_SCANCODE_RIGHT:
-            if (screen == Screen::Options && selected < optionsBackRow)
+            if (screen == Screen::Options && !editingKeys && selected < optionsBackRow)
                 activate(event.key.scancode == SDL_SCANCODE_LEFT ? -1 : 1);
             break;
         case SDL_SCANCODE_RETURN:
         case SDL_SCANCODE_KP_ENTER:
         case SDL_SCANCODE_SPACE: activate(); break;
         case SDL_SCANCODE_ESCAPE:
-            if (screen == Screen::Options) change(optionsParent);
+            if (editingKeys) { editingKeys=false; selected=12; }
+            else if (screen == Screen::Options) change(optionsParent);
             else if (screen == Screen::Pause) change(Screen::Play);
             break;
         default: break;
@@ -500,6 +624,30 @@ bool GameUi::handle(const SDL_Event& event)
         }
     }
     return true;
+}
+
+std::vector<int> GameUi::journalEntries() const
+{
+    std::vector<int> entries;
+    for (int i=0;i<story::Count;++i)
+        if (int(campaign->status(i))==section+1) entries.push_back(i);
+    return entries;
+}
+
+int GameUi::journalStart(const std::vector<int>& entries) const
+{
+    const int index=int(std::find(entries.begin(),entries.end(),page)-entries.begin());
+    return std::clamp(index-6,0,std::max(0,int(entries.size())-12));
+}
+
+void GameUi::navigation(float x,float z,float yaw)
+{
+    questDistance=std::hypot(questMarkerX-x,questMarkerZ-z);
+    if (!waypoint) return;
+    const float dx=pinX-x, dz=pinZ-z;
+    pinAngle=std::remainder((std::atan2(dx,-dz)-yaw)*57.2957795f,360.f);
+    pinDistance=std::hypot(dx,dz);
+    if (pinDistance<5) waypoint=false;
 }
 
 void GameUi::openMap()
@@ -648,6 +796,14 @@ void GameUi::handleMap(const SDL_Event& event)
     }
     if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
         (event.type == SDL_EVENT_MOUSE_BUTTON_UP && event.button.button == SDL_BUTTON_RIGHT)) {
+        if (mapDragging && event.type==SDL_EVENT_MOUSE_BUTTON_UP && dragTravel<4) {
+            const auto image=mapImageRect();
+            const float u=(dragX-image.x)/image.w,v=(dragY-image.y)/image.h;
+            waypoint=!waypoint || std::hypot(u-pinU,v-pinV)*image.w>12;
+            pinU=u; pinV=v;
+            const auto world=exploration::pinPosition(u,v);
+            pinX=world[0]; pinZ=world[1];
+        }
         mapDragging = false;
         return;
     }
@@ -664,6 +820,8 @@ void GameUi::handleMap(const SDL_Event& event)
         mapCentreU = (x - image.x) / image.w - (x - mapView.x - mapView.w * 0.5f) / (mapView.w * mapZoom);
         mapCentreV = (y - image.y) / image.h - (y - mapView.y - mapView.h * 0.5f) / (mapView.h * mapZoom);
     } else if (event.type == SDL_EVENT_MOUSE_MOTION && mapDragging) {
+        dragTravel+=std::hypot(event.motion.xrel,event.motion.yrel)/layout.scale;
+        if (dragTravel<4) return;
         mapCentreU -= event.motion.xrel / (layout.scale * mapView.w * mapZoom);
         mapCentreV -= event.motion.yrel / (layout.scale * mapView.h * mapZoom);
     } else if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
@@ -671,6 +829,7 @@ void GameUi::handleMap(const SDL_Event& event)
         const float y = (event.button.y - layout.y) / layout.scale;
         const bool onMap = mapTexture && mapView.contains(x, y);
         if (event.button.button == SDL_BUTTON_RIGHT) {
+            dragX=x; dragY=y; dragTravel=0;
             mapDragging = onMap;
         } else if (event.button.button == SDL_BUTTON_LEFT) {
             if (closeMap.contains(x, y)) {
@@ -735,6 +894,17 @@ void GameUi::compass(float width, float scale, float yaw)
     }
     canvas.diamond({centre - 5 * scale, 19 * scale, 10 * scale, 11 * scale}, gold);
 
+    if (waypoint) {
+        const float x=centre+std::clamp(pinAngle*2.6f,-140.f,140.f)*scale;
+        canvas.diamond({x-4*scale,45*scale,8*scale,8*scale},gold);
+    }
+    if (questMarkerVisible || waypoint) {
+        std::string distance;
+        if (questMarkerVisible) distance=std::to_string(int(std::round(questDistance)))+" m";
+        if (waypoint) distance+=(distance.empty() ? "Pin ~" : "     Pin ~")+std::to_string(int(pinDistance))+" m";
+        canvas.text(distance,centre,75*scale,16*scale,panel,UiCanvas::TextSlot::Service);
+        canvas.text(distance,centre,74*scale,16*scale,questMarkerVisible ? questMarkerColour : gold,UiCanvas::TextSlot::Service);
+    }
     if (questMarkerVisible) {
         const float offset = std::max(-140.0f,
             std::min(140.0f, questMarkerDegrees * 2.6f));
@@ -800,6 +970,11 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
             canvas.diamond(layout.rect({x - 7, y - 7, 14, 14}), ink);
             canvas.diamond(layout.rect({x - 5, y - 5, 10, 10}), questMarkerColour);
         }
+        if (waypoint) {
+            const float x=image.x+pinU*image.w,y=image.y+pinV*image.h;
+            canvas.diamond(layout.rect({x-8,y-8,16,16}),ink);
+            canvas.diamond(layout.rect({x-6,y-6,12,12}),gold);
+        }
         glScissor(oldScissor[0], oldScissor[1], oldScissor[2], oldScissor[3]);
         if (!clipped) glDisable(GL_SCISSOR_TEST);
     } else {
@@ -839,7 +1014,7 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
     if (compassMarkerTexture)
         canvas.imageRotated(layout.rect({546,481,16,16}),compassMarkerTexture,1,-yaw);
     text("Your position (approx.)",684,489,15,muted);
-    if (mapTexture) text("Scroll to zoom   Right-drag to pan",728,511,15,muted);
+    if (mapTexture) text("Scroll zoom    Right-drag pan    Right-click set / clear pin",728,511,15,muted);
 }
 
 void GameUi::drawTitleBackground(float width, float height)
@@ -912,7 +1087,7 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
                 label(rows[j],r.x+(r.w+23)/2,r.y+19+(float(j)-.5f*float(rows.size()-1))*16,
                     16,!topic.enabled ? muted : focus ? UiColour{1,.94f,.8f,1} : gold);
         }
-        label("Up / Down   Select       E   Reply       Esc   Leave",706,497,15,muted);
+        label(answered ? "Hold Space to leave    Esc   Leave" : "Up / Down   Select       E   Reply       Esc   Leave",706,497,15,muted);
         canvas.end();
         return;
     }
@@ -923,6 +1098,57 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         if (campaign && campaign->current==story::Battle)
             canvas.fill({0,0,w,h},{0.28f,0.085f,0.018f,0.13f});
         if (damageFlash > 0.0f) canvas.fill({0, 0, w, h}, {0.62f, 0.06f, 0.04f, 0.28f * damageFlash});
+        if (hideHud && !(activity && activity->message)) { canvas.end(); return; }
+        if (showCompass) {
+            if (sign.opacity>0) {
+                const float width=canvas.textWidth(signText,17*scale)+28*scale;
+                const float x=std::clamp(w*sign.u,width/2,w-width/2),y=h*sign.v-18*scale;
+                drawMenuPlate({x-width/2,y-15*scale,width,30*scale},scale,12);
+                canvas.text(signText,x,y,17*scale,gold);
+            }
+            for (const auto& mark : offers) {
+                const float x=w*mark.u,y=h*mark.v-16*scale;
+                canvas.diamond({x-10*scale,y-12*scale,20*scale,24*scale},panel);
+                canvas.text("!",x,y,21*scale,gold);
+            }
+            if (questMarkerVisible && clue.opacity>0) {
+                const float x=w*clue.u,y=h*clue.v;
+                canvas.diamond({x-6*scale,y-6*scale,12*scale,12*scale},questMarkerColour);
+                canvas.diamond({x-4*scale,y-4*scale,8*scale,8*scale},panel);
+            }
+            if (enemyHealth>0) {
+                canvas.fill({w/2-41*scale,h/2+41*scale,82*scale,6*scale},panel);
+                canvas.fill({w/2-40*scale,h/2+42*scale,80*scale*enemyHealth,4*scale},woundRed);
+            }
+            if (damageFlash>0) {
+                for (int i=-4;i<=4;++i) {
+                    float angle=attackAngle+i*.07f;
+                    canvas.diamond({w/2+(64*std::sin(angle)-4)*scale,h/2-(64*std::cos(angle)+4)*scale,
+                        8*scale,8*scale},{.95f,.15f,.07f,std::min(1.f,damageFlash*2)});
+                }
+            }
+            if (offerId>=0) {
+                const auto label=std::string("G   ")+story::book[offerId].title;
+                const float width=canvas.textWidth(label,16*scale)+26*scale;
+                drawMenuPlate({w-width-16*scale,h-87*scale,width,30*scale},scale,12);
+                canvas.text(label,w-width/2-16*scale,h-72*scale,16*scale,gold);
+            }
+            if (ambientTime>0 && !interactionPrompt) {
+                const float width=canvas.textWidth(ambient,16*scale)+24*scale;
+                drawMenuPlate({(w-width)/2,h-50*scale,width,30*scale},scale,12);
+                canvas.text(ambient,w/2,h-35*scale,16*scale,muted);
+            }
+        }
+        if (showCompass && questMarkerVisible && speakerMarker.opacity>0) {
+            const float x=w*speakerMarker.u, y=h*speakerMarker.v-14*scale;
+            const float alpha=speakerMarker.opacity;
+            if (x>=8*scale && x<=w-8*scale && y>=8*scale) {
+                canvas.diamond({x-8*scale,y-8*scale,16*scale,16*scale},{.04f,.05f,.06f,.92f*alpha});
+                auto tint=questMarkerColour;
+                tint[3]=alpha;
+                canvas.diamond({x-5.5f*scale,y-5.5f*scale,11*scale,11*scale},tint);
+            }
+        }
         if (showCompass) compass(w, scale, yaw);
 
         // At the narrowest design width this leaves 18 units beside the compass.
@@ -951,6 +1177,9 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         if (questObjective && !talkPrompt) notice(objectiveText,questObjective,16,gold);
         if (campBandits>0)
             single(std::to_string(campBandits)+(campBandits==1 ? " foe left" : " foes left"),16,woundRed);
+        if (health<=.25f && combatReady) single("Low health",16,woundRed);
+        if (armourCondition>0 && armourCondition<.2f) single("Armour nearly broken",16,gold);
+        if (shieldCondition>0 && shieldCondition<.2f) single("Shield nearly broken",16,gold);
         if (crimeStatus) single(crimeStatus,16,woundRed);
         if (completionTime>0) notice(completionText,completion,17,gold);
         if (rewardTime>0) notice(rewardText,reward,16,gold);
@@ -1027,7 +1256,8 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             drawMenuPlate({x,y,width,34*scale},scale,15);
             canvas.fill({x+11*scale,y+7*scale,20*scale,20*scale},border);
             canvas.fill({x+12*scale,y+8*scale,18*scale,18*scale},panel);
-            canvas.text("E",x+21*scale,y+17*scale,17*scale,gold);
+            const char* use=keyLabel(SDL_SCANCODE_E);
+            canvas.text(use,x+21*scale,y+17*scale,(std::strlen(use)>1 ? 9 : 17)*scale,gold);
             canvas.text(interactionPrompt,x+38*scale+labelWidth/2,y+17*scale,18*scale,gold);
         }
         if (activity && activity->message) {
@@ -1100,7 +1330,8 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         else text(food ? "Eat to recover health" : "Sell to Nell at the market",465,315,16,muted);
         button(inventoryAction,food ? "Eat one    E" : "Sell one    E",!reason);
         if (!inventoryNotice.empty()) text(inventoryNotice,465,399,15,muted);
-        else if (!reason) text("Double-click a stack to use one",465,399,15,muted);
+        else if (!reason) text(food ? std::string("Quick eat in play    ")+keyLabel(SDL_SCANCODE_H) :
+            "Double-click a stack to sell one",465,399,15,muted);
 
         text("Equipment",770,101,21,gold);
         const auto condition=[](float n) -> std::string {
@@ -1117,8 +1348,8 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         gear(0,"Sword",!swordCarried ? "Not owned" : swordReady ? "Drawn" : "Sheathed",swordCarried);
         gear(1,"Shield",condition(shieldCondition),shieldCondition>=0);
         gear(2,"Armour",condition(armourCondition),armourCondition>=0);
-        if (state.blessed) text("Blessing active",704,237,15,gold);
-        if (state.lined) text("Armour lined",842,237,15,gold);
+        if (armourCondition>0) text(state.lined ? "Lined  50% protection" : "40% protection",702,237,15,gold);
+        if (state.blessed) text("Blessing active",843,237,15,gold);
         fill({637,254,267,1},border);
         text("Quest items",770,274,20,gold);
         const auto held=state.questItems();
@@ -1137,26 +1368,52 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         canvas.end();
         return;
     }
+    if (screen==Screen::Summary) {
+        drawMenuPlate(layout.rect({237,85,486,370}),layout.scale,25);
+        text("For Hearth and Harbour",480,137,30,gold);
+        text("Quests completed     "+std::to_string(campaign->reputation()),480,195,21,muted);
+        text("Enemies defeated     "+std::to_string(kills),480,232,21,muted);
+        text("Pennies earned     "+std::to_string(earnings),480,269,21,muted);
+        text("Places discovered     "+std::to_string(explored->destinations.count()),480,306,21,muted);
+        text("Minutes played     "+std::to_string(minutes),480,343,21,muted);
+        text("Press any key to continue exploring",480,409,17,gold);
+        canvas.end();
+        return;
+    }
     if (screen == Screen::Journal) {
-        const auto& state = *campaign;
-        const auto& quest = story::book[page];
-        const int first = page < story::Forge ? 0 : page < story::Sheep ? story::Forge : story::Sheep;
-        const int end = first == 0 ? story::Forge : first == story::Forge ? story::Sheep : story::Count;
+        const auto& state=*campaign;
+        const auto entries=journalEntries();
         drawMenuPlate(layout.rect({28,28,904,494}),layout.scale,20);
-        text(first == 0 ? "Main story" : first == story::Forge ? "Preparations" : "Side quests",196,69,28,gold);
-        fill({352,55,1,387},border);
-        for (int i=first;i<end;++i) {
-            const float y = 109 + (i-first)*28;
-            if (i==page) fill({53,y-13,286,26},border);
-            const char* mark = state.done(i) ? "+ " : i==state.tracked ? "> " : "";
-            text(std::string(mark)+story::book[i].title,196,y,17,state.open(i) || i==page ? gold : muted);
+        const char* tabs[]={"Available","Active","Done","Missed"};
+        for (int i=0;i<4;++i) {
+            if (section==i) fill({51.f+74*i,52,73,34},border);
+            text(tabs[i],87+74*i,69,16,i==section ? gold : muted);
         }
+        fill({352,55,1,387},border);
+        const int start=journalStart(entries);
+        for (int row=0;row<12 && start+row<int(entries.size());++row) {
+            int i=entries[start+row];
+            const float y=109+row*28;
+            if (i==page) fill({53,y-13,286,26},border);
+            const char* mark=i==state.tracked && !hideTracking ? "> " : "";
+            text(std::string(mark)+story::book[i].title,196,y,17,i==page ? gold : muted);
+        }
+        text("Close   J",845,490,17,gold);
+        text("Left / Right   Sections     Wheel or arrows   Quests",495,490,16,muted);
+        if (page<0) {
+            text("No quests in this section",636,237,22,muted);
+            canvas.end();
+            return;
+        }
+        const auto& quest=story::book[page];
+        if (state.open(page) && !state.fighting)
+            text(page==state.tracked && !hideTracking ? (page>story::Ashes && state.current<=story::Ashes ? "Return to story   E" : "Hide marker   E") : "Track   E",136,490,17,gold);
         const char* labels[] = {"Locked","Available","In progress","Completed","Missed"};
         text(quest.title,636,78,27,gold);
         text((quest.act ? "Act " + std::to_string(quest.act) + "    " : "") +
             quest.giver + "    " + labels[int(state.status(page))],636,116,18,muted);
         text(page==story::Town && !state.requiredReady() && state.current==story::Town ?
-            "Open Preparations with Right. Complete both required jobs." :
+            "Complete the refuge and muster quests before reporting in." :
             quest.description,636,163,17,gold);
         for (int i=0;i<state.size(page) && i<=state.progress[page];++i) {
             const bool past = i<state.progress[page];
@@ -1167,13 +1424,11 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             (quest.pay ? "     Reward  "+std::to_string(quest.pay)+"d" : ""),636,426,17,muted);
         text("Purse  "+std::to_string(state.pennies)+"d     Provisions  "+std::to_string(state.bag.food())+
             "     Reputation  "+std::to_string(state.reputation()),480,460,17,gold);
-        text(state.fighting ? "Finish the encounter before changing quests     J  Close" :
-            "Left / Right  Sections      Up / Down  Quests      E  Track      J  Close",480,493,17,muted);
         canvas.end();
         return;
     }
     static const char* labels[] = {
-        "Resume", "New Game", "Load Game", "Save Game", "Map", "Options", "Quit to Menu", "Quit"
+        "Resume", "New Game", "Load Game", "Save Game", "Map", "Options", "Quit to Menu", "Quit", "Load autosave"
     };
     if (screen == Screen::Title) {
         const float edge = layout.x + 338 * layout.scale;
@@ -1186,7 +1441,7 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         for (int i = 0; i < rowCount(); ++i) {
             const auto action = menuAction(i);
             const auto r = itemRect(i);
-            const bool available = action != MenuAction::LoadGame || loadAvailable;
+            const bool available = action==MenuAction::Checkpoint ? checkpointAvailable : action!=MenuAction::LoadGame || loadAvailable;
             const bool highlighted = i == selected;
             if (highlighted) {
                 fill(r, available ? UiColour{0.24f, 0.15f, 0.12f, 0.94f} : panel);
@@ -1196,7 +1451,7 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             const UiColour colour = available ? (highlighted ? ivory : muted) : UiColour{0.52f, 0.51f, 0.50f, 1};
             text(labels[static_cast<int>(action)], 169.5f, r.y + r.h * 0.5f, 25, colour);
         }
-        if (menuNotice || !loadAvailable)
+        if (menuNotice || (!loadAvailable && !checkpointAvailable))
             text(menuNotice ? menuNotice : "No saved game", 169.5f, 496, 17, muted);
         canvas.end();
         return;
@@ -1204,7 +1459,7 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
 
     const float panelHeight = screen == Screen::Options ? 428.0f : 399.0f;
     drawMenuPlate(layout.rect({232, 70, 496, panelHeight}), layout.scale);
-    text(screen == Screen::Pause ? "Paused" : "Options", 480, 119, 39, gold);
+    text(screen == Screen::Pause ? "Paused" : editingKeys ? "Controls" : "Options", 480, 119, 39, gold);
     fill({267, 146, 426, 1}, border);
 
     const float hover = 0.87f + 0.08f * std::sin(SDL_GetTicks() * 0.005f);
@@ -1213,16 +1468,26 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         const bool highlighted = i == selected;
         if (screen == Screen::Options && i < optionsBackRow) {
             fill(r, highlighted ? UiColour{0.18f, 0.145f, 0.095f, 1} : UiColour{0.09f, 0.095f, 0.10f, 1});
+            if (editingKeys) {
+                const char* names[]={"Forward","Back","Left","Right","Jump","Toggle crouch","Eat food",
+                    "Focus","Draw / sheathe","Interact","Talk","Withdraw","Restore defaults"};
+                text(names[i],392,r.y+r.h/2,18,highlighted ? gold : muted);
+                if (i<12) text(listening && highlighted ? "Press a key" : SDL_GetScancodeName(bindings[i]),
+                    602,r.y+r.h/2,18,gold);
+                continue;
+            }
             const char* labels[] = {"Mouse sensitivity", "Vertical sync", "FPS counter",
-                "Scenery distance", "Grass distance", "Shadows", "Music volume", "Mute music", "Effects volume"};
+                "Scenery distance", "Grass distance", "Shadows", "Music volume", "Mute music", "Effects volume",
+                "Vertical FOV", "Head bob", "Sprint", "Controls"};
             const std::string values[] = {"< " + std::to_string(sensitivity) + "% >",
                 verticalSync ? "On" : "Off", fpsEnabled ? "On" : "Off",
                 "< " + std::to_string(int(viewDistance())) + " m >",
                 "< " + std::to_string(int(grassDistance())) + " m >", shadowsEnabled ? "On" : "Off",
                 "< " + std::to_string(musicVolume) + "% >", musicMuted ? "On" : "Off",
-                "< " + std::to_string(effectsVolume) + "% >"};
-            text(labels[i], 392, r.y + r.h * 0.5f, 22, highlighted ? gold : muted);
-            text(values[i], 602, r.y + r.h * 0.5f, 22, gold);
+                "< " + std::to_string(effectsVolume) + "% >", "< "+std::to_string(fov)+" degrees >",
+                "< "+std::to_string(bob)+"% >",sprintToggle ? "Toggle" : "Hold","Edit keys"};
+            text(labels[i], 392, r.y + r.h * 0.5f, 18, highlighted ? gold : muted);
+            text(values[i], 602, r.y + r.h * 0.5f, 18, gold);
             continue;
         }
         const char* label = screen == Screen::Pause ? labels[static_cast<int>(menuAction(i))] : "Back";
@@ -1235,7 +1500,8 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         text(label, r.x + r.w * 0.5f, r.y + r.h * 0.5f, 26, highlighted ? gold : muted);
     }
     if (screen == Screen::Options) {
-        text("WASD  Move    Space  Jump    Shift  Sprint    E  Interact    F2  Walk / Fly    M  Map", 480, 512, 20, muted);
+        text(editingKeys ? "Letters, digits or Space    I, J, M and G reserved    Esc cancels    Duplicate keys swap" :
+             "F5   Save     F9   Load     F10   Hide HUD     Ctrl   Hold crouch     Shift   Sprint",480,512,17,muted);
     }
     if (screen == Screen::Pause && menuNotice) text(menuNotice, 480, 492, 19, gold);
     canvas.end();

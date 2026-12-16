@@ -17,6 +17,7 @@ struct NpcCombatant {
     aiVector3D position;
     float yaw = 0.0f;
     float health = 0.0f;
+    float fullHealth = 0;
     enum class Loot { None, Pennies, Buckle, Taken };
     Loot loot = Loot::None;
     bool takeLoot(int& pennies, int& buckles) {
@@ -91,6 +92,7 @@ class CampCombat {
     float armourCondition = 0.0f;
     float shieldCondition = 0.0f;
     float swingElapsed = 0.0f;
+    float lastHitTime=0, lastHitHealth=0, strikeBearing=0;
     float damageFlash = 0.0f;
     float hitFlash = 0.0f;
     float sneakHitTime = 0.0f;
@@ -216,6 +218,9 @@ public:
     std::array<float, guardPosts.size()> savedBanditHealth() const;
     void restoreProgress(float healthFraction, const std::array<float, guardPosts.size()>& banditHealth,
         MapPreview& map);
+    int enemiesDefeated=0;
+    float enemyHealth() const { return lastHitTime>0 ? lastHitHealth : -1.f; }
+    float hitBearing() const { return strikeBearing; }
     float damageFeedback() const { return damageFlash / 0.55f; }
     bool landedHit() const { return hitFlash > 0.0f; }
     bool takeHitEffect(aiVector3D& point, aiVector3D& direction);

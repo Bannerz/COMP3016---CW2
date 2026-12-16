@@ -88,6 +88,7 @@ private:
         bool rotating = false;
         bool replaced = false;
         bool hidden = false;
+        bool highlighted = false;
     };
     std::vector<aiVector3D> shoreline, streamPoints;
     TerrainLod terrainLod;
@@ -113,6 +114,7 @@ private:
         aiVector3D eye;
         float yaw = 0.0f, pitch = 0.0f, distance = 0.0f;
         int width = 0, height = 0;
+        float slope=0;
     };
     std::vector<MapCell> mapCells;
     std::map<std::pair<int, int>, std::size_t> mapCellIndices;
@@ -120,6 +122,8 @@ private:
     OcclusionView queryView;
     std::size_t viewRevision = 0;
     GLuint queryVao = 0;
+    GLint highlightLocation=-1;
+    std::vector<std::size_t> highlights;
     GLint queryPassLocation = -1, cellCentreLocation = -1, cellHalfLocation = -1;
     std::vector<std::size_t> loosePlacements;
     std::vector<std::size_t> movingPlacements;
@@ -190,6 +194,7 @@ private:
     void collectNodes(const aiNode* node, const aiMatrix4x4& parent, unsigned meshOffset, double phase);
 
 public:
+    float viewSlope=.57735027f;
     FlameBatch flames;
     void configureShader(GLuint program);
     static bool readPlacements(const std::string& path, unsigned expected,
@@ -204,6 +209,20 @@ public:
 
     struct PropGroup { std::size_t first=0, end=0; };
     std::size_t placementCount() const { return placements.size(); }
+    void clearHighlights() {
+        for (auto i : highlights) if (i<placements.size()) placements[i].highlighted=false;
+        highlights.clear();
+    }
+    void highlight(PropGroup group) {
+        for (auto i=group.first;i<group.end && i<placements.size();++i) {
+            placements[i].highlighted=true;
+            highlights.push_back(i);
+        }
+    }
+    void highlightDoor(const std::string& node) {
+        auto door=doorPlacements.find(node);
+        if (door!=doorPlacements.end()) for (auto i : door->second) highlight({i,i+1});
+    }
     void setGroupVisible(PropGroup group, bool visible) {
         if (group.end>placements.size()) return;
         for (auto i=group.first;i<group.end;++i) placements[i].hidden=!visible;

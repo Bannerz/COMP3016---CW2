@@ -1,6 +1,7 @@
 // Link without MapPreview.cpp. Test combat and collision without opening a window.
 #define GLEW_STATIC
 #include "Campaign.h"
+#include "QuestScenery.h"
 #include "CampCombat.h"
 #include "Peasants.h"
 #include "PlayerLocomotion.h"
@@ -10,6 +11,7 @@
 bool MapPreview::loadInstances(const char*, const std::vector<aiMatrix4x4>& transforms,
     std::vector<AnimatedActor>* actors) {
     static std::size_t index = 0;
+    if (!actors) return true;
     for (const auto& t : transforms) actors->push_back({index++,1,t});
     return true;
 }
@@ -28,6 +30,7 @@ int main() {
     PlayerPhysics player;
     assert(player.start("assets/world/terrain.bin","assets/world/colliders.bin","assets/world/interiors.bin"));
     MapPreview map;
+    story::QuestScenery::loadChurchyard(map,player);
     Peasants people;
     CampCombat combat;
     combat.load(map,player);
@@ -76,6 +79,7 @@ int main() {
             assert(player.trySetFeet({pos.x,pos.y+0.15f,pos.z},0.65f));
             assert(combat.startEncounter(step.place.x,step.place.z,c.opponents(),step.action==story::Duel,player,map,c.watchAmbush()));
             assert(combat.remaining()==step.enemies);
+            const int before=combat.enemiesDefeated;
             float mx=0,mz=0;
             assert(combat.nearestOpponent(pos.x,pos.z,mx,mz));
             assert(step.place.within(mx,mz,13));
@@ -99,6 +103,7 @@ int main() {
             }
             std::printf("%s, %d remaining\n",step.task,combat.remaining());
             assert(!combat.remaining());
+            assert(combat.enemiesDefeated-before==(step.action==story::Duel ? 0 : step.enemies));
             assert(!combat.nearestOpponent(pos.x,pos.z,mx,mz));
             std::vector<aiVector3D> bodies;
             std::vector<std::size_t> ids;
@@ -171,7 +176,9 @@ int main() {
         combat.startSwing(walk,sword);
         for (int i=0;i<20;++i) tick();
         assert(combat.savedBanditHealth()[0]==150-3*base);
+        assert(std::abs(combat.enemyHealth()-(150-3*base)/150)<.001f);
         combat.endWave(map);
+        assert(combat.enemyHealth()<0);
     }
     std::puts("Double damage and normal follow-up passed");
 }

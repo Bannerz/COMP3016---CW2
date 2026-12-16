@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -51,6 +52,7 @@ class MapDoors {
     struct Doorway {
         std::vector<Leaf> leaves;
         bool open = false;
+        float unattended=0;
     };
 
     // Read the door fields exported by Blender. Generated node names and group
@@ -252,11 +254,23 @@ class MapDoors {
         if (deltaTime <= 0.0f) return;
         const float maximumStep = 1.8f * deltaTime;
 
+        const auto feet=player.feet();
         for (auto& doorway : doorways) {
+            if (doorway.open) {
+                const bool nearPlayer=std::any_of(doorway.leaves.begin(),doorway.leaves.end(),
+                    [&](const Leaf& leaf){return leaf.reachDistanceSquared({float(feet.x),float(feet.y),float(feet.z)})<36.f;});
+                doorway.unattended=nearPlayer ? 0.f : doorway.unattended+deltaTime;
+                if (doorway.unattended>=5.f) {
+                    for (auto& leaf : doorway.leaves) leaf.targetAngle=0;
+                    doorway.open=false;
+                }
+            }
             for (auto& leaf : doorway.leaves) {
                 const float difference = leaf.targetAngle - leaf.currentAngle;
                 if (difference == 0.0f) continue;
 
+                const float next=leaf.currentAngle+std::clamp(difference,-maximumStep,maximumStep);
+                if (!player.doorPoseClear(leaf.pose(next),leaf.half)) continue;
                 if (std::abs(difference) <= maximumStep) {
                     leaf.currentAngle = leaf.targetAngle;
                 }
@@ -273,6 +287,11 @@ class MapDoors {
                     leaf.currentAngle);
             }
         }
+    }
+
+    void highlightNearest(MapPreview& map,const PlayerPhysics& player) {
+        if (auto* door=nearestDoorway(player))
+            for (const auto& leaf : door->leaves) map.highlightDoor(leaf.node);
     }
 
     bool inRange(const PlayerPhysics& player)
@@ -295,6 +314,7 @@ class MapDoors {
             leaf.targetAngle = nearest->open ? 0.0f : leaf.openAngle;
         }
 
+        nearest->unattended=0;
         nearest->open = !nearest->open;
         return true;
     }   

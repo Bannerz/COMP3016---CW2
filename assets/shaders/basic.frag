@@ -61,6 +61,7 @@ uniform mat4 uLightViewProjection;
 uniform float uShadowWorldTexel;
 uniform vec3 uSunDirection;
 uniform vec3 uMapTint;
+uniform bool uInteractable;
 uniform int uMapTextureMode;
 uniform mat4 uToMinster;
 uniform int uFireCount;
@@ -1354,6 +1355,10 @@ void main()
             return;
         }
         vec3 shafts = minsterShafts();
+        if (uInteractable) {
+            float rim = 1.0 - clamp(abs(dot(normal, normalize(uMapEye-vPosition))), 0.0, 1.0);
+            shafts += vec3(.12,.32,.48) * (.12 + .88 * rim * rim);
+        }
         if (uMapTextureMode == MINSTER_GLASS) {
             // Transmitted daylight keeps dark lead lines intact. Compress the brightest panes.
             vec3 pigment = texture(uBaseColor, vUV).rgb * tint;

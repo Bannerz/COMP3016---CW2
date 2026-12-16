@@ -54,6 +54,21 @@ inline std::array<float, 2> mapPosition(float x, float z)
     return {u / sum, v / sum};
 }
 
+// Invert the illustrated map once per click. A fixed X/Z target keeps the
+// bearing stable as the player crosses between landmark correction regions.
+inline std::array<float,2> pinPosition(float u,float v)
+{
+    float x=(u-.5f)*2400, z=(v-.5f)*2900;
+    for (int i=0;i<12;++i) {
+        const auto projected=mapPosition(x,z);
+        const float dx=(u-projected[0])*2400, dz=(v-projected[1])*2900;
+        if (dx*dx+dz*dz<1) break;
+        x+=dx*.8f;
+        z+=dz*.8f;
+    }
+    return {x,z};
+}
+
 struct Progress {
     static constexpr int size = 128;
     static constexpr float radius = 40.f;

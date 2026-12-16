@@ -106,10 +106,10 @@ inline Benefit serve(Campaign& c, Service service) {
         if (!c.pennies) return {"Nell: A penny for a loaf. There's work at Brookfield."};
         --c.pennies;
         ++c.bag.items[Bread];
-        return {night ? "Nell: No charge for the extra crust tonight." : "Nell: Fresh bread. H to eat."};
+        return {night ? "Nell: No charge for the extra crust tonight." : "Nell: Fresh bread for the road."};
     case Labour: c.pennies+=3; return {"Three pennies for a shift grinding grain."};
     case Stable: ++c.pennies; return {"Groom: A penny for your trouble. She's settled now."};
-    case Harvest: ++c.bag.items[Bread]; return {"Take a little of what you've gathered. H to eat."};
+    case Harvest: ++c.bag.items[Bread]; return {"Take a little of what you've gathered."};
     case Catch: ++c.bag.items[SmokedFish]; c.pennies+=2; return {"Tom: Two pennies for bringing in the nets."};
     case Guard: return {night ? "Kit: A year ago I feared the dark. Tonight I fear the dawn." :
         c.done(Watch) ? "Kit: Still carrying my shield? Keep it close." : "Watch: We're short a man at Brookfield."};

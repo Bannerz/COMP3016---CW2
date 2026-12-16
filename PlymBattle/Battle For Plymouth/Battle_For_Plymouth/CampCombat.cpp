@@ -83,7 +83,7 @@ void CampCombat::load(MapPreview& map, const PlayerPhysics& player)
         }
         bandit.home = bandit.position = point;
         bandit.yaw = post.yaw;
-        bandit.health = post.health;
+        bandit.fullHealth=bandit.health=post.health;
         pose(map, bandit, true);
     }
     std::printf("Camp bandits: %d of %zu loaded\n", remaining(), bandits.size());
@@ -305,6 +305,7 @@ void CampCombat::hit(const aiVector3D& eye, float yaw, float pitch, PlayerPhysic
     });
     if (!target) return;
     const float previousHealth = target->health;
+    target->fullHealth=std::max(target->fullHealth,previousHealth);
     const aiVector3D push(std::sin(yaw), 0.0f, -std::cos(yaw));
     // Require an unaware target throughout the opening swing. An enemy still
     // searching for the player remains on alert until the search expires.
@@ -318,6 +319,11 @@ void CampCombat::hit(const aiVector3D& eye, float yaw, float pitch, PlayerPhysic
     flinchAway(*target, push, 0.38f);
     target->recovery = 0.55f;
     hitFlash = 0.20f;
+    if (role!=Target::Civilian) {
+        lastHitTime=target->health>0 ? 2.4f : 0.f;
+        lastHitHealth=target->health/target->fullHealth;
+        if (!practice && target->health<=0 && role==Target::Bandit) ++enemiesDefeated;
+    }
     const auto torso = target->position + aiVector3D(0.0f, 1.25f, 0.0f);
     const auto towardTarget = aiVector3D(torso - eye).Normalize();
     hitPoint = torso - towardTarget * 0.24f;
@@ -422,6 +428,7 @@ void CampCombat::receiveStrike(NpcCombatant& npc, const Defender& defender, bool
             }
             partialBlock = armed && !swordGuard && !withShield;
             if (partialBlock) {
+                strikeBearing=std::atan2(towardAttacker.x,-towardAttacker.z);
                 applyPlayerDamage(10.0f, 0.32f);
             } else {
                 flinchAway(npc, towardAttacker / distance, 0.22f);
@@ -431,6 +438,7 @@ void CampCombat::receiveStrike(NpcCombatant& npc, const Defender& defender, bool
         guarding = false;
         guardBreak = 0.85f;
     }
+    strikeBearing=std::atan2(towardAttacker.x,-towardAttacker.z);
     applyPlayerDamage(armed ? 20.0f : 12.0f, 0.55f);
 }
 
@@ -590,6 +598,7 @@ void CampCombat::update(float dt, bool onFoot, const aiVector3D& feet, float eye
     }
     if (dt <= 0.0f) return;
     const aiVector3D eye = feet + aiVector3D(0.0f, eyeHeight, 0.0f);
+    lastHitTime=std::max(0.f,lastHitTime-dt);
     damageFlash = std::max(0.0f, damageFlash - dt);
     hitFlash = std::max(0.0f, hitFlash - dt);
     sneakHitTime = std::max(0.f,sneakHitTime-dt);
@@ -776,7 +785,7 @@ bool CampCombat::recoverFromDefeat(PlayerPhysics& player, MapPreview& map, bool 
 {
     const bool resetCamp = !wave && inRangeOfCamp && remaining() > 0;
     health = 100.0f;
-    damageFlash = hitFlash = sneakHitTime = 0.0f;
+    lastHitTime = damageFlash = hitFlash = sneakHitTime = 0.0f;
     detected = false;
     guardBlend = blockedFlash = guardBreak = 0.0f;
     shieldRecoilTime = 0.0f;
@@ -868,6 +877,7 @@ void CampCombat::endWave(MapPreview& map)
         map.setActorActive(ally.actor,false);
     }
     if (practice && instructor.count) std::swap(instructor,bandits.front().actor);
+    lastHitTime=0;
     practice = wave = pursuingKit = false;
     detected = false;
     cancelSwing();
@@ -931,7 +941,7 @@ bool CampCombat::startWave(const aiVector3D& centre, const std::array<float,4>& 
             if (!free) continue;
             npc.home = npc.position = at;
             npc.yaw = angle + 3.14159f;
-            npc.health = hp;
+            npc.fullHealth=npc.health=hp;
             if (ambush) {
                 npc.reaction = Reaction::Fight;
                 npc.lastSeen = centre;

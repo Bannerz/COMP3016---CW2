@@ -20,7 +20,9 @@ To create one ZIP containing the compilable game source and a portable Release b
 
 The startup screen credits OpenGL, PhysX, SDL and C++. Press a key or click to skip it. The title screen uses the Sutton Harbour painting from `assets/loading`. Choose **New Game** to start at Brookfield Farm or **Load Game** to open the saved checkpoint. The loading screens cycle through the numbered paintings with the progress ring and rotating tips. Use the mouse or the arrow keys and Enter in menus. Press **Escape** to pause or resume. **Quit to Menu** keeps the current world available through **Resume**.
 
-Pick **Save Game** from the pause menu to write the local checkpoint. It stores the player’s location, health, stamina, sword, shield, armour condition, quest progress, and camp bandit and blacksmith health. **New Game** starts a new session. Use **Save Game** when you want that session to replace the previous checkpoint.
+**F5** or **Save Game** writes the manual save. **F9** asks before loading it. **Load autosave** on the title screen uses a separate file. Quest steps and successful travel queue a checkpoint that waits for normal play outside combat. A new campaign can replace that autosave. Use a manual save to keep a particular point in the story.
+
+**F10** hides or restores the HUD. A red arc shows the direction of incoming damage. The short bar below the crosshair shows the last enemy hit. Doors close after five seconds with the player more than six metres away.
 
 In melee, gold brackets beside the crosshair show when the camera is tracking an attacker. Press **Q** to toggle the assist. Turning the mouse or sprinting lets you look away.
 
@@ -41,8 +43,9 @@ A hit while **Hidden** deals **2× damage** with either a sword or a punch. You 
 Start **Blood and Iron** with Will at the Harbour Smithy. Follow the red trail to the camp, clear the four bandits and search the chest. The shield comes from **The Fallen Watchman** at Brookfield and the armour from **Earn Your Colours** at the castle. Existing saves retain owned equipment.
 
 - In **The Fallen Watchman**, inspect the broken strap near the stable and follow the bloody tracks to Kit’s lantern. Speak to Kit against the house wall. His pursuers arrive when you finish the conversation. After withdrawing, leave the lane and return to retry.
-- **J** opens the journal. Left and Right switch between the main story, preparations and side quests. Up and Down select a quest. Press **E** to track it or **J** to close. The compass and map show one objective. A plus marks a completed quest.
-- Press **E** to talk on foot, or **F** when a door shares the prompt. The conversation pauses play until you leave. Use **W/S** or the arrows to highlight a reply and **E** or **Enter** to choose it. You can also click a reply or press its number. **Esc** or **Leave** returns to play. Choices marked **[Leave]** exit to perform the action.
+- **J** opens the journal. Click a tab or press Left and Right to browse Available, Active, Done and Missed quests. Select with the mouse, wheel or arrows. Double-click or press **E** to track, return to the main story or hide its marker. Switching quests preserves progress.
+- The compass shows metres to the tracked objective. Blue diamonds mark visible speakers and clues. A gold **!** indicates an available quest. Approach the speaker and press **G** to review it in the journal. Nearby doors and tracked clues also have a blue edge light.
+- Press **E** to talk on foot, or **F** when a door shares the prompt. The conversation pauses play until you leave. Use **W/S** or the arrows to highlight a reply and **E** or **Enter** to choose it. You can also click a reply or press its number. **Esc** or **Leave** returns to play. Hold **Space** after a reply to leave without selecting another topic. Choices marked **[Leave]** exit to perform the action.
 - Press **E** to inspect clues, collect items or start a practice bout. Look for physical evidence such as the broken parish chest, the flour trail at Westbrook and the crowned stone. The compass and map point to the same spot.
 - Captain Rous stays at the castle. After his rescue Kit stands by the practice yard. The sexton and Father Hugh have separate places outside St Andrew’s.
 - The mill and invasion encounters start on approach. During a fight the marker follows the nearest remaining opponent. Press **R** to withdraw and **E** at the marker to retry. You can also leave the area and return.
@@ -52,11 +55,11 @@ Start **Blood and Iron** with Will at the Harbour Smithy. Follow the red trail t
 - Talk to residents at the main buildings. Earn pennies through work and deliveries, buy food, rest, play dice, visit the church or pay for armour lining. **H** consumes a provision to restore health.
 - In **A Town Worth Saving**, prepare the refuge and muster the watch. The other five jobs remain available through **The Last Quiet Night**. Track that quest and report at the castle to commit to battle. Unfinished preparations then close. Side quests resume after the fighting.
 
-Campaign saves use format 8 and remember items, recent gains, activity timers and crouch stance. The game reads formats 1 to 7 and resumes a failed opening quest with the smith alive. Older game versions cannot read format 8. Back up an old checkpoint before replacing it if you plan to downgrade.
+Save format 10 adds elapsed play time, enemies defeated and pennies earned. The game reads formats 1 through 9 and starts the new counters at zero for existing saves. The final summary also counts completed quests and discovered destinations. Older builds cannot open format 10.
 
-**Options** is available from the title screen and the pause menu. Mouse sensitivity, VSync, the FPS counter, scenery and grass distances, and the shadow toggle are saved per Windows user. The compass tracks your heading in both walk and fly mode. On foot, an invisible PhysX boundary keeps the player inside the playable terrain. Fly mode can still survey the edges.
+**Options** lets you adjust vertical field of view (50–90 degrees), head bob, hold or toggle sprint, sensitivity, VSync, FPS, shadows, draw distances and audio levels. **Controls** remaps twelve gameplay actions. Assigning an occupied key swaps the two actions. Inventory and dialogue keep their menu shortcuts. Settings are stored per Windows user.
 
-Press **M** in the world or choose **Map** in the pause menu. Scroll over the map to zoom and right-drag to pan. Select a numbered pin or a destination in the list, then press **E** or **Enter** to confirm. Double-clicking a pin or destination also starts travel. All six destinations are available from the start of exploration. Arrivals use walk mode and are checked against the live collision scene. The blue square shows your approximate location on the illustrated map. The destination positions and their artwork pins are set in `GameUi.cpp`.
+Press **M** or choose **Map** while paused. Scroll to zoom and right-drag to pan. Right-click to place a gold waypoint or right-click it again to clear it. Its distance is approximate because the map is hand illustrated. A custom pin gives directions only. Discover the twelve fast travel stops on foot, then double-click a discovered stop or select it and press **Enter**. The game checks the landing against live collision. See `Exploration.h` for destinations and map coordinates.
 
 OpenGL and its oval logo are trademarks or registered trademarks of Hewlett Packard Enterprise. [Khronos OpenGL logo pack](https://www.khronos.org/legal/trademarks/)
 

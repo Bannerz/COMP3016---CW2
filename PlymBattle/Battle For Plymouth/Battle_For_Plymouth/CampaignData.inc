@@ -1,9 +1,9 @@
 // World X/Z in metres. Use the street side of entrances for outdoor conversations.
 inline constexpr Point smith{-281,135}, camp{-484,90}, farm{-560,-212}, shield{-578.32f,-234}, lantern{-578,-248}, lane{-576.5f,-234},
-    castle{223,550}, yard{202,536}, church{-81,123}, nave{-81,116}, green{-78,73},
+    castle{223,550}, castleApproach{202,536}, yard{239,550}, stores{245,544}, church{-81,123}, nave{-81,116}, green{-78,73},
     mill{-663,-705}, wind{200,-1103}, fish{302,507}, inn{211,430}, market{-52,46},
     quay{263,134}, hoe{-195,731}, stable{-584,-263}, barn{-541,-261}, wood{-342,96},
-    groom{-582,-262}, porter{267,129}, farmhand{-559,-211}, kitPost{204,540}, sexton{-85,123}, robin{258,131}, volunteers{-75,73},
+    groom{-582,-262}, porter{267,129}, farmhand{-559,-211}, kitPost{235,545}, sexton{-85,123}, disturbedGrave{-92,92}, robin{258,131}, volunteers{-75,73},
     martin{-665,-693}, northwood{-419,-993}, families{262,138}, merchant{221,426}, patrons{208,425};
 inline constexpr Point watchTrail[]={stable,{-581,-257},lantern,{-576.7f,-241},{-576.9f,-237},{-577.6f,-234}};
 inline const std::array<Quest, Count> book{{
@@ -21,8 +21,8 @@ inline const std::array<Quest, Count> book{{
         spoken("Kit's hurt. Can you send a cart?",{barn,"Send Joan's cart for Kit","Joan: I'll see him home. The captain shall hear who found him.",Deliver})},3},
     {1,"Earn Your Colours","Captain Rous","Prove yourself to the auxiliary watch.",{
         spoken("Kit sent me. I want to join the watch.",{castle,"Report to Captain Rous at the castle","Rous: Kit vouches for you. Let's see how you fare in the yard."}),
-        {yard,"Finish a practice bout in the yard","Rous: Enough! Check the stores before your round.",Duel,1},
-        {{218,544},"Inspect the castle stores","The armour is sound. One watch roll is missing.",Inspect},
+        {yard,"Finish a practice bout inside the castle","Rous: Enough! Check the armour stores by the keep before your round.",Duel,1},
+        {stores,"Inspect the armour stores beside the keep","The armour is sound. One watch roll is missing.",Inspect},
         {{201,514},"Patrol the road towards Sutton","A clear road. Return to the captain.",Reach},
         spoken("Patrol's done, Captain. What's next?",{castle,"Report for your watch colours","Rous: Here's your armour. First duty, a theft at St Andrew's.",Armour})},4},
     {2,"The Bells of St Andrew's","Father Hugh","Somebody broke into the parish chest.",{
@@ -67,7 +67,7 @@ inline const std::array<Quest, Count> book{{
         {green,"Hold the church approach","Hugh: More coming round the churchyard!",Defend,2},
         {{-94,76},"Repel the second wave at St Andrew's","Hugh: The children are safe. The castle calls for you!",Defend,3},
         spoken("Captain, the church is safe.",{castle,"Rally the castle defenders","Rous: Stand with me. Their captain is coming up the road."}),
-        {yard,"Break the last assault on the castle","Rous: Their captain stands alone. Finish this!",Defend,4},
+        {castleApproach,"Break the last assault on the castle","Rous: Their captain stands alone. Finish this!",Defend,4},
         {{205,531},"Defeat the raider captain","The captain falls. The raiders pull out to sea. The bells stop.",Fight,1}}},
     {5,"From the Ashes","The people of Plymouth","At first light, count the living and begin the repairs.",{
         spoken("Did anyone get away on the boats?",{inn,"Look for survivors at the Sutton Anchor","Agnes: We've turned the taproom into a ward. Go and see Hugh."}),
@@ -103,8 +103,8 @@ inline const std::array<Quest, Count> book{{
         {{-574,-232},"Gather the ewes with a bucket of oats","Three noses in the bucket. Lead them back to the barn.",Take,0,nullptr,"Gathering the flock..."},
         spoken("The flock's back inside the hurdle.",{barn,"Return the flock to Joan","Joan: Count them twice and feed them once. Take some cheese.",Deliver})},3},
     {0,"A Grave Injustice","Sexton","A disturbed grave has set tongues wagging.",{
-        spoken("What's happened in the churchyard?",{sexton,"Hear the sexton's complaint","Sexton: Fresh earth by the wall. Who steals from the dead?"}),
-        {{-94,124},"Examine the disturbed grave","A child's shoe print. A posy lies beside a little hole.",Inspect},
+        spoken("What's happened in the churchyard?",{sexton,"Hear the sexton's complaint","Sexton: Fresh earth in the churchyard, by the north wall. Who steals from the dead?"}),
+        {disturbedGrave,"Examine the grave with flowers north of St Andrew's","A child's shoe print. A posy lies beside a little hole.",Inspect},
         spoken("Alice, did you see a child here?",{green,"Ask Alice about the child","Alice: The lass buried a doll so her brother wouldn't sleep alone."}),
         spoken("It was a child's doll, not a theft.",{sexton,"Explain the posy to the sexton","Sexton: I'll plant rosemary there. No more talk of thieves."})},2},
     {0,"The Miller's Measure","Martin","Settle a quarrel over short measures of flour.",{
@@ -142,8 +142,8 @@ inline const std::array<Quest, Count> book{{
         spoken("Where did you last see the mare?",{groom,"Speak to the stable hand","Groom: She'll follow a handful of oats. Try the farm lane."}),
         {{-561,-210},"Coax the mare with oats","She noses your sleeve and lets you take the halter.",Take,0,nullptr,"Coaxing the mare with oats..."},
         spoken("She's back. Here's the halter.",{groom,"Return the mare","Groom: There's a steady hand. Here, for the trouble.",Deliver})},6},
-    {0,"A Matter of Honour","Kit","Win three increasingly difficult practice bouts.",{
-        {yard,"Challenge the recruit","Kit: Good feet. See how you fare with the next.",Duel,1},
-        {yard,"Challenge the watch veteran","Kit: A fair touch. One more to go.",Duel,1},
-        {yard,"Challenge the watch champion","Kit: I yield! The purse is yours.",Duel,1}},10,Bells},
+    {0,"A Matter of Honour","Kit","Win three practice bouts in the castle yard.",{
+        {yard,"Challenge the recruit in the castle yard","Kit: Good feet. See how you fare with the next.",Duel,1},
+        {yard,"Challenge the watch veteran in the castle yard","Kit: A fair touch. One more to go.",Duel,1},
+        {yard,"Challenge the watch champion in the castle yard","Kit: I yield! The purse is yours.",Duel,1}},10,Bells},
 }};

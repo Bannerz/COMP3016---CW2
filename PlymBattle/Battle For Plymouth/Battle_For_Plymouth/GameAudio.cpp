@@ -76,7 +76,7 @@ struct Effect {
     std::vector<Sint16> pcm;
     float gain = 0.f;
 
-    bool load(SDL_AudioDeviceID device, const wchar_t* file, bool loop)
+    bool load(SDL_AudioDeviceID device, const wchar_t* file, bool loop, bool indoor=false)
     {
         ComPtr<IMFSourceReader> reader;
         SDL_AudioSpec spec{};
@@ -118,6 +118,14 @@ struct Effect {
             const auto first = std::find_if(pcm.begin(), pcm.end(), [](int v) { return std::abs(v) > 120; });
             pcm.erase(pcm.begin(), first);
             if (pcm.empty()) return false;
+        }
+        if (indoor) {
+            // A short early reflection on indoor steps, mixed once during loading.
+            const auto delay=std::size_t(spec.freq*.043);
+            const auto count=pcm.size();
+            pcm.resize(count+delay);
+            for (auto i=count;i-->0;) pcm[i+delay]=Sint16(std::clamp(
+                pcm[i+delay]+.15f*pcm[i],-32767.f,32767.f));
         }
         stream.reset(SDL_CreateAudioStream(&spec, nullptr));
         if (stream && SDL_BindAudioStream(device, stream.get())) {
@@ -320,7 +328,7 @@ void GameAudio::streamMusic()
     };
     std::array<Effect, 8> effects;
     for (unsigned i = 0; device && i < effects.size() && !stopping.load(); ++i)
-        if (!effects[i].load(device, clips[i], i >= 5))
+        if (!effects[i].load(device, clips[i], i >= 5,i==unsigned(StepSurface::Indoor)))
             std::fprintf(stderr, "Could not load sound effect %ls\n", clips[i]);
     Uint64 lastMix = SDL_GetTicks();
     Track selected = Track::Silence;

@@ -15,6 +15,8 @@ bool MapPreview::loadInstances(const char* path,const std::vector<aiMatrix4x4>& 
     assert(scene && scene->HasMeshes());
     if (std::string(path).find("/quests/")!=std::string::npos) {
         assert(scene->mMeshes[0]->HasVertexColors(0));
+        if (std::string(path).find("/Headstone")!=std::string::npos)
+            assert(instances.size()==3);
         props.insert(path);
     }
     return true;
@@ -32,6 +34,28 @@ int main() {
     unsigned index=0;
     for (auto& a : people.speakers) a={index++,1,{}};
     for (auto& a : combat.speakers) a={index++,1,{}};
+    QuestScenery::loadChurchyard(map,player);
+    const auto signs=QuestScenery::loadSigns(map,player);
+    assert(signs.size()==8);
+    for (auto site : signs) {
+        assert(site.stop>=0 && site.stop<exploration::travelCount);
+        const auto& p=site.position;
+        float ground;
+        assert(!player.sampleStandingGround(p.x,p.z,ground));
+        assert(player.sampleStandingGround(p.x+1,p.z,ground) ||
+               player.sampleStandingGround(p.x-1,p.z,ground));
+    }
+    assert(props.count("assets/objects/quests/Grave.glb"));
+    for (float x=-101;x<=-83;x+=.5f) {
+        float y;
+        assert(player.sampleStandingGround(x,88.5f,y));
+    }
+    assert(book[Grave].steps[1].place.within(disturbedGrave.x,disturbedGrave.z,.01f));
+    // The gate is at x=227.2. Keep all four bouts and the stores inside.
+    for (auto id : {Colours,Honour}) for (const auto& step : book[id].steps)
+        if (step.action==Duel) assert(yard.within(step.place.x,step.place.z,.01f));
+    assert(yard.x>231 && stores.x>231 && kitPost.x>231);
+    assert(!yard.within(stores.x,stores.z,4));
     Scene scene;
     int checked=0;
     for (int id=0;id<Count;++id) {
@@ -94,6 +118,6 @@ int main() {
         assert(std::string(scene.nameAt(castle))=="Captain Rous");
         assert(std::string(scene.nameAt(kitPost))=="Kit");
     }
-    assert(props.size()==21);
+    assert(props.size()==29);
     std::printf("Validated %d dialogue targets and %zu clue meshes\n",checked,props.size());
 }
