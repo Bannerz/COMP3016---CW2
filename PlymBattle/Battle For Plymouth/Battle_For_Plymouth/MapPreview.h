@@ -23,6 +23,7 @@
 #include "FlameSprites.h"
 #include "SkeletalAnimation.h"
 #include "TerrainLod.h"
+#include "SoundEffects.h"
 
 class MapPreview {
 public:
@@ -57,6 +58,9 @@ private:
     };
     struct Mesh {
         std::vector<FlameSprite> flames;
+        StepSurface floorType = StepSurface::Unknown;
+        std::vector<std::array<aiVector3D, 3>> floorFaces;
+        std::vector<aiVector3D> waterPoints;
         GLuint vao = 0, vbo = 0, ebo = 0, skinBuffer = 0;
         GLsizei indexCount = 0, distantCount = 0;
         aiColor4D tint{ 1, 1, 1, 1 };
@@ -85,6 +89,7 @@ private:
         bool replaced = false;
         bool hidden = false;
     };
+    std::vector<aiVector3D> shoreline, streamPoints;
     TerrainLod terrainLod;
     std::size_t terrainPlacement = static_cast<std::size_t>(-1);
     struct AnimatedPlacement {
@@ -192,6 +197,8 @@ public:
     bool loadWaterDepth(const char* terrainPath);
     void loadForestCard(const wchar_t* path);
 
+    StepSurface floorAt(const aiVector3D& feet) const;
+    float waterSound(const aiVector3D& feet, bool sea) const;
     bool loadWoodland(const char* path);
     void loadBushCard(const wchar_t* path);
 

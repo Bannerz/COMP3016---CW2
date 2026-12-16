@@ -222,6 +222,7 @@
     <ClInclude Include="Exploration.h" />
     <ClInclude Include="GameSave.h" />
     <ClInclude Include="GameAudio.h" />
+    <ClInclude Include="SoundEffects.h" />
     <ClInclude Include="SmithQuest.h" />
     <ClInclude Include="CampCombat.h" />
     <ClInclude Include="FirstPersonHands.h" />

@@ -23,7 +23,8 @@ constexpr UiRect mapView{36, 38, 464, 464};
 constexpr UiRect closeMap{826, 47, 94, 32};
 constexpr int musicVolumeRow = 6;
 constexpr int musicMuteRow = 7;
-constexpr int optionsBackRow = 8;
+constexpr int effectsVolumeRow = 8;
+constexpr int optionsBackRow = 9;
 
 using exploration::travelPoints;
 using exploration::travelCount;
@@ -154,6 +155,7 @@ void GameUi::create()
                     if (options >> volume >> mute) {
                         musicVolume = std::max(0, std::min(100, volume));
                         musicMuted = mute != 0;
+                        if (options >> volume) effectsVolume = std::clamp(volume, 0, 100);
                     }
                 }
             }
@@ -167,15 +169,16 @@ void GameUi::save() const
 {
     if (settingsPath.empty()) return;
     char data[40];
-    const int size = std::snprintf(data, sizeof(data), "%d %d %d %d %d %d %d %d\n",
+    const int size = std::snprintf(data, sizeof(data), "%d %d %d %d %d %d %d %d %d\n",
         verticalSync, fpsEnabled, sensitivity, viewSetting, grassSetting, shadowsEnabled,
-        musicVolume, musicMuted);
+        musicVolume, musicMuted, effectsVolume);
     if (size > 0 && !SDL_SaveFile(settingsPath.c_str(), data, size))
         std::fprintf(stderr, "Could not save game options: %s\n", SDL_GetError());
 }
 
 void GameUi::applyAudio()
 {
+    audio.setEffectsGain(effectsVolume / 100.f);
     audio.setMusicGain(musicMuted ? 0.0f : musicVolume / 100.0f);
 }
 
@@ -252,7 +255,7 @@ int GameUi::rowCount() const
 UiRect GameUi::itemRect(int index) const
 {
     if (screen == Screen::Options)
-        return index == optionsBackRow ? UiRect{370, 443, 220, 39} : UiRect{267, 151.0f + 36 * index, 426, 32};
+        return index == optionsBackRow ? UiRect{370, 443, 220, 39} : UiRect{267, 150.0f + 32 * index, 426, 30};
     if (screen == Screen::Title) return {50, 226.0f + 48 * index, 239, 42};
     return {337, 158.0f + 50 * index, 286, 44};
 }
@@ -298,6 +301,7 @@ void GameUi::activate(int direction)
         if (selected == 5) shadowsEnabled = !shadowsEnabled;
         if (selected == musicVolumeRow)
             musicVolume = std::max(0, std::min(100, musicVolume + 10 * direction));
+        if (selected == effectsVolumeRow) effectsVolume = std::clamp(effectsVolume + 10 * direction, 0, 100);
         if (selected == musicMuteRow) musicMuted = !musicMuted;
         applyAudio();
         save();
@@ -1163,12 +1167,13 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         if (screen == Screen::Options && i < optionsBackRow) {
             fill(r, highlighted ? UiColour{0.18f, 0.145f, 0.095f, 1} : UiColour{0.09f, 0.095f, 0.10f, 1});
             const char* labels[] = {"Mouse sensitivity", "Vertical sync", "FPS counter",
-                "Scenery distance", "Grass distance", "Shadows", "Music volume", "Mute music"};
+                "Scenery distance", "Grass distance", "Shadows", "Music volume", "Mute music", "Effects volume"};
             const std::string values[] = {"< " + std::to_string(sensitivity) + "% >",
                 verticalSync ? "On" : "Off", fpsEnabled ? "On" : "Off",
                 "< " + std::to_string(int(viewDistance())) + " m >",
                 "< " + std::to_string(int(grassDistance())) + " m >", shadowsEnabled ? "On" : "Off",
-                "< " + std::to_string(musicVolume) + "% >", musicMuted ? "On" : "Off"};
+                "< " + std::to_string(musicVolume) + "% >", musicMuted ? "On" : "Off",
+                "< " + std::to_string(effectsVolume) + "% >"};
             text(labels[i], 392, r.y + r.h * 0.5f, 22, highlighted ? gold : muted);
             text(values[i], 602, r.y + r.h * 0.5f, 22, gold);
             continue;

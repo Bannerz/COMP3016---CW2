@@ -83,6 +83,9 @@ class GrassRenderer {
     static int chunkAt(float coordinate);
 
 public:
+    bool onPath(float x, float z) const {
+        return density(x, z, pathMask) > .2f || (!mask.pixels.empty() && density(x, z, mask) < .04f);
+    }
     void load(const wchar_t* path, const PlayerPhysics& player, const wchar_t* woodlandPath = nullptr,
         const wchar_t* paths = nullptr, const FieldCrops* fieldCrops = nullptr, const SmithyTrail* smithyTrail = nullptr);
 

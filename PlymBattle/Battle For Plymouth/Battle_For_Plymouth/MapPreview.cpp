@@ -272,6 +272,16 @@ bool MapPreview::loadWaterDepth(const char* terrainPath)
         1.0f / (terrain.width * terrain.stepX), 1.0f / (terrain.depth * terrain.stepZ));
     glProgramUniform1i(shaderProgram, glGetUniformLocation(shaderProgram, "uWaterTerrainReady"), 1);
 
+    // Only the edge of the ocean plane is audible. Use the water shader's tide level.
+    constexpr float tide = .45f;
+    for (unsigned row = 1; row < terrain.depth; ++row) {
+        for (unsigned col = 1; col < terrain.width; ++col) {
+            const auto i = row * terrain.width + col;
+            const bool wet = terrain.heights[i] < tide;
+            if (wet != (terrain.heights[i-1] < tide) || wet != (terrain.heights[i-terrain.width] < tide))
+                shoreline.push_back({terrain.minX + col * terrain.stepX, tide, terrain.minZ + row * terrain.stepZ});
+        }
+    }
     const float spanX = (terrain.width - 1) * terrain.stepX, spanZ = (terrain.depth - 1) * terrain.stepZ;
     for (std::size_t i = 0; i < placements.size(); ++i) {
         const auto& placement = placements[i];
@@ -595,6 +605,20 @@ bool MapPreview::upload(const aiScene* scene,
             }
         }
 
+        if (stream) mesh.waterPoints.assign(source->mVertices, source->mVertices + source->mNumVertices);
+        if (transforms.empty() && !mesh.tree && !source->HasBones()) {
+            mesh.floorType = floorMaterial(name);
+            if (mesh.floorType != StepSurface::Unknown) {
+                for (std::size_t j = 0; j < indices.size(); j += 3) {
+                    const auto& a = source->mVertices[indices[j]];
+                    const auto& b = source->mVertices[indices[j+1]];
+                    const auto& c = source->mVertices[indices[j+2]];
+                    // Skip vertical walls and tiny trim in the upright building prototypes.
+                    if (std::abs((b.x-a.x)*(c.z-a.z) - (c.x-a.x)*(b.z-a.z)) > .025f)
+                        mesh.floorFaces.push_back({a,b,c});
+                }
+            }
+        }
         mesh.flames = FlameSprite::extract(*source, name, low, high, indices);
         if (indices.empty()) continue;
         if (mesh.surface.mode == PaintedGround) tileGround(*source, indices, mesh);
@@ -1276,6 +1300,60 @@ void MapPreview::release()
     needsHeightmap = false;
 }
 
+// Reuse the renderer's spatial index. Only test surfaces near the feet, and only
+// on a footfall. The same prototype triangles serve all instances of a house.
+StepSurface MapPreview::floorAt(const aiVector3D& feet) const
+{
+    float closest = .23f;
+    StepSurface surface = StepSurface::Unknown;
+    bool covered = false;
+    const auto inspect = [&](std::size_t index) {
+        const auto& part = placements[index];
+        const auto& mesh = meshes[part.meshIndex];
+        if (mesh.floorFaces.empty() || part.hidden || part.replaced) return;
+        const auto delta = feet - part.bounds.centre;
+        const auto half = part.bounds.half;
+        if (std::abs(delta.x) > half.x || std::abs(delta.z) > half.z ||
+            delta.y > half.y + closest || delta.y < -half.y - 6.f) return;
+        for (const auto& face : mesh.floorFaces) {
+            const auto a = part.transform * face[0];
+            const auto b = part.transform * face[1] - a;
+            const auto c = part.transform * face[2] - a;
+            const auto offset = feet - a;
+            const float det = b.x * c.z - b.z * c.x;
+            if (std::abs(det) < .001f) continue;
+            const float u = (offset.x * c.z - offset.z * c.x) / det;
+            const float v = (offset.z * b.x - offset.x * b.z) / det;
+            if (u < 0.f || v < 0.f || u + v > 1.f) continue;
+            const float height = u * b.y + v * c.y - offset.y;
+            if (height > 1.8f && height < 6.f) covered = true;
+            if (std::abs(height) < closest) {
+                closest = std::abs(height);
+                surface = mesh.floorType;
+            }
+        }
+    };
+    const int x = int(std::floor(feet.x / 64.f)), z = int(std::floor(feet.z / 64.f));
+    for (int i = x - 1; i <= x + 1; ++i)
+        for (int j = z - 1; j <= z + 1; ++j) {
+            const auto cell = mapCellIndices.find({i,j});
+            if (cell != mapCellIndices.end())
+                for (auto index : mapCells[cell->second].indices) inspect(index);
+        }
+    for (auto index : loosePlacements) inspect(index);
+    if (covered && surface != StepSurface::Wood) return StepSurface::Indoor;
+    return surface;
+}
+
+float MapPreview::waterSound(const aiVector3D& feet, bool sea) const
+{
+    const float radius = sea ? 48.f : 17.f;
+    float best = radius * radius;
+    for (const auto& point : sea ? shoreline : streamPoints)
+        best = std::min(best, (feet - point).SquareLength());
+    return soundProximity(std::sqrt(best), radius);
+}
+
 void MapPreview::indexMap()
 {
     // Streaming adds placements to existing cells without rebuilding their indices.
@@ -1284,6 +1362,9 @@ void MapPreview::indexMap()
         if (placements[i].replaced) continue;
         const auto mode = meshes[placements[i].meshIndex].surface.mode;
         if (mode == Ocean || mode == Stream) {
+            if (mode == Stream)
+                for (const auto& point : meshes[placements[i].meshIndex].waterPoints)
+                    streamPoints.push_back(placements[i].transform * point);
             waterPlacements.push_back(i);
             continue;
         }

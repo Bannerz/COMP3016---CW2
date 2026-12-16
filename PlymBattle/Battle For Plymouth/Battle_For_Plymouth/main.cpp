@@ -210,6 +210,8 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
     const std::string& savePath, const GameSave* saved)
 {
     ChurchAudioZone church;
+    Footfalls footfalls;
+    float soundTimer = 0.f;
     SDL_GL_SetSwapInterval(0);
     LoadingScreen loading(uiCanvas, window);
     if (!loading.update(0.025f, true)) {
@@ -1294,7 +1296,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             combat.endWave(map);
             finishStep();
         }
-        if (canWalk && !ui.talking()) campaignScene.update(campaign,{mapX,mapY,mapZ},map,player,peasants,combat,audio.volume());
+        if (canWalk && !ui.talking()) campaignScene.update(campaign,{mapX,mapY,mapZ},map,player,peasants,combat,audio.effectsVolume());
         const int banditsRemaining = combat.remaining();
         ui.setSneakStatus(canWalk && !flying && player.crouched(), !flying && player.needsHeadroom(),
             combat.playerDetected(), combat.inBattle(), combat.sneakHit());
@@ -1306,7 +1308,34 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         ui.setArmourStatus(armourQuest.collectedItem() ? combat.armourFraction() : -1.0f);
         if (active && showMap && packedWorld)
             world.update(map, mapX, mapZ, ui.viewDistance() + 80.0f);
-        audio.update(ui.titleVisible(), !flying && church.contains(mapX, mapY - eyeHeight, mapZ),
+        const bool inChurch = !flying && church.contains(mapX, mapY - eyeHeight, mapZ);
+        const aiVector3D listener(mapX, mapY - eyeHeight, mapZ);
+        if (!active || !canWalk || flying || arrived) {
+            audio.surroundings(0, 0, 0);
+            soundTimer = 0.f;
+            footfalls = {};
+        } else {
+            soundTimer -= movementDt;
+            if (soundTimer <= 0.f) {
+                const float outside = inChurch ? .15f : 1.f;
+                audio.surroundings(outside * map.waterSound(listener, false),
+                    fire.soundLevel({mapX, mapY, mapZ}), outside * map.waterSound(listener, true));
+                soundTimer = .15f;
+            }
+            if (footfalls.advance(groundSpeed, movementDt, player.crouched())) {
+                auto surface = inChurch ? StepSurface::Indoor : map.floorAt(listener);
+                if (surface == StepSurface::Unknown) {
+                    float height = 0.f, rock = 0.f;
+                    player.sampleTerrain(mapX, mapZ, height, &rock);
+                    if (rock > .45f) surface = StepSurface::Stone;
+                    else if (grass.onPath(mapX, mapZ) || smithyTrail.wear(mapX, mapZ) > .2f)
+                        surface = StepSurface::Gravel;
+                    else surface = StepSurface::Dirt;
+                }
+                audio.step(surface, player.crouched(), sprintSeconds > 0.f);
+            }
+        }
+        audio.update(ui.titleVisible(), inChurch,
             combat.inBattle() || campaign.current==story::Battle);
         float markerX = 0.0f, markerZ = 0.0f;
         const auto smithPosition = peasants.smithPosition();

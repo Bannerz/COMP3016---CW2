@@ -27,5 +27,6 @@ class FireLighting {
 
 public:
     void load(GLuint program, MapPreview& map, const char* path, const aiScene& world);
+    float soundLevel(const aiVector3D& eye) const;
     void apply(const aiVector3D& eye) const;
 };

@@ -54,7 +54,7 @@ private:
     int viewSetting = 2;
     int grassSetting = 2;
     bool shadowsEnabled = true;
-    int musicVolume = 100;
+    int musicVolume = 100, effectsVolume = 100;
     bool musicMuted = false;
     int selected = 0;
     float fps = 0;

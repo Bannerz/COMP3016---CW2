@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <vector>
 
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "mfplat.lib")
@@ -60,6 +61,105 @@ bool queueSample(SDL_AudioStream* stream, IMFSample* sample)
     buffer->Unlock();
     return queued;
 }
+
+float randomUnit()
+{
+    static thread_local Uint64 state = SDL_GetPerformanceCounter();
+    return SDL_randf_r(&state);
+}
+
+// Decode once on the music thread. Each effect has its own SDL stream so the
+// music crossfade, individual impacts and three local ambiences can overlap.
+struct Effect {
+    std::unique_ptr<SDL_AudioStream, decltype(&SDL_DestroyAudioStream)> stream{nullptr, SDL_DestroyAudioStream};
+    decltype(stream) alternate{nullptr, SDL_DestroyAudioStream};
+    std::vector<Sint16> pcm;
+    float gain = 0.f;
+
+    bool load(SDL_AudioDeviceID device, const wchar_t* file, bool loop)
+    {
+        ComPtr<IMFSourceReader> reader;
+        SDL_AudioSpec spec{};
+        if (FAILED(openTrack(file, reader, spec)) || spec.channels > 2) return false;
+        for (;;) {
+            ComPtr<IMFSample> sample;
+            DWORD flags = 0;
+            if (FAILED(reader->ReadSample(audioStream, 0, nullptr, &flags, nullptr, sample.GetAddressOf())) ||
+                (flags & (MF_SOURCE_READERF_ERROR | MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED))) return false;
+            if (sample) {
+                ComPtr<IMFMediaBuffer> buffer;
+                if (FAILED(sample->ConvertToContiguousBuffer(buffer.GetAddressOf()))) return false;
+                BYTE* bytes = nullptr;
+                DWORD length = 0;
+                if (FAILED(buffer->Lock(&bytes, nullptr, &length))) return false;
+                const auto* data = reinterpret_cast<const Sint16*>(bytes);
+                const auto count = length / sizeof(Sint16);
+                if (spec.channels == 1) pcm.insert(pcm.end(), data, data + count);
+                else for (std::size_t i = 1; i < count; i += 2)
+                    pcm.push_back(Sint16((int(data[i-1]) + data[i]) / 2));
+                buffer->Unlock();
+                if (pcm.size() > 90u * spec.freq) return false;
+            }
+            if (flags & MF_SOURCE_READERF_ENDOFSTREAM) break;
+        }
+        spec.channels = 1;
+        if (pcm.empty()) return false;
+        if (loop) {
+            // Overlap the ends with an equal-power fade, including MP3 padding.
+            const int overlap = spec.freq / 2;
+            if (pcm.size() < 3u * overlap) return false;
+            for (int i = 0; i < overlap; ++i) {
+                const float angle = 1.57079633f * i / overlap;
+                auto& end = pcm[pcm.size() - overlap + i];
+                end = Sint16(std::clamp(end * std::cos(angle) + pcm[i] * std::sin(angle), -32767.f, 32767.f));
+            }
+            pcm.erase(pcm.begin(), pcm.begin() + overlap);
+        } else {
+            const auto first = std::find_if(pcm.begin(), pcm.end(), [](int v) { return std::abs(v) > 120; });
+            pcm.erase(pcm.begin(), first);
+            if (pcm.empty()) return false;
+        }
+        stream.reset(SDL_CreateAudioStream(&spec, nullptr));
+        if (stream && SDL_BindAudioStream(device, stream.get())) {
+            if (!loop) {
+                // Let the previous foot's tail ring out while sprinting.
+                alternate.reset(SDL_CreateAudioStream(&spec, nullptr));
+                if (alternate && !SDL_BindAudioStream(device, alternate.get())) alternate.reset();
+            }
+            return true;
+        }
+        stream.reset();
+        return false;
+    }
+
+    void play(float level, float pitch)
+    {
+        if (!stream) return;
+        SDL_ClearAudioStream(stream.get());
+        SDL_SetAudioStreamFrequencyRatio(stream.get(), pitch);
+        SDL_SetAudioStreamGain(stream.get(), level);
+        SDL_PutAudioStreamData(stream.get(), pcm.data(), int(pcm.size() * sizeof(Sint16)));
+        SDL_FlushAudioStream(stream.get());
+        if (alternate) stream.swap(alternate);
+    }
+
+    void ambience(float target, float master, float blend)
+    {
+        if (!stream) return;
+        gain += (target - gain) * blend;
+        if (gain < .0001f && target == 0.f) {
+            if (gain > 0.f) SDL_ClearAudioStream(stream.get());
+            gain = 0.f;
+            return;
+        }
+        if (SDL_GetAudioStreamQueued(stream.get()) == 0)
+            SDL_SetAudioStreamFrequencyRatio(stream.get(), .975f + .05f * randomUnit());
+        SDL_SetAudioStreamGain(stream.get(), gain * master);
+        const int bytes = int(pcm.size() * sizeof(Sint16));
+        if (SDL_GetAudioStreamQueued(stream.get()) < bytes / 8)
+            SDL_PutAudioStreamData(stream.get(), pcm.data(), bytes);
+    }
+};
 
 struct MusicVoice {
     std::unique_ptr<SDL_AudioStream, decltype(&SDL_DestroyAudioStream)> stream{nullptr, SDL_DestroyAudioStream};
@@ -173,6 +273,8 @@ void GameAudio::stop()
 void GameAudio::update(bool title, bool insideChurch, bool inBattle)
 {
     if (title) {
+        surroundings(0, 0, 0);
+        impact.store(0);
         churchCue = false;
         requested.store(Track::Menu);
         return;
@@ -206,6 +308,21 @@ void GameAudio::streamMusic()
     const auto device = SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
     if (!device) std::fprintf(stderr, "Could not open music playback: %s\n", SDL_GetError());
 
+    const wchar_t* clips[] = {
+        L"assets/audio/sound effects/freesound_community-footsteps-dirt-gravel-6823.mp3",
+        L"assets/audio/sound effects/freesound_community-footsteps-gravel-st-77200.mp3",
+        L"assets/audio/sound effects/freesound_community-concrete-footsteps-1-6265.mp3",
+        L"assets/audio/sound effects/dragon-studio-footsteps-on-wood-397989.mp3",
+        L"assets/audio/sound effects/freesound_community-indoor-footsteps-6385.mp3",
+        L"assets/audio/sound effects/river_gush.mp3",
+        L"assets/audio/sound effects/soundreality-fire-sound-334130.mp3",
+        L"assets/audio/sound effects/dragon-studio-ocean-waves-376898.mp3"
+    };
+    std::array<Effect, 8> effects;
+    for (unsigned i = 0; device && i < effects.size() && !stopping.load(); ++i)
+        if (!effects[i].load(device, clips[i], i >= 5))
+            std::fprintf(stderr, "Could not load sound effect %ls\n", clips[i]);
+    Uint64 lastMix = SDL_GetTicks();
     Track selected = Track::Silence;
     Track previousRequest = Track::Silence;
     Track failed = Track::Silence;
@@ -216,6 +333,19 @@ void GameAudio::streamMusic()
 
     while (device && !stopping.load()) {
         const Track next = requested.load();
+        const auto now = SDL_GetTicks();
+        const float blend = 1.f - std::exp(-float(now - lastMix) / 240.f);
+        lastMix = now;
+        const float master = effectsVolume();
+        effects[5].ambience(.35f * river.load(), master, blend);
+        effects[6].ambience(.40f * hearth.load(), master, blend);
+        effects[7].ambience(.32f * sea.load(), master, blend);
+        const int hit = impact.exchange(0) - 1;
+        if (hit >= 0 && (hit & 7) < 5 && master > 0.f && next != Track::Menu) {
+            const float strength = hit & 8 ? .18f : hit & 16 ? .56f : .43f;
+            const float pitch = .92f + .15f * randomUnit() + (hit & 16 ? .04f : 0.f);
+            effects[hit & 7].play(master * strength * (.94f + .12f * randomUnit()), pitch);
+        }
         if (next != previousRequest) {
             churchEnded = false;
             failed = Track::Silence;
@@ -262,6 +392,7 @@ void GameAudio::streamMusic()
         SDL_Delay(10);
     }
     for (auto& voice : voices) voice.clear();
+    for (auto& effect : effects) { effect.stream.reset(); effect.alternate.reset(); }
     if (device) SDL_CloseAudioDevice(device);
     MFShutdown();
     CoUninitialize();

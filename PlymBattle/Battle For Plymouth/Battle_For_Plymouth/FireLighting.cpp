@@ -112,6 +112,19 @@ void FireLighting::load(GLuint program, MapPreview& map, const char* path, const
         lights.size() + chandeliers.size(), houses, forges, publicHearths);
 }
 
+float FireLighting::soundLevel(const aiVector3D& eye) const
+{
+    float gain = 0.f;
+    for (const auto& light : lights) {
+        const auto offset = eye - light.position;
+        const bool torch = light.strength <= 1.f;
+        const float level = soundProximity(offset.Length(), torch ? 3.5f : light.radius * 1.4f);
+        const float wall = (offset * light.inward < -.4f) ? .22f : 1.f;
+        gain = std::max(gain, level * wall * (torch ? .32f : 1.f));
+    }
+    return gain;
+}
+
 void FireLighting::apply(const aiVector3D& eye) const
 {
     // The shader uses a fixed upper bound regardless of the size of the town.

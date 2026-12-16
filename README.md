@@ -62,6 +62,12 @@ Arne Claus designed the SDL logo. Jeremy Kratz designed the C++ logo for the Sta
 
 `assets/audio/music` contains the MP3 tracks re-encoded at 128 kbps to reduce the package size; their metadata and embedded cover art are retained. Windows Media Foundation decodes the files and SDL streams them in the background. This reduced the five tracks by about 6.9 MiB (31%). **Stone-Hall Resonance 1** loops on the title screen and during initial loading. **Stone-Hall Resonance 2** loops in the world. **Aah** plays once when the player walks into St Andrews Minster and fades back to the exploration track at the end of the cue or on exit. **The Charge at Dawn** is assigned to the battle state on `GameAudio::update` for future combat integration. Track changes crossfade over 1.1 seconds. Transitions away from the church cue use a 0.4-second fade. [Media Foundation Source Reader](https://learn.microsoft.com/en-us/windows/win32/medfound/processing-media-data-with-the-source-reader)
 
+## Sound effects
+
+**Options → Effects volume** controls footsteps, the campaign bell, running water, fire and waves independently of music. Set it to zero to mute effects. The eight MP3s in `assets/audio/sound effects` are level-matched 24 kHz mono at 48 kbps. The original filenames identify the supplied recordings. The river and fire use 14 and 18 second excerpts. The audio thread overlaps the last half-second of each ambience with its beginning.
+
+Footfalls follow distance travelled while grounded. Crouching softens them and sprinting increases cadence. Each impact varies in pitch and gain. The game checks nearby floor triangles for boards, masonry and gravel, uses the indoor clip for the church and covered non-wood floors, then checks exposed rock and path masks. Grass and earth share the dirt clip. Water and flame sounds fade with distance from the mapped shore, streams, hearths, forges and torches.
+
 ## Townsfolk
 
 The townsfolk use rigs from the [CraftPix medieval people pack](https://craftpix.net/freebies/free-medieval-3d-people-low-poly-models/). The game loads the six textured GLBs in `assets/people/runtime` and reuses their actor slots. The grouped coordinates in `assets/people/SettlementSpawns.txt` set the population of each settlement and town district. Add one X and Z coordinate pair to add a resident. PhysX checks the floor and clearance when the player comes within 105 m of a spot. Residents unload past 135 m, so crossing the spawn radius repeatedly does not flicker.
