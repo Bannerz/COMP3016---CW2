@@ -7,6 +7,33 @@
 int main() {
     PlayerPhysics player;
     if (!player.start("assets/world/terrain.bin","assets/world/colliders.bin","assets/world/interiors.bin")) return 1;
+    // Walk from the street onto each raised approach, then from the quay
+    // down both sets of steps. A terrain-only ray misses the unsupported spans.
+    struct Crossing { float start, z, end, finishY; };
+    for (const auto& route : {Crossing{239,49,270,2.74f}, {231,127,255,2.8f},
+                              {216,191,244,2.56f}, {276,83,300,1.51f}, {266,162,295,1.51f}}) {
+        float y;
+        if (!player.sampleStandingGround(route.start,route.z,y) ||
+            !player.trySetFeet({route.start,y+.12f,route.z},.65f)) {
+            std::printf("Blocked quay approach at %g, %g\n",route.start,route.z);
+            return 1;
+        }
+        for (int direction : {1,-1}) {
+            const float target = direction>0 ? route.end : route.start;
+            for (int frame=0;frame<600 && direction*(target-player.feet().x)>0;++frame) {
+                player.update(4.f*direction,0,false,.016f);
+                if (player.feet().y<1.4f) return 1;
+            }
+            const auto feet=player.feet();
+            float surface;
+            if (std::abs(feet.x-target)>.2 || std::abs(feet.z-route.z)>.3 ||
+                !player.sampleStandingGround(target,route.z,surface) ||
+                std::abs(feet.y-surface)>.16 || (direction>0 && std::abs(surface-route.finishY)>.06f)) {
+                std::printf("Quay crossing failed at %g, %g, %g toward %g\n",feet.x,feet.y,feet.z,target);
+                return 1;
+            }
+        }
+    }
     for (const auto& stop : exploration::travelPoints) {
         float feet=stop.feetY;
         if (stop.terrainArrival) {

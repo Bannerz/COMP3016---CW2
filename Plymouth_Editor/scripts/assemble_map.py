@@ -220,6 +220,7 @@ deck,sea_level=harbour_surfaces(records,templates,layout)
 deck_sites=quay_sites(records,templates,deck)
 graded,grading_report=terrain_grade.apply(records,templates,deck_sites)
 grading_report['relief']=sculpt(terrain_grade,streams,records,templates,Path(ROOT))
+terrain_grade.grade_quay(records,templates)
 print('LAND_RELIEF',grading_report['relief'],flush=True)
 print('TERRAIN_GRADING', grading_report['buildings'], 'graded buildings,',
       len(grading_report['retained_sites']), 'retained sites', flush=True)

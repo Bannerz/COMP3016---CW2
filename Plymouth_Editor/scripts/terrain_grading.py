@@ -58,6 +58,58 @@ class TerrainGrade:
     def offset(self, x, y):
         return self.height(x, y) - self.original_height(x, y)
 
+    def grade_quay(self, records, templates):
+        """Follow the landward edge of the Sutton deck, leaving the tidal face alone."""
+        for record in records:
+            if record['template'] != 'Harbour_Sutton_Quay':
+                continue
+            parts = templates[record['template']]['parts']
+            # The main slab has two top vertices per station. The three approach
+            # paths are a separate, shorter mesh with the same part prefix.
+            slab = max((p for p in parts if p['part'].startswith('01 |')),
+                       key=lambda p: len(p['mesh'].vertices))
+            stations = {}
+            for vertex in slab['mesh'].vertices:
+                x, y, z = slab['matrix'] @ vertex.co
+                if z > 0 and (y not in stations or x < stations[y][0]):
+                    stations[y] = (x, z)
+            ys = sorted(stations)
+            xs, levels = np.array([stations[y] for y in ys]).T
+            transform = record['matrix']
+            inv = transform.inverted()
+            east, north = self.coords[:, :, 0], self.coords[:, :, 1]
+            x = inv[0][0]*east + inv[0][1]*north + inv[0][3]
+            y = inv[1][0]*east + inv[1][1]*north + inv[1][3]
+            inland = np.interp(y, ys, xs) - x
+            # Overlap one grid cell under the paving and feather into town.
+            end = np.maximum(ys[0]-y, y-ys[-1])
+            weight = np.clip(np.minimum((18-inland)/13, (13+inland)/7), 0, 1)
+            weight *= np.clip((10-end)/8, 0, 1)
+            weight = weight**2 * (3 - 2*weight)
+            # Leave room for the sloping paving at the three street entrances.
+            distance = np.minimum.reduce([np.abs(y-s) for s in (-60, 4, 82)])
+            apron = np.clip((11-distance)/6, 0, 1)
+            target = np.interp(y, ys, levels) - .055 - apron * np.clip(inland*.065, 0, .78)
+            target = transform[2][2]*target + transform[2][3]
+            # Interpolate from undisturbed ground instead of retaining the
+            # trough between the street and the raised back of the slab.
+            rows, cols = np.where((inland > 5) & (weight > 0))
+            for row, col in zip(rows, cols):
+                street = transform @ Vector((x[row, col] + inland[row, col] - 18, y[row, col], 0))
+                anchor = self.height(street.x, street.y)
+                blend = (inland[row, col] - 5) / 13
+                ramp = target[row, col] + (anchor - target[row, col]) * blend
+                # Use the full ramp away from the entrances, where the path
+                # mesh itself already supplies a continuous walking surface.
+                mix = (1 - apron[row, col]) * np.clip((8-end[row, col])/6, 0, 1)
+                old = self.heights[row, col]
+                feather = old + (target[row, col] - old) * weight[row, col]
+                target[row, col] = feather + mix * (ramp - feather)
+                weight[row, col] = 1
+            self.heights[:] += (target - self.heights) * weight
+            self.mesh.vertices.foreach_set('co', self.coords.reshape(-1))
+            self.mesh.update()
+
     def _grade_yard_lane(self, records, templates):
         stations, centreline, levels = np.array(YARD_LANE).T
         eastings = self.min_x + np.arange(self.heights.shape[1]) * self.step

@@ -7,12 +7,15 @@
 #include <set>
 
 static std::set<std::string> props;
+static std::vector<aiMatrix4x4> ships;
 bool MapPreview::loadInstances(const char* path,const std::vector<aiMatrix4x4>& instances,
                                std::vector<AnimatedActor>*) {
     assert(!instances.empty());
     Assimp::Importer loader;
     const auto* scene=loader.ReadFile(path,aiProcess_Triangulate|aiProcess_ValidateDataStructure);
     assert(scene && scene->HasMeshes());
+    if (std::string(path).find("Harbour_Galleon_")!=std::string::npos)
+        ships.insert(ships.end(),instances.begin(),instances.end());
     if (std::string(path).find("/quests/")!=std::string::npos) {
         assert(scene->mMeshes[0]->HasVertexColors(0));
         if (std::string(path).find("/Headstone")!=std::string::npos)
@@ -119,5 +122,14 @@ int main() {
         assert(std::string(scene.nameAt(kitPost))=="Kit");
     }
     assert(props.size()==29);
+    assert(ships.size()==5); // No duplicates across quest and world transitions.
+    for (const auto& ship : ships) {
+        assert(ship.b4==.45f);
+        for (int x=-9;x<=9;x+=3) for (int z=-25;z<=25;z+=5) {
+            auto p=ship*aiVector3D(float(x),0,float(z));
+            float bottom;
+            assert(player.sampleTerrain(p.x,p.z,bottom) && bottom<ship.b4-3.35f);
+        }
+    }
     std::printf("Validated %d dialogue targets and %zu clue meshes\n",checked,props.size());
 }

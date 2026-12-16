@@ -381,8 +381,12 @@ bool PlayerPhysics::sampleStandingGround(float x, float z, float& height, bool m
     const PxQueryFilterData scenery(PxQueryFlag::eSTATIC);
     PxRaycastBuffer floor;
     const PxVec3 down(0,-1,0);
-    const bool deck = x>=249.f && x<=274.f && z>=104.f && z<=157.f &&
-        scene->raycast({x,3.15f,z},down,.65f,floor,PxHitFlag::eDEFAULT,scenery);
+    const bool quay = (x>=218 && x<=289 && z>=46 && z<=216) ||
+        (x>=211 && x<=242 && z>=187 && z<=195);
+    const bool jetty = (x>=279 && x<=302 && z>=80.97f && z<=85.03f) ||
+        (x>=269 && x<=297 && z>=159.75f && z<=164.25f);
+    const bool deck = (quay || jetty) && terrainHeight<=3.2f &&
+        scene->raycast({x,3.3f,z},down,1.9f,floor,PxHitFlag::eDEFAULT,scenery);
     if (!deck && (terrainHeight<.45f || !scene->raycast({x,terrainHeight+.65f,z},down,
             .9f,floor,PxHitFlag::eDEFAULT,scenery))) return false;
     if (floor.block.normal.y < .85f) return false;

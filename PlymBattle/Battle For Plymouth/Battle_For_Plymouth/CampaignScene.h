@@ -96,7 +96,30 @@ class Scene {
     std::unique_ptr<SDL_AudioStream, decltype(&SDL_DestroyAudioStream)> bell{nullptr,SDL_DestroyAudioStream};
     bool alarm = false;
     World previous = World::Peace;
-    MapPreview::PropGroup trail;
+    MapPreview::PropGroup trail, landingShips;
+    bool shipsLoaded = false;
+
+    void loadShips(MapPreview& map) {
+        // Both galleons share a waterline origin. Keep the anchorage and
+        // offshore sails visible independently of campaign progress.
+        const auto ship = [](float x, float z, float yaw) {
+            aiMatrix4x4 t, r;
+            aiMatrix4x4::Translation({x,.45f,z},t);
+            aiMatrix4x4::RotationY(yaw,r);
+            return t*r;
+        };
+        map.loadInstances("assets/objects/Harbour_Galleon_Horizon.glb",
+            {ship(-175,1100,1.18f),ship(150,1020,-.92f)});
+        // One upload, with the permanent ship first. Each transform adds
+        // the same sequence of hull, sail and rigging meshes.
+        const std::vector<aiMatrix4x4> fleet{
+            ship(378,140,.22f), ship(398,230,-.68f), ship(340,280,.94f)};
+        const auto first = map.placementCount();
+        map.loadInstances("assets/objects/Harbour_Galleon_Battle.glb",fleet);
+        landingShips.end = map.placementCount();
+        landingShips.first = first + (landingShips.end-first)/fleet.size();
+        shipsLoaded = true;
+    }
     QuestScenery scenery;
     bool showingTrail = false;
 
@@ -193,7 +216,9 @@ public:
     std::vector<FlameSprite> fires;
     void update(const Campaign& c, const aiVector3D& eye, MapPreview& map, const PlayerPhysics& player,
         const Peasants& people, CampCombat& combat, float volume) {
-        if (previous!=c.world()) {
+        if (!shipsLoaded || previous!=c.world()) {
+            if (!shipsLoaded) loadShips(map);
+            map.setGroupVisible(landingShips,c.world()==World::Invasion);
             previous=c.world();
             stageTown(c,map,player,people);
         }
