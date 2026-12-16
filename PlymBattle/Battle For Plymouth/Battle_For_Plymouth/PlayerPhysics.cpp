@@ -373,13 +373,19 @@ bool PlayerPhysics::sampleStandingGround(float x, float z, float& height, bool m
 {
     using namespace physx;
     float terrainHeight = 0.0f;
-    if (!scene || !sampleTerrain(x, z, terrainHeight) || terrainHeight < 0.45f) return false;
+    if (!scene || !sampleTerrain(x, z, terrainHeight)) return false;
 
-    // Include shallow paving and avoid putting a peasant inside walls or furniture.
+    // Sutton's raised deck crosses the shoreline. A terrain-height ray starts
+    // below its paving. Probe the deck first, including over the water, but
+    // keep the normal short probe elsewhere so we never select an upper storey.
     const PxQueryFilterData scenery(PxQueryFlag::eSTATIC);
     PxRaycastBuffer floor;
-    if (!scene->raycast(PxVec3(x, terrainHeight + 0.65f, z), PxVec3(0, -1, 0),
-        0.9f, floor, PxHitFlag::eDEFAULT, scenery) || floor.block.normal.y < 0.85f) return false;
+    const PxVec3 down(0,-1,0);
+    const bool deck = x>=249.f && x<=274.f && z>=104.f && z<=157.f &&
+        scene->raycast({x,3.15f,z},down,.65f,floor,PxHitFlag::eDEFAULT,scenery);
+    if (!deck && (terrainHeight<.45f || !scene->raycast({x,terrainHeight+.65f,z},down,
+            .9f,floor,PxHitFlag::eDEFAULT,scenery))) return false;
+    if (floor.block.normal.y < .85f) return false;
 
     PxOverlapBuffer obstacle;
     const PxTransform body(PxVec3(x, floor.block.position.y + 0.99f, z));

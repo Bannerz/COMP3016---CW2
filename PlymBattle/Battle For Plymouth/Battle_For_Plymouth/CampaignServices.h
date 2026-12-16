@@ -38,12 +38,12 @@ inline Service nearby(const Campaign& c, float x, float z) {
     if (inn.within(x,z,6)) return Supper;
     if (market.within(x,z,6)) return Trade;
     if (farm.within(x,z,6) || barn.within(x,z,6)) return Harvest;
-    if ((c.done(Mill) && mill.within(x,z,6)) || (c.done(Wind) && wind.within(x,z,6))) return Labour;
-    if (stable.within(x,z,6)) return Stable;
-    if (castle.within(x,z,6)) return Guard;
+    if ((c.done(Mill) && (mill.within(x,z,6) || martin.within(x,z,6))) || (c.done(Wind) && wind.within(x,z,6))) return Labour;
+    if (groom.within(x,z,6)) return Stable;
+    if (c.done(Watch) && kitPost.within(x,z,6)) return Guard;
     if (smith.within(x,z,3)) return Smith;
     if (fish.within(x,z,6)) return Catch;
-    if (quay.within(x,z,6)) return Rumour;
+    if (porter.within(x,z,6)) return Rumour;
     return None;
 }
 inline Job workJob(Service service) {
@@ -109,7 +109,7 @@ inline Benefit serve(Campaign& c, Service service) {
         return {night ? "Nell: No charge for the extra crust tonight." : "Nell: Fresh bread. H to eat."};
     case Labour: c.pennies+=3; return {"Three pennies for a shift grinding grain."};
     case Stable: ++c.pennies; return {"Groom: A penny for your trouble. She's settled now."};
-    case Harvest: ++c.bag.items[Bread]; return {"Joan: Take a little of what you've gathered. H to eat."};
+    case Harvest: ++c.bag.items[Bread]; return {"Take a little of what you've gathered. H to eat."};
     case Catch: ++c.bag.items[SmokedFish]; c.pennies+=2; return {"Tom: Two pennies for bringing in the nets."};
     case Guard: return {night ? "Kit: A year ago I feared the dark. Tonight I fear the dawn." :
         c.done(Watch) ? "Kit: Still carrying my shield? Keep it close." : "Watch: We're short a man at Brookfield."};

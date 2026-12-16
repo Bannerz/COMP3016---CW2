@@ -653,9 +653,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             if (campaign.fighting) {
                 combat.restoreProgress(saved->health, {}, map);
                 const auto& site = *campaign.objective();
-                float y = 0;
-                player.sampleTerrain(site.place.x,site.place.z,y);
-                campaign.fighting = combat.startWave({site.place.x,y,site.place.z},
+                campaign.fighting = combat.startEncounter(site.place.x,site.place.z,
                     saved->banditHealth,site.action==story::Duel,player,map,campaign.watchAmbush());
             } else {
                 combat.restoreProgress(saved->health, saved->banditHealth, map);
@@ -742,7 +740,15 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         return line;
     };
     bool awaitingLaneExit = false;
-    double nextAmbushAttempt = 0;
+    double nextEncounterAttempt = 0;
+    const auto canSpeak = [&](story::Point p) {
+        const auto* npc=campaignScene.speakerAt(p);
+        if (!npc || std::hypot(mapX-npc->x,mapZ-npc->z)>3.5f ||
+            std::abs(mapY-eyeHeight-npc->y)>1.8f) return false;
+        const bool seated=story::shield.within(p.x,p.z,.1f);
+        return (!seated || mapX>=npc->x) && player.clearMeleePath({mapX,mapY,mapZ},
+            {npc->x,npc->y+(seated ? .8f : 1.38f),npc->z});
+    };
     const auto inReach = [&]() {
         const auto* step = campaign.objective();
         if (!step || campaign.fighting || campaign.watchAmbush() || campaign.target()==story::Iron) return false;
@@ -751,30 +757,44 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             return shieldQuest.inReach({mapX,mapY-eyeHeight,mapZ}) &&
                 player.clearMeleePath({mapX,mapY,mapZ},{shieldQuest.location().x,
                     shieldQuest.location().y+.46f,shieldQuest.location().z});
-        if (campaign.target()==story::Watch) {
-            if (step->action==story::Inspect && !p.within(mapX,mapZ,1.9f)) return false;
-            if (step->action==story::Talk && story::shield.within(p.x,p.z,.1f) &&
-                (mapX<p.x || !player.clearMeleePath({mapX,mapY,mapZ},{p.x,mapY-eyeHeight+.8f,p.z}))) return false;
+        if (story::conversationStep(*step)) {
+            if (story::smith.within(p.x,p.z,.1f)) {
+                const auto will=peasants.smithPosition();
+                return peasants.smithAvailable() && std::hypot(mapX-will.x,mapZ-will.z)<3.5f &&
+                    player.clearMeleePath({mapX,mapY,mapZ},{will.x,will.y+1.4f,will.z});
+            }
+            return canSpeak(p);
         }
-        if (p.x==story::nave.x && p.z<=story::nave.z && mapZ>118.6f) return false;
-        if (!p.within(mapX,mapZ,step->enemies ? 7.f : 3.5f)) return false;
+        if (!p.within(mapX,mapZ,step->enemies ? 7.f : step->action==story::Reach ? 3.5f : 2.15f)) return false;
         float floor=0;
-        return player.sampleTerrain(p.x,p.z,floor) && std::abs(mapY-eyeHeight-floor)<=4;
+        if (!player.sampleStandingGround(p.x,p.z,floor) || std::abs(mapY-eyeHeight-floor)>2.f) return false;
+        return step->enemies || step->action==story::Reach ||
+            player.clearMeleePath({mapX,mapY,mapZ},{p.x,floor+.25f,p.z});
+    };
+    const story::Objective* withdrawn = nullptr;
+    const auto beginEncounter = [&]() {
+        const auto& step=*campaign.objective();
+        const bool training=step.action==story::Duel;
+        combat.cancelSwing();
+        campaign.fighting=combat.startEncounter(step.place.x,step.place.z,campaign.opponents(),
+            training,player,map,campaign.watchAmbush());
+        if (!campaign.fighting) {
+            tell("Could not place the opponents. Press E at the marker to retry.");
+            return;
+        }
+        withdrawn=nullptr;
+        if (campaign.blessed) combat.heal(100);
+        campaign.blessed=false;
+        tell(training ? "Practice bout. R to yield and try again." :
+            campaign.watchAmbush() ? "Two bandits are coming up the lane!" :
+            "Defeat the attackers. R to withdraw and retry.");
     };
     const auto interact = [&]() {
         if (!inReach()) return false;
         const auto& step = *campaign.objective();
         if (story::conversationStep(step)) return false;
         if (step.enemies) {
-            combat.cancelSwing();
-            campaign.fighting = combat.startWave({mapX,mapY-eyeHeight,mapZ},campaign.opponents(),
-                step.action==story::Duel,player,map);
-            if (campaign.fighting) {
-                if (campaign.blessed) combat.heal(100);
-                campaign.blessed = false;
-                tell(step.action==story::Duel ? "Practice bout. R to yield and try again." :
-                    "Defeat the attackers. R to withdraw and retry.");
-            } else tell("Find clear ground nearby and press E to try again.");
+            beginEncounter();
         } else if (step.activity) {
             activity = {step.activity};
         } else finishStep();
@@ -805,6 +825,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             const auto& step=*campaign.objective();
             if (!story::conversationStep(step)) {
                 here.prompt=step.enemies ? "Engage" : step.action==story::Shield ? "Take shield" : "Continue";
+                if (const auto* prompt=story::QuestScenery::prompt(campaign)) here.prompt=prompt;
                 if (campaign.target()==story::Watch && step.action==story::Inspect)
                     here.prompt=story::stable.within(step.place.x,step.place.z) ? "Inspect strap" : "Inspect lantern";
                 return here;
@@ -819,6 +840,8 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         if (!combat.inBattle()) {
             here.service=story::nearby(campaign,mapX,mapZ);
             if (here.service==story::Smith && !peasants.smithAvailable()) here.service=story::None;
+            if (here.service!=story::None && here.service!=story::Smith &&
+                !canSpeak(story::servicePlace(here.service,mapX,mapZ))) here.service=story::None;
             here.repair=repairPrompt({mapX,mapY-eyeHeight,mapZ});
             if (here.repair) here.service=story::Smith;
         }
@@ -840,6 +863,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         const auto p=here.quest ? campaign.objective()->place : story::servicePlace(here.service,mapX,mapZ);
         const auto smithPosition=peasants.smithPosition();
         const auto* speaker=story::smith.within(p.x,p.z) ? &smithPosition : campaignScene.speakerAt(p);
+        if (const auto* name=campaignScene.nameAt(p)) menu.name=name;
         if (speaker) {
             const float dx=speaker->x-mapX, dz=speaker->z-mapZ;
             const float distance=std::hypot(dx,dz);
@@ -1000,6 +1024,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                         if (campaign.fighting) {
                             combat.endWave(map);
                             campaign.fighting = false;
+                            withdrawn=campaign.objective();
                             awaitingLaneExit=campaign.watchAmbush();
                             tell(awaitingLaneExit ? "Leave the lane, then return to Kit to retry." :
                                 "You withdraw. Return to the marker to try again.");
@@ -1039,6 +1064,9 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             }
         }
         if (ui.wantsQuit() || ui.startRequested()) break;
+        const auto canSell=[&] {
+            return !combat.inBattle() && story::nearby(campaign,mapX,mapZ)==story::Trade;
+        };
         const int item = ui.takeItemRequest();
         if (item>=0 && item<story::StackCount) {
             const auto& info = story::goods[item];
@@ -1050,8 +1078,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                     combat.heal(float(campaign.eat(item)));
                     ui.inventoryResult(std::string("Consumed one     ")+info.name);
                 }
-            } else if (campaign.sell(item,!combat.inBattle() &&
-                    story::nearby(campaign,mapX,mapZ)==story::Trade)) {
+            } else if (campaign.sell(item,canSell())) {
                 ui.inventoryResult(std::string("Sold    ")+info.name+"     +"+story::money(info.price));
             } else ui.inventoryResult("Visit Nell at the market outside combat.");
         }
@@ -1143,23 +1170,22 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         ui.updateStory(deltaTime);
         ui.updateFps(frameTime);
 
-        // The reply advances the objective, but the attack waits for Leave.
-        // Re-entering the lane also resumes a withdrawn or saved encounter.
-        if (active && canWalk && !flying && campaign.watchAmbush() && !campaign.fighting) {
-            if (!story::lane.within(mapX,mapZ,9)) awaitingLaneExit=false;
-            if (!awaitingLaneExit && story::lane.within(mapX,mapZ,5.5f) && worldSeconds>=nextAmbushAttempt) {
+        // Stage hostile encounters on approach. Practice bouts still require consent.
+        const auto* encounter=campaign.objective();
+        if (active && canWalk && !flying && !ui.talking() && !campaign.fighting &&
+            encounter && encounter->enemies && encounter->action!=story::Duel) {
+            const auto site=encounter->place;
+            const bool lane=campaign.watchAmbush();
+            if (!site.within(mapX,mapZ,lane ? 9.f : 28.f)) {
+                awaitingLaneExit=false;
+                withdrawn=nullptr;
+            }
+            if (withdrawn!=encounter && site.within(mapX,mapZ,lane ? 5.5f : 22.f) &&
+                worldSeconds>=nextEncounterAttempt) {
                 float y=0;
-                const auto site=story::lane;
-                nextAmbushAttempt=worldSeconds+2;
-                if (player.sampleTerrain(site.x,site.z,y) && std::abs(mapY-eyeHeight-y)<3) {
-                    combat.cancelSwing();
-                    campaign.fighting=combat.startWave({site.x,y,site.z},campaign.opponents(),false,player,map,true);
-                    if (campaign.fighting) {
-                        if (campaign.blessed) combat.heal(100);
-                        campaign.blessed=false;
-                        tell("Two bandits are coming up the lane!");
-                    } else tell("The lane is blocked. Move clear of the house.");
-                }
+                nextEncounterAttempt=worldSeconds+2;
+                if (player.sampleStandingGround(site.x,site.z,y) && std::abs(mapY-eyeHeight-y)<6)
+                    beginEncounter();
             }
         }
         if (active) doors.update(deltaTime, map, player);
@@ -1278,6 +1304,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                 const bool lostWave = campaign.fighting;
                 const bool training = lostWave && campaign.objective()->action==story::Duel;
                 if (lostWave) {
+                    withdrawn=training || campaign.watchAmbush() ? nullptr : campaign.objective();
                     combat.endWave(map);
                     campaign.fighting = false;
                 }
@@ -1356,11 +1383,18 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         else if (step) {
             markerX = step->place.x;
             markerZ = step->place.z;
+            if (story::conversationStep(*step)) {
+                const auto* npc=story::smith.within(markerX,markerZ,.1f) ?
+                    &smithPosition : campaignScene.speakerAt(step->place);
+                if (npc) { markerX=npc->x; markerZ=npc->z; }
+            }
             if (step->action==story::Shield && shieldQuest.available()) {
                 markerX = shieldQuest.location().x;
                 markerZ = shieldQuest.location().z;
             }
         }
+        if (campaign.fighting)
+            hasMarker=combat.nearestOpponent(mapX,mapZ,markerX,markerZ);
         float degreesFromCentre = 0.0f;
         if (hasMarker) {
             const float bearing = std::atan2(markerX - mapX, mapZ - markerZ);
@@ -1385,6 +1419,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             objective = smithQuest.objective(banditsRemaining>0,combat.nearCamp());
         if (awaitingLaneExit && campaign.watchAmbush()) objective="Leave the lane, then return to Kit";
         if (campaign.fighting) objective = "Defeat your opponents     R  Withdraw";
+        ui.setInventoryAccess(canWalk && !flying,canSell());
         ui.setQuestStatus(objective,
             worldSeconds < questMessageUntil ? questMessage : nullptr,
             smithQuest.hasSword());

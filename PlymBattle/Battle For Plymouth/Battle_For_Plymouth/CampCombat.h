@@ -136,6 +136,8 @@ public:
     void support(float dt, int count, bool equipped, const PlayerPhysics& player, MapPreview& map);
     void setLining(bool enabled) { lined=enabled; }
     void heal(float points) { health = std::min(100.f, health + points); }
+    bool startEncounter(float x, float z, const std::array<float,4>& strength,
+        bool training, const PlayerPhysics& player, MapPreview& map, bool ambush=false);
     bool startWave(const aiVector3D& centre, const std::array<float,4>& strength,
         bool training, const PlayerPhysics& player, MapPreview& map, bool ambush=false);
     void endWave(MapPreview& map);
@@ -184,6 +186,22 @@ public:
         PlayerLocomotion& locomotion);
     bool recoverFromDefeat(PlayerPhysics& player, MapPreview& map, bool training = false);
     int remaining() const;
+    bool nearestOpponent(float x, float z, float& markerX, float& markerZ) const {
+        const NpcCombatant* closest=nullptr;
+        float best=0;
+        for (const auto& npc : bandits) {
+            if (!npc.actor.count || npc.health<=0) continue;
+            const float dx=npc.position.x-x, dz=npc.position.z-z;
+            const float distance=dx*dx+dz*dz;
+            if (closest && distance>=best) continue;
+            closest=&npc;
+            best=distance;
+        }
+        if (!closest) return false;
+        markerX=closest->position.x;
+        markerZ=closest->position.z;
+        return true;
+    }
     bool inBattle() const;
     bool sneakHit() const { return sneakHitTime > 0; }
     bool playerDetected() const { return detected; }

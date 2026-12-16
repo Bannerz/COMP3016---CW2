@@ -12,6 +12,16 @@
 #pragma comment(lib, "gdi32.lib")
 
 namespace {
+HFONT labelFont(int pixelHeight)
+{
+    const int fontHeight = std::max(1, static_cast<int>(std::lround(pixelHeight * 0.75f)));
+    return CreateFontW(-fontHeight, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
+        DEFAULT_PITCH, L"Georgia");
+}
+
+int labelPadding(int pixelHeight) { return std::max(2, pixelHeight / 8); }
+
 GLuint compile(GLenum kind, const char* source)
 {
     const GLuint shader = glCreateShader(kind);
@@ -182,14 +192,11 @@ UiCanvas::Label UiCanvas::makeLabel(const std::string& text, int pixelHeight)
 {
     const HDC dc = CreateCompatibleDC(nullptr);
     if (!dc) return {};
-    const int fontHeight = std::max(1, static_cast<int>(std::lround(pixelHeight * 0.75f)));
-    const HFONT font = CreateFontW(-fontHeight, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY,
-        DEFAULT_PITCH, L"Georgia");
+    const HFONT font = labelFont(pixelHeight);
     const auto oldFont = font ? SelectObject(dc, font) : nullptr;
     SIZE size{};
     GetTextExtentPoint32A(dc, text.c_str(), static_cast<int>(text.size()), &size);
-    const int padding = std::max(2, pixelHeight / 8);
+    const int padding = labelPadding(pixelHeight);
     const int width = (std::max(1L, size.cx) + padding + 3) & ~3;
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -328,11 +335,8 @@ void UiCanvas::progressRing(UiRect rect, float progress, float revolution, UiCol
     quad(rect, colour, 4);
 }
 
-void UiCanvas::text(const std::string& value, float centreX, float centreY, float size,
-    UiColour colour, TextSlot slot)
+UiCanvas::Label UiCanvas::labelFor(const std::string& value, int pixelHeight, TextSlot slot)
 {
-    if (value.empty() || size <= 0) return;
-    const int pixelHeight = std::max(1, static_cast<int>(std::lround(size)));
     Label label;
     if (slot != TextSlot::Cached) {
         auto& current = slot == TextSlot::Fps ? fpsLabel : serviceLabel;
@@ -348,6 +352,61 @@ void UiCanvas::text(const std::string& value, float centreX, float centreY, floa
         if (result.second) result.first->second = makeLabel(value, pixelHeight);
         label = result.first->second;
     }
+    return label;
+}
+
+int UiCanvas::textWidth(const std::string& value, float size, TextSlot slot)
+{
+    if (value.empty() || size<=0) return 0;
+    return labelFor(value,std::max(1,int(std::lround(size))),slot).width;
+}
+
+void UiCanvas::fitText(TextBlock& block, const std::string& value, float size, float maxWidth)
+{
+    const int pixels=std::max(1,int(std::lround(size)));
+    const int limit=std::max(1,int(maxWidth));
+    if (block.source==value && block.height==pixels && block.limit==limit) return;
+    block={value,{},pixels,limit,0};
+    if (value.empty()) return;
+
+    // Measure with the same Georgia font as makeLabel, reserving its four-byte
+    // alignment. Only finished lines go into the GL texture cache.
+    const HDC dc=CreateCompatibleDC(nullptr);
+    const HFONT font=dc ? labelFont(pixels) : nullptr;
+    const auto oldFont=font ? SelectObject(dc,font) : nullptr;
+    const int available=std::max(1,(limit & ~3)-labelPadding(pixels));
+    std::size_t start=0;
+    while (start<value.size()) {
+        const int remaining=int(value.size()-start);
+        int fit=0;
+        SIZE extent{};
+        if (!dc || !GetTextExtentExPointA(dc,value.data()+start,remaining,available,&fit,nullptr,&extent))
+            fit=remaining;
+        std::size_t end=start+std::max(1,fit);
+        if (end<value.size()) {
+            const auto space=value.rfind(' ',end);
+            if (space!=std::string::npos && space>start) end=space;
+        }
+        const auto last=value.find_last_not_of(' ',end-1);
+        if (last!=std::string::npos && last>=start) {
+            block.lines.push_back(value.substr(start,last-start+1));
+            block.width=std::max(block.width,textWidth(block.lines.back(),size));
+        }
+        start=value.find_first_not_of(' ',end);
+    }
+    if (font) {
+        SelectObject(dc,oldFont);
+        DeleteObject(font);
+    }
+    if (dc) DeleteDC(dc);
+}
+
+void UiCanvas::text(const std::string& value, float centreX, float centreY, float size,
+    UiColour colour, TextSlot slot)
+{
+    if (value.empty() || size <= 0) return;
+    const int pixelHeight = std::max(1, static_cast<int>(std::lround(size)));
+    const Label label=labelFor(value,pixelHeight,slot);
     if (!label.texture) return;
     const float w = static_cast<float>(label.width);
     const float h = static_cast<float>(pixelHeight);

@@ -874,6 +874,20 @@ void CampCombat::endWave(MapPreview& map)
     focusedActor = noFocusedActor;
 }
 
+// Use the authored encounter site even when the player is standing on a
+// raised quay, doorstep or narrow stretch of pavement beside it.
+bool CampCombat::startEncounter(float x, float z, const std::array<float,4>& strength,
+    bool training, const PlayerPhysics& player, MapPreview& map, bool ambush)
+{
+    for (const auto& offset : {aiVector3D{}, aiVector3D{-2,0,0}, aiVector3D{2,0,0},
+                               aiVector3D{0,0,-2}, aiVector3D{0,0,2}}) {
+        aiVector3D site{x+offset.x,0,z+offset.z};
+        if (player.sampleStandingGround(site.x,site.z,site.y) &&
+            startWave(site,strength,training,player,map,ambush)) return true;
+    }
+    return false;
+}
+
 bool CampCombat::startWave(const aiVector3D& centre, const std::array<float,4>& strength,
     bool training, const PlayerPhysics& player, MapPreview& map, bool ambush)
 {
@@ -884,6 +898,7 @@ bool CampCombat::startWave(const aiVector3D& centre, const std::array<float,4>& 
         std::swap(instructor,bandits.front().actor);
         practice = true;
     }
+    const auto feet=player.feet();
     int slot = 0;
     for (float hp : strength) {
         if (hp <= 0) continue;
@@ -891,7 +906,7 @@ bool CampCombat::startWave(const aiVector3D& centre, const std::array<float,4>& 
         if (slot == int(bandits.size())) { endWave(map); return false; }
         auto& npc = bandits[slot];
         bool placed = false;
-        for (int attempt=0; attempt<48; ++attempt) {
+        for (int attempt=0; attempt<(ambush ? 48 : 80); ++attempt) {
             // Kit faces east. Approach along the open lane beyond the player,
             // keeping both men out of the house behind him.
             const float angle = ambush ? 1.57f + (slot%2 ? .37f : -.37f) + ((attempt%16)-7)*.052f :
@@ -900,7 +915,17 @@ bool CampCombat::startWave(const aiVector3D& centre, const std::array<float,4>& 
             aiVector3D at(centre.x+radius*std::sin(angle),0,centre.z+radius*std::cos(angle));
             if (!player.sampleStandingGround(at.x,at.z,at.y) || std::abs(at.y-centre.y)>2 ||
                 !player.clearMeleePath({centre.x,centre.y+1.3f,centre.z},{at.x,at.y+1.3f,at.z})) continue;
+            if (std::hypot(at.x-feet.x,at.z-feet.z)<1.15) continue;
+            // Eye-level visibility alone can put a raider across a gap or railing.
             bool free = true;
+            float previous=centre.y;
+            for (int k=1;k<=int(radius*2);++k) {
+                const float t=float(k)/int(radius*2);
+                float h;
+                if (!player.sampleStandingGround(centre.x+(at.x-centre.x)*t,centre.z+(at.z-centre.z)*t,h)
+                    || std::abs(h-previous)>.35f) { free=false; break; }
+                previous=h;
+            }
             for (int j=0;j<slot;++j)
                 if (bandits[j].health>0 && distanceXZ(at,bandits[j].home)<1.3f) free = false;
             if (!free) continue;

@@ -217,6 +217,7 @@
     <ClInclude Include="Conversation.h" />
     <ClInclude Include="CampaignData.inc" />
     <ClInclude Include="CampaignScene.h" />
+    <ClInclude Include="QuestScenery.h" />
     <ClInclude Include="LookTarget.h" />
     <ClInclude Include="CampaignServices.h" />
     <ClInclude Include="Exploration.h" />

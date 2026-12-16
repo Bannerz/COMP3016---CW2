@@ -23,13 +23,13 @@ inline Point servicePlace(Service service, float x, float z) {
     case Chapel: return church;
     case Supper: return inn;
     case Trade: return market;
-    case Harvest: return barn.within(x,z,6) ? barn : farm;
-    case Labour: return wind.within(x,z,6) ? wind : mill;
-    case Stable: return stable;
-    case Guard: return castle;
+    case Harvest: return barn.within(x,z,6) ? barn : farmhand;
+    case Labour: return wind.within(x,z,6) ? wind : mill.within(x,z,6) ? mill : martin;
+    case Stable: return groom;
+    case Guard: return kitPost;
     case Smith: return smith;
     case Catch: return fish;
-    case Rumour: return quay;
+    case Rumour: return porter;
     default: return {x,z};
     }
 }
@@ -52,7 +52,6 @@ struct Conversation {
     void say(std::string line) {
         const auto split=line.find(": ");
         if (split!=std::string::npos && split<18 && line.find_first_of("!.?")>split) {
-            name=line.substr(0,split);
             line.erase(0,split+2);
         }
         speech=line;
@@ -98,6 +97,8 @@ inline Conversation conversation(const Campaign& c, bool quest, Service service,
         if (colon<18 && line.find_first_of("!.?")>colon) menu.name=line.substr(0,colon);
         else if (step.action==Report) menu.name="Captain Rous";
         else if (service==None) menu.name=book[c.target()].giver;
+        if (menu.name=="Hugh") menu.name="Father Hugh";
+        if (menu.name=="Patron") menu.name="The drinkers";
         if (menu.name=="Sexton" || menu.name=="Robin") {
             menu.service=None;
             service=None;
@@ -109,13 +110,14 @@ inline Conversation conversation(const Campaign& c, bool quest, Service service,
         } else if (c.target()==Farms && service==None) {
             menu.name="Northwood farmer";
             menu.speech="What's all the shouting down the lane?";
-        } else if (c.target()==Militia && step.place.within(green.x,green.z)) {
+        } else if (c.target()==Militia && step.place.within(volunteers.x,volunteers.z)) {
             menu.name="Volunteers";
             menu.speech="We're ready. Where do you want us?";
         }
         if (c.target()==Watch && menu.name=="Kit")
             menu.speech="Over here… I can't stand. Did Joan send you?";
-        if (menu.name=="Rous") {
+        if (menu.name=="Rous" || menu.name=="Captain Rous") {
+            menu.name="Captain Rous";
             menu.service=service=None;
             menu.speech=c.target()==Battle ? "We're holding the gate. What of the church?" : "What news do you bring?";
             menu.local=c.target()==Battle ? "We've pulled back to the castle. The yard is our last line." :

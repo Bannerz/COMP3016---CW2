@@ -61,7 +61,7 @@ class Peasants {
         return x * x + z * z;
     }
 
-    void refresh(const aiVector3D& nearby, const PlayerPhysics& player, MapPreview& map);
+    void refresh(const aiVector3D& nearby, const PlayerPhysics& player, MapPreview& map, bool arriving);
 
 public:
     std::array<MapPreview::AnimatedActor,2 * modelCount> speakers{};
@@ -237,7 +237,7 @@ inline void Peasants::load(MapPreview& map, const PlayerPhysics& player, const a
         spawnPoints.size(), townsfolk.size());
 }
 
-inline void Peasants::refresh(const aiVector3D& nearby, const PlayerPhysics& player, MapPreview& map)
+inline void Peasants::refresh(const aiVector3D& nearby, const PlayerPhysics& player, MapPreview& map, bool arriving)
 {
     for (auto& person : townsfolk) {
         if (person.spawn == noSpawn) continue;
@@ -258,6 +258,9 @@ inline void Peasants::refresh(const aiVector3D& nearby, const PlayerPhysics& pla
     for (std::size_t i = 0; i < spawnPoints.size(); ++i) {
         if (spawnPoints[i].occupied || spawnPoints[i].health <= 0.0f) continue;
         const float distance = distanceSquaredXZ(spawnPoints[i].location, nearby);
+        // A slot becoming free in a crowded district must not materialise a
+        // resident beside the player. Populate the full district on arrival.
+        if (!arriving && distance < 28.f*28.f) continue;
         if (distance <= spawnDistance * spawnDistance) candidates.emplace_back(distance, i);
     }
     std::sort(candidates.begin(), candidates.end());
@@ -321,10 +324,11 @@ inline void Peasants::update(float dt, const aiVector3D& playerPosition, bool on
     if (townsfolk.empty()) return;
     refreshDelay -= dt;
     // A large change of viewpoint, including fast travel, refreshes at once.
-    if (refreshDelay <= 0.0f || (lastChecked - playerPosition).SquareLength() > 22.0f * 22.0f) {
+    const bool arriving = (lastChecked - playerPosition).SquareLength() > 22.0f * 22.0f;
+    if (refreshDelay <= 0.0f || arriving) {
         lastChecked = playerPosition;
         refreshDelay = 0.25f;
-        refresh(playerPosition, player, map);
+        refresh(playerPosition, player, map, arriving);
     }
 
     const auto ground = [&](aiVector3D& p) {

@@ -33,6 +33,28 @@ int main() {
     combat.load(map,player);
     combat.loadTownGuards(map,player);
     assert(combat.remaining()==4);
+    // Starting from the edges of the quay must not move the landing onto water.
+    // Use the real Sutton travel arrival. The terrain under the deck is at 0.64m.
+    assert(player.trySetFeet({268.9f,2.9f,134},.65f));
+    assert(combat.startEncounter(story::quay.x,story::quay.z,{90,90,90,0},false,player,map));
+    combat.visitCombatants([&](const NpcCombatant& npc) {
+        if (npc.health && story::quay.within(npc.position.x,npc.position.z,10))
+            assert(npc.position.y>2.6f && npc.position.y<3.1f);
+    });
+    combat.endWave(map);
+    int approaches=0;
+    for (int dx=-7;dx<=7;++dx) for (int dz=-7;dz<=7;++dz) {
+        float x=story::quay.x+dx,z=story::quay.z+dz,y;
+        if (dx*dx+dz*dz>49 || !player.sampleStandingGround(x,z,y) ||
+            !player.trySetFeet({x,y+.15f,z},.65f)) continue;
+        assert(y>2.6f);
+        assert(combat.startEncounter(story::quay.x,story::quay.z,{90,90,90,0},false,player,map));
+        assert(combat.remaining()==3);
+        combat.endWave(map);
+        ++approaches;
+    }
+    assert(approaches>50);
+    std::printf("%d quay approaches passed\n",approaches);
     NpcCombatant guard;
     guard.updateDraw(true,.21f);
     assert(guard.weaponDraw>0 && guard.weaponDraw<1);
@@ -49,10 +71,14 @@ int main() {
         const auto& step = *c.objective();
         if (step.enemies) {
             aiVector3D pos{step.place.x,0,step.place.z};
+            if (c.current==story::Battle && !c.progress[story::Battle]) pos.x=268.9f;
             assert(player.sampleStandingGround(pos.x,pos.z,pos.y));
             assert(player.trySetFeet({pos.x,pos.y+0.15f,pos.z},0.65f));
-            assert(combat.startWave(pos,c.opponents(),step.action==story::Duel,player,map,c.watchAmbush()));
+            assert(combat.startEncounter(step.place.x,step.place.z,c.opponents(),step.action==story::Duel,player,map,c.watchAmbush()));
             assert(combat.remaining()==step.enemies);
+            float mx=0,mz=0;
+            assert(combat.nearestOpponent(pos.x,pos.z,mx,mz));
+            assert(step.place.within(mx,mz,13));
             PlayerLocomotion locomotion;
             // The stationary test player turns towards the nearest active opponent.
             // Restore resources so this tests reachability, not encounter balance.
@@ -73,6 +99,7 @@ int main() {
             }
             std::printf("%s, %d remaining\n",step.task,combat.remaining());
             assert(!combat.remaining());
+            assert(!combat.nearestOpponent(pos.x,pos.z,mx,mz));
             std::vector<aiVector3D> bodies;
             std::vector<std::size_t> ids;
             combat.visitCombatants([&](const NpcCombatant& npc) {

@@ -64,7 +64,12 @@ private:
     std::string personName;
     const char* interactionPrompt = nullptr;
     const char* questObjective = nullptr;
-    std::vector<std::string> messageLines;
+    UiCanvas::TextBlock objectiveText, messageText, rewardText, completionText, speechText;
+    std::vector<UiCanvas::TextBlock> replyText;
+    float replyWidth = 403;
+    std::array<GLuint,story::StackCount+3> itemIcons{};
+    const char* inventoryBlockReason() const;
+    bool canUseItems = false, canTrade = false;
     const char* questMessage = nullptr;
     bool swordCarried = false;
     float health = 1.0f;
@@ -139,6 +144,10 @@ public:
         const int item = requestedItem;
         requestedItem = -1;
         return item;
+    }
+    void setInventoryAccess(bool onFoot, bool trading) {
+        canUseItems=onFoot;
+        canTrade=onFoot && trading;
     }
     void inventoryResult(const std::string& message) { inventoryNotice = message; }
     void showReward(const std::string& message) {
@@ -221,10 +230,7 @@ public:
 
     void setQuestStatus(const char* objective, const char* message, bool hasSword) {
         questObjective = objective;
-        if (questMessage != message) {
-            questMessage = message;
-            messageLines = story::wrapSpeech(message ? message : "", 46);
-        }
+        questMessage = message;
         swordCarried = hasSword;
     }
     void setCombatStatus(float healthFraction, float damageFeedback, int remaining, bool onFoot, bool drawn,

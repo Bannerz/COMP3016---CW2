@@ -3,6 +3,7 @@
 #include <GL/glew.h>
 #include <array>
 #include <string>
+#include <vector>
 #include <unordered_map>
 
 struct UiRect {
@@ -57,6 +58,16 @@ public:
     void imageRotated(UiRect rect, GLuint texture, float opacity, float radians);
     void progressRing(UiRect rect, float progress, float revolution, UiColour colour);
     enum class TextSlot { Cached, Fps, Service };
+    struct TextBlock {
+        std::string source;
+        std::vector<std::string> lines;
+        int height = 0, limit = 0, width = 0;
+    };
+    // Sizes and widths are in drawable pixels, including the texture padding.
+    int textWidth(const std::string& value, float size, TextSlot slot = TextSlot::Cached);
+    void fitText(TextBlock& block, const std::string& value, float size, float maxWidth);
     void text(const std::string& value, float centreX, float centreY, float size,
         UiColour colour, TextSlot slot = TextSlot::Cached);
+private:
+    Label labelFor(const std::string& value, int pixelHeight, TextSlot slot);
 };
