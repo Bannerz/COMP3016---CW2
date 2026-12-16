@@ -88,7 +88,9 @@ bool UiCanvas::create()
             return 0.5 + sign(position - 0.5) * mapped;
         }
         void main() {
-            if (uStyle == 1 || uStyle == 7) {
+            if (uStyle == 12) {
+                pixel = texture(uImage, uv) * uColour.a;
+            } else if (uStyle == 1 || uStyle == 7) {
                 vec2 imageUv = uv;
                 if (uStyle == 7) {
                     imageUv = vec2(sliceAxis(uv.x, uSlice.x, uSlice.z),
@@ -309,6 +311,14 @@ void UiCanvas::backdrop()
 void UiCanvas::shadeBottom(UiRect rect, float opacity)
 {
     quad(rect, {0, 0, 0, opacity}, 5);
+}
+
+void UiCanvas::premultipliedImage(UiRect rect, GLuint texture, float opacity)
+{
+    if (!texture) return;
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    quad(rect, {1, 1, 1, opacity}, 12, texture);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
 void UiCanvas::image(UiRect rect, GLuint texture, float opacity)

@@ -54,6 +54,7 @@ public:
     void backdrop();
     void shadeBottom(UiRect rect, float opacity);
     void image(UiRect rect, GLuint texture, float opacity = 1.0f);
+    void premultipliedImage(UiRect rect, GLuint texture, float opacity);
     void nineSlice(UiRect rect, GLuint texture, std::array<float, 2> sourceInset, float borderPixels);
     void imageRotated(UiRect rect, GLuint texture, float opacity, float radians);
     void progressRing(UiRect rect, float progress, float revolution, UiColour colour);

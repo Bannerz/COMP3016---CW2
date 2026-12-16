@@ -1218,3 +1218,10 @@ A separate full export from the saved Blender layout published a new set of pack
 
 **Verification** — Debug and Release x64 built. A game test checked the equipment key with no gear, each item alone and both items, including a mixed equipped state. It triggered shield wear and breakage, used the blacksmith to repair both items, opened the inventory and checked worn and broken shield saves alongside all three earlier checkpoint versions.
 
+### AI-109 — Splash logo filtering (16 December 2026)
+
+**Request** — Remove white fringing around individual technology logos while preserving the background glow.
+
+**AI contribution** — AI added opt-in premultiplied alpha for WebP and PNG logo uploads before mipmap generation and matching UI blending during the splash fade.
+
+**Verification** — Release x64 built and reached the title menu. A separate OpenGL comparison rendered all four logos using both paths. The PhysX fringe disappeared, leaving dark lettering with lower contrast. SDL retains a visible outline in the artwork.

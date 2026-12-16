@@ -17,7 +17,8 @@
 namespace WebPTextures {
 	inline GLuint loadEncoded(const std::uint8_t* bytes, std::size_t encodedSize,
 		int& width, int& height, const char* source,
-		GLenum wrapS = GL_CLAMP_TO_EDGE, GLenum wrapT = GL_CLAMP_TO_EDGE, bool opaque = false)
+		GLenum wrapS = GL_CLAMP_TO_EDGE, GLenum wrapT = GL_CLAMP_TO_EDGE, bool opaque = false,
+		bool premultipliedUi = false)
 	{
 		WebPBitstreamFeatures features{};
 		if (!bytes || WebPGetFeatures(bytes, encodedSize, &features) != VP8_STATUS_OK) {
@@ -48,7 +49,15 @@ namespace WebPTextures {
 			return 0;
 		}
 		glBindTexture(GL_TEXTURE_2D, texture);
-		const GLint format = opaque && width >= 4096 && height >= 4096
+		// The UI blends in display space. Weight RGB before filtering and
+		// keep it in that space through mip generation and sampling.
+		if (premultipliedUi && features.has_alpha) {
+			auto* p = pixels.get();
+			for (std::size_t n = std::size_t(width) * height; n; --n, p += 4)
+				for (int c = 0; c < 3; ++c)
+					p[c] = std::uint8_t((p[c] * p[3] + 127) / 255);
+		}
+		const GLint format = premultipliedUi ? GL_RGBA8 : opaque && width >= 4096 && height >= 4096
 			? GL_COMPRESSED_SRGB : GL_SRGB8_ALPHA8;
 		glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0,
 			GL_RGBA, GL_UNSIGNED_BYTE, pixels.get());
@@ -66,7 +75,8 @@ namespace WebPTextures {
 	}
 
 	inline GLuint load(const char* path, int& width, int& height,
-		GLenum wrapS = GL_CLAMP_TO_EDGE, GLenum wrapT = GL_CLAMP_TO_EDGE, bool opaque = false)
+		GLenum wrapS = GL_CLAMP_TO_EDGE, GLenum wrapT = GL_CLAMP_TO_EDGE, bool opaque = false,
+		bool premultipliedUi = false)
 	{
 		std::size_t encodedSize = 0;
 		std::unique_ptr<void, decltype(&SDL_free)> encoded(
@@ -76,6 +86,6 @@ namespace WebPTextures {
 			return 0;
 		}
 		return loadEncoded(static_cast<const std::uint8_t*>(encoded.get()), encodedSize,
-			width, height, path, wrapS, wrapT, opaque);
+			width, height, path, wrapS, wrapT, opaque, premultipliedUi);
 	}
 }

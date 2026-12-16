@@ -62,7 +62,7 @@ void GameUi::startupSplash()
     MapTextures loader;
     glActiveTexture(GL_TEXTURE0);
     for (std::size_t i = 0; i < logos.size(); ++i) {
-        logos[i].texture = loader.loadPng(files[i]);
+        logos[i].texture = loader.loadImage(files[i], false, true);
         if (!logos[i].texture) continue;
         GLint w = 0, h = 0;
         glGetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &w);
@@ -102,7 +102,7 @@ void GameUi::startupSplash()
                 const float w = std::min(142.0f, 66.0f * logo.aspect);
                 const float h = w / logo.aspect;
                 if (logo.texture)
-                    canvas.image(layout.rect({x - w * 0.5f, 266 - h * 0.5f, w, h}), logo.texture, opacity);
+                    canvas.premultipliedImage(layout.rect({x - w * 0.5f, 266 - h * 0.5f, w, h}), logo.texture, opacity);
                 else
                     canvas.text(names[i], layout.x + x * layout.scale, layout.y + 266 * layout.scale,
                         26 * layout.scale, {0.11f, 0.12f, 0.13f, opacity});

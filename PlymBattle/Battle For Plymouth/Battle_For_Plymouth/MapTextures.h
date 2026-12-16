@@ -93,11 +93,12 @@ private:
         return uploadFrame(frame.Get(), wrapS, wrapT, opaque);
     }
 
-    GLuint uploadFrame(IWICBitmapFrameDecode* frame, GLenum wrapS, GLenum wrapT, bool opaque = false)
+    GLuint uploadFrame(IWICBitmapFrameDecode* frame, GLenum wrapS, GLenum wrapT, bool opaque = false,
+        bool premultipliedUi = false)
     {
         Microsoft::WRL::ComPtr<IWICFormatConverter> rgba;
         check(factory->CreateFormatConverter(rgba.GetAddressOf()), "create RGBA converter");
-        check(rgba->Initialize(frame, GUID_WICPixelFormat32bppRGBA,
+        check(rgba->Initialize(frame, premultipliedUi ? GUID_WICPixelFormat32bppPRGBA : GUID_WICPixelFormat32bppRGBA,
             WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom),
             "convert image to RGBA");
         UINT width = 0, height = 0;
@@ -118,7 +119,7 @@ private:
         glBindTexture(GL_TEXTURE_2D, texture);
         // Request GPU compression for the opaque 4K atlases. Other assets can
         // still carry alpha for cutouts and the HUD.
-        const GLint format = opaque && width >= 4096 && height >= 4096
+        const GLint format = premultipliedUi ? GL_RGBA8 : opaque && width >= 4096 && height >= 4096
             ? GL_COMPRESSED_SRGB : GL_SRGB8_ALPHA8;
         glTexImage2D(GL_TEXTURE_2D, 0, format, width, height,
             0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
@@ -248,7 +249,7 @@ public:
         return loadImage(path, opaque);
     }
 
-    GLuint loadImage(const wchar_t* path, bool opaque = false)
+    GLuint loadImage(const wchar_t* path, bool opaque = false, bool premultipliedUi = false)
     {
         const std::wstring extension = [&] {
             std::wstring value(path);
@@ -260,11 +261,11 @@ public:
             const auto utf8 = std::filesystem::path(path).u8string();
             int width = 0, height = 0;
             return WebPTextures::load(utf8.c_str(), width, height,
-                GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, opaque);
+                GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, opaque, premultipliedUi);
         }
         try {
             auto frame = openImage(path);
-            return uploadFrame(frame.Get(), GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, opaque);
+            return uploadFrame(frame.Get(), GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, opaque, premultipliedUi);
         }
         catch (const std::exception& error) {
             std::fprintf(stderr, "Image texture failed: %s\n", error.what());
