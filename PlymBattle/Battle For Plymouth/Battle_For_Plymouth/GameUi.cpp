@@ -23,10 +23,11 @@ constexpr UiColour questMarkerColour{0.45f, 0.80f, 1.0f, 1.0f};
 constexpr UiColour woundRed{0.85f, 0.24f, 0.18f, 1.0f};
 constexpr UiRect mapView{36, 38, 464, 464};
 constexpr UiRect closeMap{826, 47, 94, 32};
-constexpr int musicVolumeRow = 6;
-constexpr int musicMuteRow = 7;
-constexpr int effectsVolumeRow = 8;
-constexpr int optionsBackRow = 13;
+constexpr int displayRow = 6;
+constexpr int musicVolumeRow = 7;
+constexpr int musicMuteRow = 8;
+constexpr int effectsVolumeRow = 9;
+constexpr int controlsRow = 13;
 
 using exploration::travelPoints;
 using exploration::travelCount;
@@ -146,6 +147,11 @@ void GameUi::create()
     }
     glBindTexture(GL_TEXTURE_2D, 0);
 
+    applyAudio();
+}
+
+void GameUi::showWindow()
+{
     if (char* directory = SDL_GetPrefPath("Battle for Plymouth", "Battle for Plymouth")) {
         settingsPath = std::string(directory) + "options.cfg";
         SDL_free(directory);
@@ -183,11 +189,37 @@ void GameUi::create()
                     if (!bindable(*it) || std::find(loaded.begin(),it,*it)!=it) { valid=false; break; }
                 }
                 if (valid) bindings=loaded;
+                int mode;
+                if (valid && (options >> mode) && mode >= 0 && mode <= 2)
+                    displayMode = static_cast<DisplayMode>(mode);
             }
             SDL_free(data);
         }
     }
-    applyAudio();
+    if (!setDisplayMode(displayMode) && !setDisplayMode(DisplayMode::Borderless))
+        setDisplayMode(DisplayMode::Windowed);
+}
+
+bool GameUi::setDisplayMode(DisplayMode mode)
+{
+    // A null SDL fullscreen mode uses the desktop. A matching explicit
+    // mode requests exclusive fullscreen without changing resolution.
+    if (mode == DisplayMode::Fullscreen) {
+        const auto id = SDL_GetDisplayForWindow(window);
+        const auto* desktop = SDL_GetDesktopDisplayMode(id);
+        SDL_DisplayMode native{};
+        if (!desktop || !SDL_GetClosestFullscreenDisplayMode(id, desktop->w, desktop->h,
+                desktop->refresh_rate, true, &native) ||
+            !SDL_SetWindowFullscreenMode(window, &native)) return false;
+    } else if (!SDL_SetWindowFullscreenMode(window, nullptr)) return false;
+
+    const bool fullscreen = mode != DisplayMode::Windowed;
+    if (!SDL_SetWindowFullscreen(window, fullscreen) || !SDL_ShowWindow(window) ||
+        !SDL_SyncWindow(window)) return false;
+    const bool active = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (active != fullscreen) return false;
+    displayMode = mode;
+    return true;
 }
 
 void GameUi::save() const
@@ -198,6 +230,7 @@ void GameUi::save() const
        <<' '<<shadowsEnabled<<' '<<musicVolume<<' '<<musicMuted<<' '<<effectsVolume
        <<' '<<fov<<' '<<bob<<' '<<sprintToggle;
     for (auto key : bindings) out<<' '<<int(key);
+    out<<' '<<int(displayMode);
     const auto bytes=out.str();
     if (!SDL_SaveFile(settingsPath.c_str(),bytes.data(),bytes.size()))
         std::fprintf(stderr, "Could not save game options: %s\n", SDL_GetError());
@@ -294,14 +327,14 @@ float GameUi::grassDistance() const
 
 int GameUi::rowCount() const
 {
-    if (screen == Screen::Options) return optionsBackRow + 1;
+    if (screen == Screen::Options) return optionsBackRow() + 1;
     return screen == Screen::Pause ? (mapAvailable ? 6 : 5) : (ready ? 6 : 5);
 }
 
 UiRect GameUi::itemRect(int index) const
 {
     if (screen == Screen::Options)
-        return index == optionsBackRow ? UiRect{370, 443, 220, 39} : UiRect{267, 150.0f + 22 * index, 426, 21};
+        return index == optionsBackRow() ? UiRect{370, 443, 220, 39} : UiRect{267, 150.0f + 20.5f * index, 426, 20};
     if (screen == Screen::Title) return {50, 212.0f + 45 * index, 239, 42};
     return {337, 158.0f + 50 * index, 286, 44};
 }
@@ -332,8 +365,8 @@ bool GameUi::confirmRestart(const char* action) const
 void GameUi::activate(int direction)
 {
     if (screen == Screen::Options) {
-        if (selected == optionsBackRow) {
-            if (editingKeys) { editingKeys=false; selected=12; }
+        if (selected == optionsBackRow()) {
+            if (editingKeys) { editingKeys=false; selected=controlsRow; }
             else change(optionsParent);
             return;
         }
@@ -342,10 +375,10 @@ void GameUi::activate(int direction)
             else listening=true;
             return;
         }
-        if (selected==9) fov=std::clamp(fov+direction*5,50,90);
-        if (selected==10) bob=std::clamp(bob+direction*25,0,100);
-        if (selected==11) sprintToggle=!sprintToggle;
-        if (selected==12) { editingKeys=true; selected=0; return; }
+        if (selected==10) fov=std::clamp(fov+direction*5,50,90);
+        if (selected==11) bob=std::clamp(bob+direction*25,0,100);
+        if (selected==12) sprintToggle=!sprintToggle;
+        if (selected==controlsRow) { editingKeys=true; selected=0; return; }
         if (selected == 0) sensitivity = std::max(50, std::min(200, sensitivity + 25 * direction));
         if (selected == 1) {
             verticalSync = !verticalSync;
@@ -355,6 +388,15 @@ void GameUi::activate(int direction)
         if (selected == 3) viewSetting = (viewSetting + direction + 4) % 4;
         if (selected == 4) grassSetting = (grassSetting + direction + 4) % 4;
         if (selected == 5) shadowsEnabled = !shadowsEnabled;
+        if (selected == displayRow) {
+            const auto next = static_cast<DisplayMode>((int(displayMode) + direction + 3) % 3);
+            menuNotice = nullptr;
+            if (!setDisplayMode(next)) {
+                menuNotice = "Display mode unavailable";
+                if (!setDisplayMode(displayMode)) setDisplayMode(DisplayMode::Windowed);
+            }
+            applySync();
+        }
         if (selected == musicVolumeRow)
             musicVolume = std::max(0, std::min(100, musicVolume + 10 * direction));
         if (selected == effectsVolumeRow) effectsVolume = std::clamp(effectsVolume + 10 * direction, 0, 100);
@@ -594,14 +636,14 @@ bool GameUi::handle(const SDL_Event& event)
         case SDL_SCANCODE_DOWN: selected = (selected + 1) % rowCount(); break;
         case SDL_SCANCODE_LEFT:
         case SDL_SCANCODE_RIGHT:
-            if (screen == Screen::Options && !editingKeys && selected < optionsBackRow)
+            if (screen == Screen::Options && !editingKeys && selected < optionsBackRow())
                 activate(event.key.scancode == SDL_SCANCODE_LEFT ? -1 : 1);
             break;
         case SDL_SCANCODE_RETURN:
         case SDL_SCANCODE_KP_ENTER:
         case SDL_SCANCODE_SPACE: activate(); break;
         case SDL_SCANCODE_ESCAPE:
-            if (editingKeys) { editingKeys=false; selected=12; }
+            if (editingKeys) { editingKeys=false; selected=controlsRow; }
             else if (screen == Screen::Options) change(optionsParent);
             else if (screen == Screen::Pause) change(Screen::Play);
             break;
@@ -1466,7 +1508,7 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
     for (int i = 0; i < rowCount(); ++i) {
         const UiRect r = itemRect(i);
         const bool highlighted = i == selected;
-        if (screen == Screen::Options && i < optionsBackRow) {
+        if (screen == Screen::Options && i < optionsBackRow()) {
             fill(r, highlighted ? UiColour{0.18f, 0.145f, 0.095f, 1} : UiColour{0.09f, 0.095f, 0.10f, 1});
             if (editingKeys) {
                 const char* names[]={"Forward","Back","Left","Right","Jump","Toggle crouch","Eat food",
@@ -1477,12 +1519,13 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
                 continue;
             }
             const char* labels[] = {"Mouse sensitivity", "Vertical sync", "FPS counter",
-                "Scenery distance", "Grass distance", "Shadows", "Music volume", "Mute music", "Effects volume",
+                "Scenery distance", "Grass distance", "Shadows", "Display mode", "Music volume", "Mute music", "Effects volume",
                 "Vertical FOV", "Head bob", "Sprint", "Controls"};
+            constexpr const char* modes[] = {"< Fullscreen >", "< Windowed >", "< Borderless window >"};
             const std::string values[] = {"< " + std::to_string(sensitivity) + "% >",
                 verticalSync ? "On" : "Off", fpsEnabled ? "On" : "Off",
                 "< " + std::to_string(int(viewDistance())) + " m >",
-                "< " + std::to_string(int(grassDistance())) + " m >", shadowsEnabled ? "On" : "Off",
+                "< " + std::to_string(int(grassDistance())) + " m >", shadowsEnabled ? "On" : "Off", modes[int(displayMode)],
                 "< " + std::to_string(musicVolume) + "% >", musicMuted ? "On" : "Off",
                 "< " + std::to_string(effectsVolume) + "% >", "< "+std::to_string(fov)+" degrees >",
                 "< "+std::to_string(bob)+"% >",sprintToggle ? "Toggle" : "Hold","Edit keys"};
@@ -1500,7 +1543,8 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         text(label, r.x + r.w * 0.5f, r.y + r.h * 0.5f, 26, highlighted ? gold : muted);
     }
     if (screen == Screen::Options) {
-        text(editingKeys ? "Letters, digits or Space    I, J, M and G reserved    Esc cancels    Duplicate keys swap" :
+        if (menuNotice && !editingKeys) text(menuNotice,480,512,17,gold);
+        else text(editingKeys ? "Letters, digits or Space    I, J, M and G reserved    Esc cancels    Duplicate keys swap" :
              "F5   Save     F9   Load     F10   Hide HUD     Ctrl   Hold crouch     Shift   Sprint",480,512,17,muted);
     }
     if (screen == Screen::Pause && menuNotice) text(menuNotice, 480, 492, 19, gold);

@@ -1225,3 +1225,11 @@ A separate full export from the saved Blender layout published a new set of pack
 **AI contribution** — AI added opt-in premultiplied alpha for WebP and PNG logo uploads before mipmap generation and matching UI blending during the splash fade.
 
 **Verification** — Release x64 built and reached the title menu. A separate OpenGL comparison rendered all four logos using both paths. The PhysX fringe disappeared, leaving dark lettering with lower contrast. SDL retains a visible outline in the artwork.
+
+### AI-110 — Display modes (16 December 2026)
+
+**Request** — Start in fullscreen and offer windowed, borderless window and fullscreen options.
+
+**AI contribution** — AI added a display mode selector to the title and pause menus. The game reads preferences before showing the splash, defaults to fullscreen for older settings and saves the chosen mode after the key bindings.
+
+**Verification** — Release x64 built. A temporary SDL test with isolated preferences checked startup with legacy settings, switching by keyboard and mouse, restoring saved modes and relative mouse capture after resuming. SDL reported 2940 × 1846 for both fullscreen modes and 960 × 540 for the initial window.

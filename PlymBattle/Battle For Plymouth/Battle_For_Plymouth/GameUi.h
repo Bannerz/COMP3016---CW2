@@ -140,6 +140,10 @@ private:
 
     void change(Screen next);
     void activate(int direction = 1);
+    enum class DisplayMode { Fullscreen, Windowed, Borderless };
+    DisplayMode displayMode = DisplayMode::Fullscreen;
+    bool setDisplayMode(DisplayMode mode);
+    int optionsBackRow() const { return editingKeys ? 13 : 14; }
     void applySync();
     void applyAudio();
     void save() const;
@@ -164,6 +168,7 @@ private:
 public:
     GameUi(SDL_Window* window, UiCanvas& canvas, GameAudio& audio)
         : window(window), canvas(canvas), audio(audio) {}
+    void showWindow();
     void startupSplash();
     void create();
     void release();

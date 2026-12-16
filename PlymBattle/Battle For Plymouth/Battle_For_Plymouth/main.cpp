@@ -131,7 +131,7 @@ int main(int argc, char* argv[])
 
     SDL_Window* window = SDL_CreateWindow(
         "Battle for Plymouth", 960, 540,
-        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
+        SDL_WINDOW_HIDDEN | SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
     );
     if (!window) {
         std::fprintf(stderr, "Window creation failed: %s\n", SDL_GetError());
@@ -165,6 +165,7 @@ int main(int argc, char* argv[])
     }
     GameAudio audio;
     GameUi ui(window, uiCanvas, audio);
+    ui.showWindow();
     ui.startupSplash();
     if (!ui.wantsQuit()) {
         ui.create();
