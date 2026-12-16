@@ -528,7 +528,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                 L"assets/world/Access_Paths.png", &fieldCrops, &smithyTrail);
         }
         if (loading.update(0.98f, true)) {
-            peasants.load(map, player);
+            peasants.load(map, player, church.worldToLocal());
             combat.loadTownGuards(map, player);
             if (player.sampleStandingGround(SmithQuest::campX, SmithQuest::campZ, campY)) {
                 aiMatrix4x4 campTransform;
@@ -787,10 +787,16 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
         story::Service service = story::None;
         const char* repair = nullptr;
         const char* prompt = nullptr;
+        NpcCombatant* body = nullptr;
         bool quest = false, talk = false, door = false;
     };
     const auto interactionHere = [&]() {
         Interaction here;
+        here.body = combat.lootTarget({mapX,mapY,mapZ},mapYaw,mapPitch,player);
+        if (here.body) {
+            here.prompt = here.body->loot == NpcCombatant::Loot::Buckle ? "Loot guard" : "Loot enemy";
+            return here;
+        }
         const auto feet=player.feet();
         if (smithQuestAvailable && campaign.target()==story::Iron)
             here.smith=smithQuest.interactionAt(feet.x,feet.y,feet.z,campY,
@@ -1011,7 +1017,10 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
                     }
                     if (!flying && (key==SDL_SCANCODE_E || key==SDL_SCANCODE_F || key==SDL_SCANCODE_G)) {
                         const auto here=interactionHere();
-                        if (here.talk && (!here.door || key!=SDL_SCANCODE_E)) {
+                        if (here.body && key==SDL_SCANCODE_E) {
+                            if (!here.body->takeLoot(campaign.pennies,campaign.bag.items[story::Buckle]))
+                                tell("No room for more.");
+                        } else if (here.talk && (!here.door || key!=SDL_SCANCODE_E)) {
                             jumpPressed=attackPressed=false;
                             beginTalk(here);
                         } else if (key==SDL_SCANCODE_E && !interact()) {

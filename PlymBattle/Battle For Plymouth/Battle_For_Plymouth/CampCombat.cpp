@@ -71,10 +71,16 @@ void CampCombat::load(MapPreview& map, const PlayerPhysics& player)
         aiMatrix4x4 transform;
         aiMatrix4x4::Translation(point, transform);
         std::vector<MapPreview::AnimatedActor> actors;
-        if (!map.loadInstances(post.model, {transform}, &actors) || actors.empty() || !actors.front().count)
+        const std::vector<aiMatrix4x4> placements(1 + fallen[i].size(), transform);
+        if (!map.loadInstances(post.model, placements, &actors) ||
+            actors.size() != placements.size() || !actors.front().count)
             continue;
         auto& bandit = bandits[i];
         bandit.actor = actors.front();
+        for (std::size_t j=0; j<fallen[i].size(); ++j) {
+            fallen[i][j].actor = actors[j+1];
+            map.setActorActive(actors[j+1],false);
+        }
         bandit.home = bandit.position = point;
         bandit.yaw = post.yaw;
         bandit.health = post.health;
@@ -197,6 +203,7 @@ void CampCombat::pose(MapPreview& map, const NpcCombatant& npc, bool armed)
     float pitch = 0.0f;
     NpcActionPose action;
     action.leftPunch = npc.leftPunch;
+    action.weaponDraw = npc.weaponDraw;
     if (npc.health <= 0.0f) pitch = -1.52f * npc.fall;
     else if (npc.flinch > 0.0f) {
         const float elapsed = npc.flinchDuration - npc.flinch;
@@ -318,6 +325,8 @@ void CampCombat::hit(const aiVector3D& eye, float yaw, float pitch, PlayerPhysic
     hitDirection = (forward * 0.45f - cameraRight * 0.85f).Normalize();
     hitPending = swordSwing && !practice;
     if (target->health <= 0.0f && !practice) {
+        if (role == Target::Guard) target->loot = NpcCombatant::Loot::Buckle;
+        if (role == Target::Bandit) target->loot = NpcCombatant::Loot::Pennies;
         RagdollRig::Segments segments;
         if (map.ragdollSegments(target->actor, segments)) {
             target->ragdoll = player.startRagdoll(segments, push);
@@ -520,6 +529,7 @@ void CampCombat::updateActor(NpcCombatant& npc, float dt, const Defender& defend
         return;
     }
 
+    if (armed) npc.updateDraw(npc.reaction != Reaction::Peaceful, dt);
     npc.flinch = std::max(0.0f, npc.flinch - dt);
     npc.recovery = std::max(0.0f, npc.recovery - dt);
     bool walking = false;
@@ -551,7 +561,7 @@ void CampCombat::updateActor(NpcCombatant& npc, float dt, const Defender& defend
                 }
             } else if (distance > (armed ? 1.47f : 1.23f)) {
                 walking = move(npc, feet, pursuitSpeed, dt, player, armed, defender.onFoot);
-            } else if (npc.recovery <= 0.0f) {
+            } else if (npc.recovery <= 0.0f && (!armed || npc.weaponDraw >= 1.f)) {
                 npc.leftPunch = !npc.leftPunch;
                 npc.windup = windupTime;
             }
@@ -609,6 +619,11 @@ void CampCombat::update(float dt, bool onFoot, const aiVector3D& feet, float eye
         updateActor(bandit, dt, defender, true, player, map, 4.65f);
     }
 
+    for (auto& row : fallen)
+        for (auto& body : row)
+            if (body.loot != NpcCombatant::Loot::None && body.fall < 1.f)
+                updateActor(body, dt, defender, true, player, map);
+
     detected = std::any_of(bandits.begin(),bandits.end(),[](const NpcCombatant& npc) {
         return npc.health > 0 && npc.reaction == Reaction::Fight;
     });
@@ -635,7 +650,7 @@ void CampCombat::update(float dt, bool onFoot, const aiVector3D& feet, float eye
         if (guard.reaction == Reaction::Fight || guard.reaction == Reaction::Search) {
             townBattle = true;
         } else if (distanceXZ(guard.position, guard.home) < 0.12f && guard.walkBlend <= 0.0f) {
-            if (guard.yaw == post.postYaw && guard.flinch <= 0.0f) continue;
+            if (guard.yaw == post.postYaw && guard.flinch <= 0.0f && guard.weaponDraw == 0.f) continue;
             guard.yaw = post.postYaw;
         }
         updateActor(guard, dt, defender, true, player, map, 5.2f);
@@ -748,6 +763,9 @@ bool CampCombat::inBattle() const
 
 bool CampCombat::hasMovingRagdolls() const
 {
+    for (const auto& row : fallen)
+        for (const auto& body : row)
+            if (body.ragdoll) return true;
     return std::any_of(bandits.begin(), bandits.end(),
         [](const NpcCombatant& bandit) { return bool(bandit.ragdoll); }) ||
         std::any_of(townGuards.begin(), townGuards.end(),
@@ -800,9 +818,44 @@ bool CampCombat::recoverFromDefeat(PlayerPhysics& player, MapPreview& map, bool 
 }
 
 // Reuse the four woodland opponents once Blood and Iron has released them.
+NpcCombatant* CampCombat::lootTarget(const aiVector3D& eye, float yaw, float pitch,
+    const PlayerPhysics& player)
+{
+    if (pitch < .15f) return nullptr;
+    const aiVector3D forward(std::sin(yaw)*std::cos(pitch), -std::sin(pitch),
+                            -std::cos(yaw)*std::cos(pitch));
+    NpcCombatant* best = nullptr;
+    float bestScore = 1.f;
+    const auto consider = [&](NpcCombatant& npc) {
+        using Loot = NpcCombatant::Loot;
+        if (npc.fall < 1.f || (npc.loot != Loot::Pennies && npc.loot != Loot::Buckle)) return;
+        const auto point = npc.position + aiVector3D(0,.32f,0);
+        const auto delta = point-eye;
+        const float depth = delta*forward;
+        if (depth <= 0 || delta.SquareLength() > 8.f || distanceXZ(point,eye)>2.15f) return;
+        const float score = (delta-forward*depth).SquareLength() + .025f*depth;
+        if (score < bestScore && player.clearMeleePath({eye.x,eye.y,eye.z},{point.x,point.y,point.z})) {
+            bestScore = score;
+            best = &npc;
+        }
+    };
+    for (auto& npc : bandits) consider(npc);
+    for (auto& row : fallen) for (auto& body : row) consider(body);
+    for (auto& guard : townGuards) consider(guard.fighter);
+    return best;
+}
+
 void CampCombat::endWave(MapPreview& map)
 {
-    for (auto& npc : bandits) {
+    // Leave the actual animated placement in place, including any moving
+    // ragdoll. Reuse the oldest placement of the same model for the next wave.
+    const bool completed = !practice && remaining() == 0;
+    for (std::size_t i=0; i<bandits.size(); ++i) {
+        auto& npc = bandits[i];
+        if (completed && npc.loot != NpcCombatant::Loot::None) {
+            std::swap(npc, fallen[i][nextFallen[i]]);
+            nextFallen[i] = (nextFallen[i]+1) % fallen[i].size();
+        }
         const auto actor = npc.actor;
         npc = {};
         npc.actor = actor;
@@ -826,7 +879,8 @@ bool CampCombat::startWave(const aiVector3D& centre, const std::array<float,4>& 
 {
     endWave(map);
     pursuingKit = ambush;
-    if (training && instructor.count && bandits.front().actor.count) {
+    if (training) {
+        if (!instructor.count || !bandits.front().actor.count) return false;
         std::swap(instructor,bandits.front().actor);
         practice = true;
     }
@@ -902,11 +956,12 @@ void CampCombat::support(float dt, int count, bool equipped, const PlayerPhysics
         }
         ally.yaw=std::atan2(foe->position.x-ally.position.x,foe->position.z-ally.position.z);
         ally.recovery=std::max(0.f,ally.recovery-dt);
+        ally.updateDraw(true,dt);
         ally.walkBlend=0;
         if (distanceXZ(ally.position,foe->position)>1.55f) {
             ally.windup=0;
             if (move(ally,foe->position,3.1f,dt,player,true,true)) ally.walkBlend=1;
-        } else if (!ally.recovery) {
+        } else if (!ally.recovery && ally.weaponDraw >= 1.f) {
             if (ally.windup<=0) ally.windup=windupTime;
             ally.windup-=dt;
             if (ally.windup<=0) {

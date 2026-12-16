@@ -170,7 +170,7 @@ MapPreview::Surface MapPreview::fallbackSurface(const aiScene& scene, const aiMa
     return {texture, texture ? Projected : ColourOnly};
 }
 
-void MapPreview::collectNodes(const aiNode* node, const aiMatrix4x4& parent, unsigned meshOffset)
+void MapPreview::collectNodes(const aiNode* node, const aiMatrix4x4& parent, unsigned meshOffset, double phase)
 {
     // Assimp stores each node relative to its parent. Accumulate the world transform.
     aiMatrix4x4 world = parent * node->mTransformation;
@@ -191,7 +191,6 @@ void MapPreview::collectNodes(const aiNode* node, const aiMatrix4x4& parent, uns
         Placement placement{meshIndex, world, world, transformBounds(mesh.bounds, world)};
         if (mesh.skin) {
             placement.bounds.half += aiVector3D(0.15f, 0.15f, 0.15f);
-            const double phase = std::fmod(animatedPlacements.size() * 1.618, 8.0);
             animatedPlacements.push_back({placement, phase, {}});
             continue;
         }
@@ -224,7 +223,7 @@ void MapPreview::collectNodes(const aiNode* node, const aiMatrix4x4& parent, uns
     }
 
     for (unsigned i = 0; i < node->mNumChildren; ++i)
-        collectNodes(node->mChildren[i], world, meshOffset);
+        collectNodes(node->mChildren[i], world, meshOffset, phase);
 }
 
 void MapPreview::configureShader(GLuint program)
@@ -707,13 +706,16 @@ bool MapPreview::upload(const aiScene* scene,
     if (!transforms.empty()) {
         for (const auto& transform : transforms) {
             const auto first = animatedPlacements.size();
-            collectNodes(scene->mRootNode, transform, meshOffset);
+            // Assimp splits the body, uniform and equipment by material. All parts
+            // of this actor must sample the same instant on the skeleton.
+            const double phase = std::fmod(first * 1.618, 8.0);
+            collectNodes(scene->mRootNode, transform, meshOffset, phase);
             if (actors) actors->push_back({first, animatedPlacements.size() - first,
                 aiMatrix4x4(transform).Inverse()});
         }
         return placements.size() > firstPlacement || animatedPlacements.size() > firstAnimated;
     }
-    collectNodes(scene->mRootNode, aiMatrix4x4{}, meshOffset);
+    collectNodes(scene->mRootNode, aiMatrix4x4{}, meshOffset, 0.0);
     replaceLegacyHaystacks();
     if (shaderProgram) {
         std::array<float, 8> anchors{};
@@ -859,7 +861,7 @@ void MapPreview::applyRagdoll(const AnimatedActor& actor, const RagdollRig::Delt
         auto& instance = animatedPlacements[i];
         if (!instance.ragdollSource) continue;
         auto& model = instance.model;
-        meshes[model.meshIndex].skin->applyRagdoll(*instance.ragdollSource, instance.palette, model.transform, deltas);
+        meshes[model.meshIndex].skin->applyRagdoll(*instance.ragdollSource, instance.palette, model.transform, deltas, instance.action.weaponDraw);
         model.bounds = {(low + high) * 0.5f, (high - low) * 0.5f + aiVector3D(0.6f, 0.35f, 0.6f)};
         if (settled) instance.ragdollSource.reset();
     }

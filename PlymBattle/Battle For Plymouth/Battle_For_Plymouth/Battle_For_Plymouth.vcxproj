@@ -237,6 +237,7 @@
     <ClInclude Include="MapTextures.h" />
     <ClInclude Include="WebPTexture.h" />
     <ClInclude Include="Peasants.h" />
+    <ClInclude Include="ResidentIdentity.h" />
     <ClInclude Include="PeasantBrain.h" />
     <ClInclude Include="PaintedPaths.h" />
     <ClInclude Include="PlayerPhysics.h" />

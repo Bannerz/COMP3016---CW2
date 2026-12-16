@@ -8,12 +8,13 @@
 #include "CampCombat.h"
 #include "PaintedPaths.h"
 #include "PeasantBrain.h"
+#include "ResidentIdentity.h"
 #include "PlayerPhysics.h"
 #include "SmithQuest.h"
 
 class Peasants {
     static constexpr std::size_t noSpawn = static_cast<std::size_t>(-1);
-    static constexpr unsigned modelCount = 6, slotsPerModel = 6;
+    static constexpr unsigned modelCount = residents::female.size(), slotsPerModel = 6;
     static constexpr float spawnDistance = 105.0f, despawnDistance = 135.0f;
     static constexpr float corpseDistance = 55.0f;
 
@@ -33,6 +34,13 @@ class Peasants {
 
     std::vector<SpawnPoint> spawnPoints;
     std::vector<Townsperson> townsfolk;
+    struct Worshipper {
+        MapPreview::AnimatedActor actor;
+        aiVector3D seat;
+        std::string name;
+        bool visible = false;
+    };
+    std::vector<Worshipper> congregation;
     NpcCombatant smith;
     PaintedPaths paths;
     std::mt19937 random{1450};
@@ -56,9 +64,9 @@ class Peasants {
     void refresh(const aiVector3D& nearby, const PlayerPhysics& player, MapPreview& map);
 
 public:
-    std::array<MapPreview::AnimatedActor,modelCount> speakers{};
+    std::array<MapPreview::AnimatedActor,2 * modelCount> speakers{};
     std::array<MapPreview::AnimatedActor,2> survivors{};
-    void load(MapPreview& map, const PlayerPhysics& player);
+    void load(MapPreview& map, const PlayerPhysics& player, const aiMatrix4x4* toChurch = nullptr);
     void update(float dt, const aiVector3D& playerPosition, bool onFoot,
         const PlayerPhysics& player, MapPreview& map);
 
@@ -92,6 +100,8 @@ public:
     template<class Visitor>
     void visitResidents(const Visitor& visit) const {
         if (smithLoaded() && smithAlive()) visit(smith.position,"Will");
+        for (const auto& person : congregation)
+            if (person.visible) visit(person.seat,person.name.c_str(),1.12f);
         for (const auto& person : townsfolk) {
             if (person.spawn == noSpawn || person.fighter.health <= 0 || !person.fighter.actor.count) continue;
             visit(person.fighter.position,spawnPoints[person.spawn].name.c_str());
@@ -114,7 +124,7 @@ public:
     }
 };
 
-inline void Peasants::load(MapPreview& map, const PlayerPhysics& player)
+inline void Peasants::load(MapPreview& map, const PlayerPhysics& player, const aiMatrix4x4* toChurch)
 {
     smith.home = smith.position = {SmithQuest::smithX, SmithQuest::smithY, SmithQuest::smithZ};
     aiMatrix4x4 smithTransform;
@@ -141,20 +151,7 @@ inline void Peasants::load(MapPreview& map, const PlayerPhysics& player)
             std::fprintf(stderr, "Invalid settlement spawn point on line %u\n", number);
             continue;
         }
-        // Residents keep their names when their home acquires a new actor slot.
-        static constexpr const char* given[] = {
-            "Avery","Morgan","Rowan","Ellis","Marion","Francis","Perry","Robin",
-            "Aubrey","Hester","Nicholas","Hilary","Clem","Jory","Kit","Giles",
-            "Thomas","Edith","Margery","Walter","Beatrice","Edmund","John","Mary",
-            "Rose","Gilbert","Alice","Peter","Simon","Matilda","William","Geoffrey"
-        };
-        static constexpr const char* family[] = {
-            "Rowe","Webb","Fry","Goodwin","Hale","Pike","Baker","Cole",
-            "Dyer","Marsh","Reed","Ward","Prowse","Drake","Wren","Brook"
-        };
-        const auto id = spawnPoints.size();
-        const auto surname = (id * 7 + id / std::size(given)) % std::size(family);
-        spawnPoints.push_back({{x, 0.0f, z}, std::string(given[id % std::size(given)]) + " " + family[surname]});
+        spawnPoints.push_back({{x, 0.0f, z}, residents::nameFor(spawnPoints.size())});
     }
     if (spawnPoints.empty()) return;
 
@@ -185,19 +182,49 @@ inline void Peasants::load(MapPreview& map, const PlayerPhysics& player)
     // Load six mesh/rig prototypes once. Their reusable slots have no visible
     // model, pose update, shadow or brain until a nearby spawn point claims one.
 
+    // Measured on the Minster oak seats, in the floor node's glTF space.
+    // Each pair shares one resident prototype. Keep the central aisle free.
+    struct Seat { float x,z,bow; };
+    static constexpr Seat seats[][2] = {
+        {{-5.52f, 8.82f,.11f}, { .46f,-6.25f,.18f}},
+        {{-4.68f, 8.82f,.19f}, {-10.3f,4.92f,.08f}},
+        {{-.53f, 6.22f,.08f}, {-5.09f,-9.85f,.15f}},
+        {{ .32f, 6.22f,.15f}, { 5.37f,-4.95f,.22f}},
+        {{-4.39f, 3.62f,.20f}, {-.64f,-12.45f,.09f}},
+        {{-5.22f,-3.55f,.09f}, { .23f,10.12f,.17f}}
+    };
+    static_assert(std::size(seats)==modelCount);
+    const auto church = toChurch ? aiMatrix4x4(*toChurch).Inverse() : aiMatrix4x4{};
     for (unsigned model = 0; model < modelCount; ++model) {
         const std::string path = "assets/people/runtime/peasant_" + std::to_string(model + 1) + ".glb";
         std::vector<MapPreview::AnimatedActor> actors;
-        const std::vector<aiMatrix4x4> vacant(slotsPerModel+1+(model<survivors.size()));
+        const std::vector<aiMatrix4x4> vacant(slotsPerModel+2+(model<survivors.size())+(toChurch ? 2 : 0));
         if (!map.loadInstances(path.c_str(), vacant, &actors) || actors.size()!=vacant.size()) continue;
+        if (toChurch) for (unsigned i=0; i<2; ++i) {
+            const auto actor=actors.back();
+            actors.pop_back();
+            if (!actor.count) continue;
+            const auto& seat=seats[model][i];
+            aiMatrix4x4 offset;
+            aiMatrix4x4::Translation({seat.x,.795f,seat.z},offset);
+            const auto placement=church*offset;
+            NpcActionPose pose;
+            pose.seatedBow=seat.bow;
+            map.setActorPose(actor,placement,0,0,pose);
+            map.setActorActive(actor,false);
+            congregation.push_back({actor,placement*aiVector3D{},residents::nameFor(192+i*modelCount+model)});
+        }
         if (model<survivors.size()) {
             survivors[model]=actors.back();
             map.setActorActive(actors.back(),false);
             actors.pop_back();
         }
-        speakers[model] = actors.back();
-        map.setActorActive(actors.back(),false);
-        actors.pop_back();
+        // Two speakers can share a model when quests overlap nearby services.
+        for (unsigned slot : {model, model + modelCount}) {
+            speakers[slot] = actors.back();
+            map.setActorActive(actors.back(),false);
+            actors.pop_back();
+        }
         for (const auto& actor : actors) {
             if (!actor.count) continue;
             map.setActorActive(actor, false);
@@ -236,14 +263,16 @@ inline void Peasants::refresh(const aiVector3D& nearby, const PlayerPhysics& pla
     std::sort(candidates.begin(), candidates.end());
     for (const auto& candidate : candidates) {
         const std::size_t point = candidate.second;
-        const unsigned preferred = static_cast<unsigned>(point % modelCount);
+        const unsigned preferred = residents::modelFor(point);
         auto slot = std::find_if(townsfolk.begin(), townsfolk.end(), [&](const Townsperson& person) {
             return person.spawn == noSpawn && person.model == preferred;
         });
         if (slot == townsfolk.end()) {
             slot = std::find_if(townsfolk.begin(), townsfolk.end(),
-                [](const Townsperson& person) { return person.spawn == noSpawn; });
-            if (slot == townsfolk.end()) break;
+                [point](const Townsperson& person) {
+                    return person.spawn == noSpawn && residents::compatible(point, person.model);
+                });
+            if (slot == townsfolk.end()) continue;
         }
         auto p = spawnPoints[point].location;
         if (!player.sampleStandingGround(p.x, p.z, p.y, true) ||
@@ -281,7 +310,15 @@ inline void Peasants::refresh(const aiVector3D& nearby, const PlayerPhysics& pla
 inline void Peasants::update(float dt, const aiVector3D& playerPosition, bool onFoot,
     const PlayerPhysics& player, MapPreview& map)
 {
-    if (dt <= 0.0f || townsfolk.empty()) return;
+    if (dt <= 0.0f) return;
+    for (auto& person : congregation) {
+        const float range = person.visible ? 65.f : 55.f;
+        const bool nearby = distanceSquaredXZ(playerPosition,person.seat) < range*range;
+        if (person.visible == nearby) continue;
+        person.visible = nearby;
+        map.setActorActive(person.actor,nearby);
+    }
+    if (townsfolk.empty()) return;
     refreshDelay -= dt;
     // A large change of viewpoint, including fast travel, refreshes at once.
     if (refreshDelay <= 0.0f || (lastChecked - playerPosition).SquareLength() > 22.0f * 22.0f) {

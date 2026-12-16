@@ -24,6 +24,10 @@ Pick **Save Game** from the pause menu to write the local checkpoint. It stores 
 
 In melee, gold brackets beside the crosshair show when the camera is tracking an attacker. Press **Q** to toggle the assist. Turning the mouse or sprinting lets you look away.
 
+Guards and bandits carry their weapons at the hip until alerted. They draw before striking and stow them when they stand down.
+
+Look down at a fallen enemy from close range and press **E** once the body settles. Bandits and raiders carry a penny each. Town guards carry a brass buckle you can sell at market. Practice bouts give no loot. Recent bodies stay in the world during the session. Save before quitting to keep collected loot. Uncollected loot does not carry over when you reload.
+
 ### Crouch and sneak
 
 Tap **C** to toggle crouching or hold **Ctrl** for a temporary crouch. You move more slowly, with less camera bob and a lower collision capsule. Jumping and sprinting are disabled until you stand. If a low ceiling blocks you, move into the open to stand automatically. In fly mode left Ctrl still descends.
@@ -71,6 +75,8 @@ Footfalls follow distance travelled while grounded. Crouching softens them and s
 ## Townsfolk
 
 The townsfolk use rigs from the [CraftPix medieval people pack](https://craftpix.net/freebies/free-medieval-3d-people-low-poly-models/). The game loads the six textured GLBs in `assets/people/runtime` and reuses their actor slots. The grouped coordinates in `assets/people/SettlementSpawns.txt` set the population of each settlement and town district. Add one X and Z coordinate pair to add a resident. PhysX checks the floor and clearance when the player comes within 105 m of a spot. Residents unload past 135 m, so crossing the spawn radius repeatedly does not flicker.
+
+`ResidentIdentity.h` pairs the numbered models with stable names based on the settlement entry. Models 1, 3 and 5 use the men's list and 2, 4 and 6 use the women's list. When the preferred model is busy, another compatible model can take the slot. Quest speakers use the dialogue identity. The town watch uses a separate uniformed variant of model 3, including Kit's seated pose.
 
 The townsfolk follow nearby painted roads, field lanes and building approaches using the masks read by `PaintedPaths.h`. Residents without a reachable route still wander near their spawn. They pause between walks and turn towards a player who approaches on foot. `PeasantBrain.h` controls those states, and PhysX checks ground and obstacles along the routes. `SkeletalAnimation.h` blends the standing idle and walk loops. `basic.vert` skins both the visible character and its shadow with up to four joint weights per vertex.
 

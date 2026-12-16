@@ -19,7 +19,7 @@ class Scene {
     std::vector<aiVector3D> survivors;
 
     void updateSpeakers(const Objective* objective, const aiVector3D& eye, MapPreview& map,
-        const PlayerPhysics& player, const Peasants& people, const CampCombat& combat) {
+        const PlayerPhysics& player) {
         // Match resident streaming distances. Advancing dialogue or switching
         // quests must never reclaim a rig while the player is still beside it.
         nearby.erase(std::remove_if(nearby.begin(), nearby.end(), [&](const Speaker& npc) {
@@ -31,41 +31,22 @@ class Scene {
         for (const auto& npc : nearby)
             if (npc.place.within(eye.x,eye.z,8.f)) facePlayer(npc,eye,map);
         if (objective && conversationStep(*objective))
-            ensureSpeaker(objective->place,eye,map,player,people,combat);
+            ensureSpeaker(objective->place,eye,player);
     }
 
-    void ensureSpeaker(Point p, const aiVector3D& eye, MapPreview& map,
-        const PlayerPhysics& player, const Peasants& people, const CampCombat& combat) {
+    void ensureSpeaker(Point p, const aiVector3D& eye, const PlayerPhysics& player) {
         if (!p.within(eye.x,eye.z,105.f) || smith.within(p.x,p.z) || speakerAt(p)) return;
-        const bool watch = castle.within(p.x,p.z,8) || yard.within(p.x,p.z) || shield.within(p.x,p.z);
-        const unsigned model = inn.within(p.x,p.z) ? 1 : church.within(p.x,p.z) ? 2 :
-            market.within(p.x,p.z) ? 3 : barn.within(p.x,p.z) ? 4 : fish.within(p.x,p.z) ? 5 : 0;
-        const auto available = [&](const auto& pool) {
-            for (std::size_t i=0; i<pool.size(); ++i) {
-                const auto& actor = pool[(model+i)%pool.size()];
-                if (actor.count && std::none_of(nearby.begin(),nearby.end(),
-                    [&](const Speaker& npc) { return npc.actor.first==actor.first; }))
-                    return actor;
-            }
-            return MapPreview::AnimatedActor{};
-        };
-        const auto actor = watch ? available(combat.speakers) : available(people.speakers);
-        if (!actor.count) return;
         if (shield.within(p.x,p.z,.1f)) {
             // The standing clearance box would reject the wall behind his back.
             aiVector3D seat{p.x,0,p.z};
             if (!player.sampleTerrain(p.x,p.z,seat.y)) return;
-            nearby.push_back({p,seat,actor,"Kit"});
-            facePlayer(nearby.back(),eye,map);
-            map.setActorActive(actor,true);
+            nearby.push_back({p,seat,{},"Kit"});
             return;
         }
         for (float a : {0.f,1.57f,3.14f,4.71f}) {
             aiVector3D pos{p.x+std::sin(a)*1.1f,0,p.z+std::cos(a)*1.1f};
             if (!player.sampleStandingGround(pos.x,pos.z,pos.y,true)) continue;
-            nearby.push_back({p,pos,actor});
-            facePlayer(nearby.back(),eye,map);
-            map.setActorActive(actor,true);
+            nearby.push_back({p,pos,{}});
             break;
         }
     }
@@ -193,11 +174,11 @@ public:
                 return true;
             }),nearby.end());
         }
-        updateSpeakers(c.objective(),eye,map,player,people,combat);
-        if (injured) ensureSpeaker(shield,eye,map,player,people,combat);
+        updateSpeakers(c.objective(),eye,map,player);
+        if (injured) ensureSpeaker(shield,eye,player);
         const auto service=story::nearby(c,eye.x,eye.z);
         if (service!=None)
-            ensureSpeaker(servicePlace(service,eye.x,eye.z),eye,map,player,people,combat);
+            ensureSpeaker(servicePlace(service,eye.x,eye.z),eye,player);
         // Reuse the dialogue identity until a new speaker takes this location.
         const auto* step=c.objective();
         for (auto& npc : nearby) {
@@ -205,12 +186,41 @@ public:
             const auto job=story::nearby(c,npc.place.x,npc.place.z);
             const auto place=servicePlace(job,npc.place.x,npc.place.z);
             const auto role=npc.place.within(place.x,place.z,.1f) ? job : None;
-            if (!quest && role==None) continue;
-            if (npc.namedFor==(quest ? step : nullptr) && npc.service==role && !npc.name.empty()) continue;
+            if (npc.actor.count && !quest && role==None) continue;
+            if (npc.actor.count && npc.namedFor==(quest ? step : nullptr) && npc.service==role) continue;
+            const bool seated=shield.within(npc.place.x,npc.place.z,.1f);
+            const std::string name=seated ? "Kit" : conversation(c,quest,role,nullptr).name;
+            const bool watch=seated || castle.within(npc.place.x,npc.place.z,8) ||
+                yard.within(npc.place.x,npc.place.z) || name=="Kit" || name=="Rous" || name=="Captain Rous";
+            const auto available = [&](const auto& pool, unsigned preferred, unsigned variants) {
+                // Try both copies of a civilian model before another compatible appearance.
+                const auto copies=pool.size()/variants;
+                for (std::size_t i=0; i<pool.size(); ++i) {
+                    const auto model=(preferred+i/copies)%variants;
+                    if (!watch && !residents::compatible(preferred,model)) continue;
+                    const auto& actor=pool[model+(i%copies)*variants];
+                    if (actor.count && std::none_of(nearby.begin(),nearby.end(),[&](const Speaker& other) {
+                        return &other!=&npc && other.actor.count && other.actor.first==actor.first;
+                    })) return actor;
+                }
+                return MapPreview::AnimatedActor{};
+            };
+            const unsigned model=residents::speakerModel(name);
+            const auto actor=watch ? available(combat.speakers,0,1) : available(people.speakers,model,residents::female.size());
+            if (!actor.count) continue;
+            if (!npc.actor.count || npc.actor.first!=actor.first) {
+                if (npc.actor.count) map.setActorActive(npc.actor,false);
+                npc.actor=actor;
+                facePlayer(npc,eye,map);
+                map.setActorActive(actor,true);
+            }
             npc.namedFor=quest ? step : nullptr;
             npc.service=role;
-            npc.name=conversation(c,quest,role,nullptr).name;
+            npc.name=name;
         }
+        nearby.erase(std::remove_if(nearby.begin(),nearby.end(),[](const Speaker& npc) {
+            return !npc.actor.count;
+        }),nearby.end());
         const bool ring = c.current==Battle && c.progress[Battle]==0;
         if (ring && !alarm) {
             SDL_AudioSpec spec{};

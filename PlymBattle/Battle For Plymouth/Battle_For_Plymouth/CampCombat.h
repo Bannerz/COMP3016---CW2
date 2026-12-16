@@ -17,6 +17,21 @@ struct NpcCombatant {
     aiVector3D position;
     float yaw = 0.0f;
     float health = 0.0f;
+    enum class Loot { None, Pennies, Buckle, Taken };
+    Loot loot = Loot::None;
+    bool takeLoot(int& pennies, int& buckles) {
+        if (loot != Loot::Pennies && loot != Loot::Buckle) return false;
+        int& stack = loot == Loot::Buckle ? buckles : pennies;
+        if (stack >= 1000000) return false;
+        ++stack;
+        loot = Loot::Taken;
+        return true;
+    }
+    float weaponDraw = 0.0f;
+    void updateDraw(bool ready, float dt) {
+        weaponDraw = ready ? std::min(1.f, weaponDraw + dt / .42f)
+                           : std::max(0.f, weaponDraw - dt / .62f);
+    }
     float windup = 0.0f;
     float recovery = 0.0f;
     float flinch = 0.0f;
@@ -60,6 +75,9 @@ class CampCombat {
     };
 
     std::array<NpcCombatant, guardPosts.size()> bandits;
+    // Three spare placements per opponent share the original mesh and skin.
+    std::array<std::array<NpcCombatant,3>,guardPosts.size()> fallen;
+    std::array<std::size_t,guardPosts.size()> nextFallen{};
     std::vector<TownGuard> townGuards;
     Crime wanted = Crime::None;
     std::mt19937 morale{1450};
@@ -121,6 +139,8 @@ public:
     bool startWave(const aiVector3D& centre, const std::array<float,4>& strength,
         bool training, const PlayerPhysics& player, MapPreview& map, bool ambush=false);
     void endWave(MapPreview& map);
+    NpcCombatant* lootTarget(const aiVector3D& eye, float yaw, float pitch,
+        const PlayerPhysics& player);
     void load(MapPreview& map, const PlayerPhysics& player);
     void loadTownGuards(MapPreview& map, const PlayerPhysics& player);
     template<class Visitor>

@@ -11,6 +11,7 @@
 
 struct NpcActionPose {
     float weaponSwing = 0.0f;
+    float weaponDraw = 0.0f;
     float punchBlend = 0.0f;
     float punchReach = 0.0f;
     float punchTime = 0.0f;
@@ -18,6 +19,7 @@ struct NpcActionPose {
     bool leftPunch = false;
     aiVector3D recoil;
     bool injured = false;
+    float seatedBow = 0.f; // Nonzero for people seated on pews.
 };
 
 class SkeletalAnimation {
@@ -70,6 +72,12 @@ private:
     struct Leg { unsigned hip, knee, ankle, toe; };
     std::array<Leg, 2> legs{};
     unsigned pelvis = missingJoint;
+    unsigned beltJoint = missingJoint, handJoint = missingJoint;
+    bool carriedItem = false;
+    aiMatrix4x4 stowed, outward, gripFit;
+    std::array<unsigned,9> fingers{};
+    aiVector3D curlAxis;
+    aiVector3D grip, belt;
     unsigned chest = missingJoint;
     unsigned head = missingJoint;
     std::array<unsigned, RagdollRig::partCount> ragdollStart{};
@@ -161,7 +169,34 @@ private:
             aim(arm.shoulder,arm.elbow,{side*.42f,-1,i ? .52f : .85f});
             aim(arm.elbow,arm.hand,{i ? -.20f : .22f,i ? -.13f : -.94f,1});
         }
-        const auto shift=aiVector3D(0,.21f,0)-jointPosition(pelvis);
+        anchorPelvis(.21f);
+    }
+
+    // Actor origin is the bench surface. Pin the pelvis while the idle
+    // animation continues above it. Both feet face the sanctuary.
+    void poseSeated(float bow) {
+        if (pelvis == missingJoint) return;
+        const auto aim = [&](unsigned a, unsigned b, aiVector3D direction) {
+            if (a != missingJoint && b != missingJoint)
+                rotateBranch(a,aimRotation(jointPosition(b)-jointPosition(a),direction));
+        };
+        rotateBranch(chest,aiQuaternion(aiVector3D(1,0,0),bow));
+        rotateBranch(head,aiQuaternion(aiVector3D(1,0,0),bow*1.4f));
+        for (int i=0; i<2; ++i) {
+            const auto& leg=legs[i];
+            const float side=i ? 1.f : -1.f;
+            aim(leg.hip,leg.knee,{-side*.045f,-.12f,1});
+            aim(leg.knee,leg.ankle,{side*.04f,-1,.12f});
+            aim(leg.ankle,leg.toe,{side*.12f,-.47f,1});
+            const auto& arm=arms[i];
+            aim(arm.shoulder,arm.elbow,{side*.05f,-1,.28f});
+            aim(arm.elbow,arm.hand,{-side*.48f,-.97f,1});
+        }
+        anchorPelvis(.105f);
+    }
+
+    void anchorPelvis(float height) {
+        const auto shift=aiVector3D(0,height,0)-jointPosition(pelvis);
         for (auto& joint:globals) {
             joint.a4+=shift.x;
             joint.b4+=shift.y;
@@ -173,19 +208,25 @@ private:
     {
         if (arm.shoulder == missingJoint || arm.elbow == missingJoint || arm.hand == missingJoint) return;
         const auto shoulder = jointPosition(arm.shoulder);
-        const auto elbow = jointPosition(arm.elbow);
         const auto hand = jointPosition(arm.hand);
-        const float upper = (elbow - shoulder).Length(), lower = (hand - elbow).Length();
-        if (std::min(upper, lower) < 0.01f) return;
 
         // Solve the two-bone arm towards a chest-high fist with its elbow down and out.
         const auto fist = shoulder + aiVector3D(-side * (0.09f + 0.025f * reach),
             -0.10f + 0.09f * reach, 0.17f + 0.40f * reach);
-        const auto offset = hand + (fist - hand) * blend - shoulder;
+        reachArm(arm, hand + (fist - hand) * blend, {side * 0.75f, -1.0f, 0.0f});
+    }
+
+    void reachArm(const Arm& arm, const aiVector3D& target, const aiVector3D& pole, bool keepWrist = false)
+    {
+        const auto shoulder = jointPosition(arm.shoulder);
+        const auto elbow = jointPosition(arm.elbow);
+        const auto hand = jointPosition(arm.hand);
+        const float upper = (elbow - shoulder).Length(), lower = (hand - elbow).Length();
+        const auto offset = target - shoulder;
+        if (std::min(upper, lower) < .01f || offset.SquareLength() < .0001f) return;
         const float distance = std::max(std::abs(upper - lower) + .005f,
             std::min(upper + lower - .005f, offset.Length()));
         const auto direction = aiVector3D(offset).Normalize();
-        const aiVector3D pole(side * 0.75f, -1.0f, 0.0f);
         auto bend = pole - direction * (pole * direction);
         if (bend.SquareLength() < 0.0025f) {
             const aiVector3D forward(0.0f, 0.0f, 1.0f);
@@ -195,10 +236,70 @@ private:
         const float along = (upper * upper - lower * lower + distance * distance) / (2.0f * distance);
         const auto nextElbow = shoulder + direction * along +
             bend * std::sqrt(std::max(0.0f, upper * upper - along * along));
-        rotateBranch(arm.shoulder, aimRotation(elbow - shoulder, nextElbow - shoulder));
+        const auto lift = aimRotation(elbow - shoulder, nextElbow - shoulder);
+        rotateBranch(arm.shoulder, lift);
         const auto posedElbow = jointPosition(arm.elbow);
-        rotateBranch(arm.elbow, aimRotation(jointPosition(arm.hand) - posedElbow,
-            shoulder + direction * distance - posedElbow));
+        const auto fold = aimRotation(jointPosition(arm.hand) - posedElbow,
+            shoulder + direction * distance - posedElbow);
+        rotateBranch(arm.elbow, fold);
+        if (keepWrist)
+            rotateBranch(arm.hand, aiQuaternion(fold * lift).Conjugate());
+    }
+
+    static constexpr float pickup = .34f;
+
+    // The rig groups the three outer fingers under Ring. Bend both chains
+    // around the handle, then bring the thumb across the index finger.
+    void closeHand(float draw)
+    {
+        if (!draw || carriedItem || curlAxis.SquareLength() < .5f) return;
+        const float t = std::clamp((draw-.20f)/.17f,0.f,1.f);
+        const float amount = t*t*(3-2*t);
+        if (!amount) return;
+        const auto& wrist = globals[arms[0].hand];
+        const auto axis = (aiMatrix3x3(wrist)*curlAxis).Normalize();
+        const auto across = (aiMatrix3x3(wrist)*aiVector3D(.85f,0,-.52f)).Normalize();
+        constexpr float angles[] = {.90f,1.26f,1.26f, .96f,1.30f,1.31f, .38f,.55f,.55f};
+        for (unsigned i=0; i<fingers.size(); ++i)
+            rotateBranch(fingers[i],aiQuaternion(i<6 ? axis : across,amount*angles[i]));
+    }
+
+    // The authored equipment shares one grip in Hand_R space. Keep the entire
+    // assembly rigid, rotating around that grip rather than blending vertices.
+    aiMatrix4x4 poseDraw(float draw)
+    {
+        const auto& arm = arms[0];
+        const auto hip = globals[pelvis] * joints[beltJoint].inverseBind;
+        const auto held = globals[arm.hand] * joints[handJoint].inverseBind;
+        const auto anchor = hip * belt;
+        const auto palm = held * gripFit * grip;
+        const auto smooth = [](float t) { return t*t*(3.f-2.f*t); };
+        const float lift = smooth(std::max(0.f, (draw-pickup)/(1.f-pickup)));
+        const auto parked = hip * stowed;
+        if (draw <= 0) return inverseMesh * parked;
+        const auto drawn = held * gripFit;
+        const float reach = draw < pickup ? smooth(draw/pickup) : 1.f-lift;
+        // Turn the wrist with the prop throughout the lift. Before pickup
+        // the fingers approach the stationary grip at the belt.
+        aiQuaternion orientation;
+        const aiQuaternion start(aiMatrix3x3{parked}), end(aiMatrix3x3{drawn});
+        const aiQuaternion middle(aiMatrix3x3(hip * outward));
+        if (draw < pickup)
+            aiQuaternion::Interpolate(orientation,end,start,reach);
+        else if (lift < .5f)
+            aiQuaternion::Interpolate(orientation,start,middle,lift*2.f);
+        else
+            aiQuaternion::Interpolate(orientation,middle,end,lift*2.f-1.f);
+        rotateBranch(arm.hand,orientation.Normalize()*aiQuaternion(end).Conjugate());
+        const auto arc = aiVector3D(-.13f,.19f,.23f)*(4.f*lift*(1.f-lift));
+        const auto elbow = jointPosition(arm.elbow);
+        const auto pole = (elbow-jointPosition(arm.shoulder))*(1.f-reach) +
+            aiVector3D(-.32f,-.12f,-.35f)*reach;
+        const auto rotatedPalm = globals[arm.hand]*joints[handJoint].inverseBind*gripFit*grip;
+        const auto target = palm + (anchor-palm)*reach + arc;
+        reachArm(arm,jointPosition(arm.hand)+target-rotatedPalm,pole,true);
+        if (draw <= pickup) return inverseMesh*parked;
+        return inverseMesh*globals[arm.hand]*joints[handJoint].inverseBind*gripFit;
     }
 
 public:
@@ -276,6 +377,43 @@ public:
             ragdollStart[i] = jointIndex(RagdollRig::parts[i].bone);
             ragdollEnd[i] = jointIndex(RagdollRig::parts[i].tip);
         }
+        beltJoint = jointIndex("Pelvis");
+        handJoint = jointIndex("Hand_R");
+        if (beltJoint != missingJoint && handJoint != missingJoint) {
+            aiString material;
+            scene.mMaterials[mesh.mMaterialIndex]->Get(AI_MATKEY_NAME, material);
+            const std::string label = material.C_Str();
+            carriedItem = label.find("Sword ") == 0 || label.find("Cudgel ") == 0 ||
+                label == "Hewn ash cudgel";
+            // Local Z is up and positive Y points behind these exported characters.
+            const auto& hand = joints[handJoint].bind;
+            grip = hand * aiVector3D(-3.f,5.4f,3.5f);
+            belt = joints[beltJoint].bind * aiVector3D{} + aiVector3D(-.20f,.045f,.095f);
+            const auto axis = hand * aiVector3D(19.f,5.4f,-29.9f) - grip;
+            // Fit the shared prop to each model's knuckles in Hand_R space.
+            const auto index = jointIndex("Index_01_R"), ring = jointIndex("Ring_01_R");
+            if (index != missingJoint && ring != missingJoint) {
+                fingers = {nodeIndex("Index_01_R"),nodeIndex("Index_02_R"),nodeIndex("Index_03_R"),
+                           nodeIndex("Ring_01_R"),nodeIndex("Ring_02_R"),nodeIndex("Ring_03_R"),
+                           nodeIndex("Thumb_01_R"),nodeIndex("Thumb_02_R"),nodeIndex("Thumb_03_R")};
+                const auto& local = joints[handJoint].inverseBind;
+                const auto a = local * joints[index].bind * aiVector3D{};
+                const auto b = local * joints[ring].bind * aiVector3D{};
+                curlAxis = aiVector3D(0,a.y-b.y,a.z-b.z).Normalize();
+                const auto centre = hand * ((a+b)*.5f + aiVector3D(2.32f,.2f,.2f));
+                gripFit = aiMatrix4x4(aimRotation(axis,aiMatrix3x3(hand)*curlAxis).GetMatrix());
+                const auto offset = centre - gripFit*grip;
+                gripFit.a4=offset.x;
+                gripFit.b4=offset.y;
+                gripFit.c4=offset.z;
+            }
+            stowed = aiMatrix4x4(aimRotation(axis, {-.09f,.68f,-.74f}).GetMatrix());
+            outward = aiMatrix4x4(aimRotation(axis, {-.85f,-.5f,-.2f}).GetMatrix());
+            const auto shift = belt - stowed * grip;
+            stowed.a4 = shift.x;
+            stowed.b4 = shift.y;
+            stowed.c4 = shift.z;
+        }
         globals.resize(nodes.size());
         return true;
     }
@@ -329,14 +467,14 @@ public:
     }
 
     void applyRagdoll(const Palette& source, Palette& palette, const aiMatrix4x4& model,
-        const RagdollRig::Deltas& deltas) const
+        const RagdollRig::Deltas& deltas, float draw) const
     {
         const auto inverseModel = aiMatrix4x4(model).Inverse();
         RagdollRig::Deltas meshDeltas;
         for (unsigned i = 0; i < RagdollRig::partCount; ++i)
             meshDeltas[i] = inverseModel * deltas[i] * model;
         for (unsigned i = 0; i < joints.size(); ++i)
-            palette[i] = meshDeltas[joints[i].ragdollPart] * source[i];
+            palette[i] = meshDeltas[carriedItem && draw <= pickup ? 0 : joints[i].ragdollPart] * source[i];
     }
 
     void pose(double seconds, Palette& palette, double walkSeconds = 0.0, float walkBlend = 0.0f,
@@ -424,9 +562,18 @@ public:
             rotateBranch(head, aiQuaternion(aiVector3D(0, 1, 0), 0.36f * action.recoil.x) * pitch);
         }
         if (action.injured) poseInjured();
+        else if (action.seatedBow > 0) poseSeated(action.seatedBow);
+        closeHand(action.weaponDraw);
+        const bool drawing = action.weaponDraw < 1.f && handJoint != missingJoint && beltJoint != missingJoint
+            && arms[0].shoulder != missingJoint && arms[0].elbow != missingJoint
+            && (carriedItem || action.weaponDraw > 0.f);
+        const auto item = drawing ? poseDraw(action.weaponDraw) : aiMatrix4x4{};
         for (unsigned i = 0; i < joints.size(); ++i) {
             const Joint& joint = joints[i];
             palette[i] = inverseMesh * globals[joint.node] * joint.inverseBind;
+        }
+        if (carriedItem && handJoint != missingJoint) {
+            palette[handJoint] = drawing ? item : palette[handJoint]*gripFit;
         }
     }
 };

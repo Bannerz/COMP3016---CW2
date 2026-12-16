@@ -5,6 +5,7 @@
 #include "Peasants.h"
 #include "PlayerLocomotion.h"
 #include <cassert>
+#include <set>
 
 bool MapPreview::loadInstances(const char*, const std::vector<aiMatrix4x4>& transforms,
     std::vector<AnimatedActor>* actors) {
@@ -12,7 +13,11 @@ bool MapPreview::loadInstances(const char*, const std::vector<aiMatrix4x4>& tran
     for (const auto& t : transforms) actors->push_back({index++,1,t});
     return true;
 }
-void MapPreview::setActorActive(const AnimatedActor&,bool) {}
+static std::set<std::size_t> active;
+void MapPreview::setActorActive(const AnimatedActor& actor,bool enabled) {
+    if (enabled) active.insert(actor.first);
+    else active.erase(actor.first);
+}
 void MapPreview::setActorFrozen(const AnimatedActor&,bool) {}
 bool MapPreview::ragdollSegments(const AnimatedActor&,RagdollRig::Segments&) const { return false; }
 void MapPreview::beginRagdoll(const AnimatedActor&) {}
@@ -28,6 +33,17 @@ int main() {
     combat.load(map,player);
     combat.loadTownGuards(map,player);
     assert(combat.remaining()==4);
+    NpcCombatant guard;
+    guard.updateDraw(true,.21f);
+    assert(guard.weaponDraw>0 && guard.weaponDraw<1);
+    guard.updateDraw(true,.3f);
+    assert(guard.weaponDraw==1);
+    guard.updateDraw(false,.65f);
+    assert(guard.weaponDraw==0);
+    guard.loot=NpcCombatant::Loot::Buckle;
+    int pennies=0, buckles=0;
+    assert(guard.takeLoot(pennies,buckles) && buckles==1 && pennies==0);
+    assert(!guard.takeLoot(pennies,buckles));
     story::Campaign c;
     while (c.objective()) {
         const auto& step = *c.objective();
@@ -35,7 +51,7 @@ int main() {
             aiVector3D pos{step.place.x,0,step.place.z};
             assert(player.sampleStandingGround(pos.x,pos.z,pos.y));
             assert(player.trySetFeet({pos.x,pos.y+0.15f,pos.z},0.65f));
-            assert(combat.startWave(pos,c.opponents(),step.action==story::Duel,player,map));
+            assert(combat.startWave(pos,c.opponents(),step.action==story::Duel,player,map,c.watchAmbush()));
             assert(combat.remaining()==step.enemies);
             PlayerLocomotion locomotion;
             // The stationary test player turns towards the nearest active opponent.
@@ -57,7 +73,31 @@ int main() {
             }
             std::printf("%s, %d remaining\n",step.task,combat.remaining());
             assert(!combat.remaining());
+            std::vector<aiVector3D> bodies;
+            std::vector<std::size_t> ids;
+            combat.visitCombatants([&](const NpcCombatant& npc) {
+                if (npc.loot==NpcCombatant::Loot::Pennies) {
+                    bodies.push_back(npc.position);
+                    ids.push_back(npc.actor.first);
+                }
+            });
+            assert(bodies.size()==(step.action==story::Duel ? 0 : step.enemies));
             combat.endWave(map);
+            for (int i=0;i<12;++i)
+                combat.update(.033f,true,pos,1.6f,0,0,player,map,people,locomotion);
+            for (auto id : ids) assert(active.count(id));
+            if (c.watchAmbush()) {
+                for (auto point : bodies) {
+                    const auto eye = point + aiVector3D(0,1.6f,0);
+                    assert(!combat.lootTarget(eye,0,0,player));
+                    assert(!combat.lootTarget(eye+aiVector3D(0,5,0),0,1.5f,player));
+                    auto* target = combat.lootTarget(eye,0,1.5f,player);
+                    assert(target && target->takeLoot(pennies,buckles));
+                    assert(!target->takeLoot(pennies,buckles));
+                    assert(combat.lootTarget(eye,0,1.5f,player)!=target);
+                }
+                assert(pennies==step.enemies);
+            }
         }
         c.advance();
         if (c.current==story::Bells && !c.done(story::Honour)) assert(c.track(story::Honour));

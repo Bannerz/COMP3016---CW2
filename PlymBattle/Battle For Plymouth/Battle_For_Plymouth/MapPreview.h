@@ -187,7 +187,7 @@ private:
 
     Surface fallbackSurface(const aiScene& scene, const aiMaterial& material, MapTextures& loader);
 
-    void collectNodes(const aiNode* node, const aiMatrix4x4& parent, unsigned meshOffset);
+    void collectNodes(const aiNode* node, const aiMatrix4x4& parent, unsigned meshOffset, double phase);
 
 public:
     FlameBatch flames;
