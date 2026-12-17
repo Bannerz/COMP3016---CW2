@@ -55,6 +55,8 @@ Start **Blood and Iron** with Will at the Harbour Smithy. Follow the red trail t
 
 Save format 10 adds elapsed play time, enemies defeated and pennies earned. The game reads formats 1 through 9 and starts the new counters at zero for existing saves. The final summary also counts completed quests and discovered destinations. Older builds cannot open format 10.
 
+**Options → Display mode** is available from the title and pause menus. Use Left and Right or click the arrows to switch immediately. **Fullscreen** is the default and requests exclusive fullscreen at the desktop resolution. **Borderless window** fills the desktop. **Windowed** opens a resizable window. The game remembers your choice and applies it before the next splash screen.
+
 **Options** lets you adjust vertical field of view (50–90 degrees), head bob, hold or toggle sprint, sensitivity, VSync, FPS, shadows, draw distances and audio levels. **Controls** remaps twelve gameplay actions. Assigning an occupied key swaps the two actions. Inventory and dialogue keep their menu shortcuts. Settings are stored per Windows user.
 
 Press **M** or choose **Map** while paused. Scroll to zoom and right-drag to pan. Right-click to place a gold waypoint or right-click it again to clear it. Its distance is approximate because the map is hand illustrated. A custom pin gives directions only. Discover the twelve fast travel stops on foot, then double-click a discovered stop or select it and press **Enter**. The game checks the landing against live collision. See `Exploration.h` for destinations and map coordinates.

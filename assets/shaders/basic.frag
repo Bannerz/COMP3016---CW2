@@ -77,6 +77,8 @@ const int THATCH = 4;
 const int PAINTED_GROUND = 5;
 const int TERRAIN_RELIEF = 21;
 const int MINSTER_GLASS = 22;
+const int WINDOW_GLASS = 23;
+const int STILL_WATER = 24;
 const int LIMESTONE = 6;
 const int COASTAL_FOLIAGE = 7;
 const int TREE_LEAVES = 8;
@@ -1238,6 +1240,31 @@ void main()
 
     if (uMapPreview && !uGrassPass && (uMapTextureMode == OCEAN || uMapTextureMode == STREAM)) {
         fragColor = waterColor(uMapTextureMode == STREAM);
+        return;
+    }
+
+    if (uMapPreview && !uGrassPass && uMapTextureMode == WINDOW_GLASS) {
+        vec3 eye = normalize(uMapEye - vPosition);
+        vec3 n = normalize(cross(dFdx(vPosition), dFdy(vPosition)));
+        float grazing = pow(1.0 - min(abs(dot(n, eye)), 1.0), 4.0);
+        vec3 reflection = reflectedSky(reflect(-eye, n));
+        // The panes are thin boxes, so each face contributes a light tint.
+        fragColor = outdoorColor(displayColor(mix(vec3(.11,.21,.23), reflection, .68)));
+        fragColor.a = .085 + .24 * grazing;
+        return;
+    }
+    if (uMapPreview && !uGrassPass && uMapTextureMode == STILL_WATER) {
+        // Local containers have no connection to sea level or the terrain bed.
+        vec3 eye = normalize(uMapEye - vPosition);
+        vec3 ripple = waterWave(vPosition.xz, vec2(24., 13.), uSkyTime * 1.3, .0012)
+                    + waterWave(vPosition.xz, vec2(-17., 32.), uSkyTime * .9, .0007);
+        vec3 n = normalize(vec3(-ripple.x, 1., -ripple.y));
+        vec3 ray = reflect(-eye, n);
+        float fresnel = pow(1.0 - clamp(dot(n, eye), 0., 1.), 4.);
+        vec3 body = mix(vec3(.035,.105,.11), uMapTint, .35);
+        vec3 water = mix(body, reflectedSky(ray), .19 + .57 * fresnel);
+        water += vec3(.55,.49,.38) * pow(max(dot(ray, uSunDirection), 0.), 180.);
+        fragColor = outdoorColor(displayColor(water));
         return;
     }
 

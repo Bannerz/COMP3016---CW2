@@ -41,7 +41,8 @@ private:
     enum TextureMode {
         ColourOnly, AuthoredUV, Projected, Canvas, Thatch, PaintedGround, Limestone, CoastalFoliage,
         TreeLeaves, TreeBark, Ocean = 12, Stream, ForestCard, DevonBank, GrassClump,
-        ShrubFoliage, StreamBank, FireAuthored, BushCard, TerrainReliefGround, MinsterGlass
+        ShrubFoliage, StreamBank, FireAuthored, BushCard, TerrainReliefGround, MinsterGlass,
+        WindowGlass, StillWater
     };
 
     struct Surface {
@@ -128,6 +129,7 @@ private:
     std::vector<std::size_t> loosePlacements;
     std::vector<std::size_t> movingPlacements;
     std::vector<std::size_t> waterPlacements;
+    std::vector<std::size_t> visibleWindows;
     std::size_t indexedPlacements = 0;
     struct WoodlandBatch {
         unsigned meshIndex;
@@ -265,6 +267,7 @@ public:
 
     void drawAnimatedShadows(GLint modelLocation, const aiMatrix4x4& lightClip) const;
 
+    void drawWindows(GLint modelLocation, GLint textureModeLocation, const aiVector3D& eye);
     void draw(GLint modelLocation, GLint tintLocation, GLint textureModeLocation,
         const aiVector3D& eye, float yaw, float pitch, float aspect, int width, int height,
         float sceneryDistance);

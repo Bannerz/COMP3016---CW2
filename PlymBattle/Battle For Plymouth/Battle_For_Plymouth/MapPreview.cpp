@@ -529,16 +529,26 @@ bool MapPreview::upload(const aiScene* scene,
         if (meshName.find("Woodland ground leaves") == 0) mesh.woodlandDrawDistance = 100.0f;
         const bool ocean = name.find("Muted estuarine water") == 0;
         const bool stream = name.find("Freshwater stream") == 0;
+        // Blender adds numeric suffixes to duplicated materials. Keep lanterns
+        // and the Minster's painted glass on their authored lighting paths.
+        const auto baseName = name.substr(0, name.find('.'));
+        const bool pane = baseName == "Crown glass" || baseName == "Glass" ||
+            baseName == "Fishery | horn panes";
+        const bool stillWater = baseName == "Water" || baseName == "Sutton craft | spring water" ||
+            baseName == "Pigsty | water" || baseName == "Stable | water" ||
+            baseName == "Smith | quench water" || baseName == "Castle | well water";
         const bool relief = name == "Plymouth ground | relief";
-        mesh.castsShadow = !ocean && !stream && !wildflower;
+        mesh.castsShadow = !ocean && !stream && !wildflower && !pane && !stillWater;
         unsigned uvChannel = 0;
         if (relief && !reliefPaint) {
             float region[4];
             reliefPaint = groundPaint(region);
         }
-        const auto texture = relief ? reliefPaint : ocean || stream ? 0 :
+        const auto texture = relief ? reliefPaint : ocean || stream || pane || stillWater ? 0 :
             textureLoader.authored(*scene, *source, uvChannel, textures);
-        if (ocean || stream) {
+        if (pane || stillWater) {
+            mesh.surface = {0, pane ? WindowGlass : StillWater};
+        } else if (ocean || stream) {
             mesh.surface = {0, ocean ? Ocean : Stream};
         } else if (texture) {
             auto mode = AuthoredUV;
@@ -1072,19 +1082,27 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
                 reinterpret_cast<const void*>(tile.firstIndex * sizeof(unsigned)));
         }
     };
+    visibleWindows.clear();
+    const auto deferWindow = [&](const Placement& placement, const Mesh& mesh) {
+        if (mesh.surface.mode != WindowGlass) return false;
+        visibleWindows.push_back(&placement - placements.data());
+        return true;
+    };
     const auto drawVisible = [&](const Placement& placement) {
         if (placement.hidden) return;
         if (terrainLod.ready() && &placement == &placements[terrainPlacement]) return;
         const Mesh& mesh = meshes[placement.meshIndex];
         const auto mode = mesh.surface.mode;
         const bool landscape = mode == PaintedGround || mode == Ocean || mode == Stream;
-        if (mesh.indexCount && visible(placement.bounds, landscape ? 0.0f : meshDistance(mesh)))
+        if (mesh.indexCount && visible(placement.bounds, landscape ? 0.0f : meshDistance(mesh))
+            && !deferWindow(placement, mesh))
             drawPlacement(placement, mesh);
     };
     const auto batchVisible = [&](const Placement& placement) {
         if (placement.hidden) return;
         const auto& mesh = meshes[placement.meshIndex];
         if (!mesh.indexCount || !visible(placement.bounds, meshDistance(mesh))) return;
+        if (deferWindow(placement, mesh)) return;
         if (placement.highlighted) { drawPlacement(placement,mesh); return; }
         auto& batch = visibleByMesh[placement.meshIndex];
         if (batch.empty()) activeMeshes.push_back(placement.meshIndex);
@@ -1275,6 +1293,29 @@ void MapPreview::draw(GLint modelLocation, GLint tintLocation, GLint textureMode
     for (auto i : waterPlacements) drawVisible(placements[i]);
     glUniform1i(textureModeLocation, ColourOnly);
     glUniform3f(windBendLocation, 0.0f, 0.0f, 0.0f);
+}
+
+void MapPreview::drawWindows(GLint modelLocation, GLint textureModeLocation, const aiVector3D& eye)
+{
+    if (visibleWindows.empty()) return;
+    std::sort(visibleWindows.begin(), visibleWindows.end(), [&](std::size_t a, std::size_t b) {
+        return (placements[a].bounds.centre - eye).SquareLength() >
+               (placements[b].bounds.centre - eye).SquareLength();
+    });
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_FALSE);
+    glUniform1i(textureModeLocation, WindowGlass);
+    for (auto i : visibleWindows) {
+        const auto& placement = placements[i];
+        const auto& mesh = meshes[placement.meshIndex];
+        uploadModel(modelLocation, placement.transform);
+        glBindVertexArray(mesh.vao);
+        glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_INT, nullptr);
+    }
+    glUniform1i(textureModeLocation, ColourOnly);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
 }
 
 void MapPreview::release()
