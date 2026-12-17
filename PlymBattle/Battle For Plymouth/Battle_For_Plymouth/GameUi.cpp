@@ -21,7 +21,9 @@ constexpr UiColour panel{0.045f, 0.048f, 0.053f, 0.96f};
 constexpr UiColour border{0.52f, 0.42f, 0.28f, 0.92f};
 constexpr UiColour questMarkerColour{0.45f, 0.80f, 1.0f, 1.0f};
 constexpr UiColour woundRed{0.85f, 0.24f, 0.18f, 1.0f};
-constexpr UiRect mapView{36, 38, 464, 464};
+// The ivy covers roughly the outer 9% of the frame on each side.
+constexpr UiRect mapFrame{29, 31, 478, 478};
+constexpr UiRect mapView{69, 71, 398, 398};
 constexpr UiRect closeMap{826, 47, 94, 32};
 constexpr int displayRow = 6;
 constexpr int musicVolumeRow = 7;
@@ -435,9 +437,9 @@ void GameUi::activate(int direction)
 const char* GameUi::inventoryBlockReason() const
 {
     if (!campaign->bag.items[selected]) return "None carried";
-    if (!canUseItems) return "Return to walking mode first";
+    if (!canUseItems) return "Only available on foot";
     if (story::goods[selected].healing) return health>=1 ? "Health is full" : nullptr;
-    return canTrade ? nullptr : "Visit Nell at the market outside combat";
+    return canTrade ? nullptr : "Trading unavailable";
 }
 
 bool GameUi::handle(const SDL_Event& event)
@@ -781,7 +783,7 @@ UiRect GameUi::mapPin(int index) const
 {
     const auto image=mapImageRect();
     const auto& point=travelPoints[index];
-    return {image.x+point.u*image.w-11, image.y+point.v*image.h-26, 22, 16};
+    return {image.x+point.u*image.w-11, image.y+point.v*image.h-23, 22, 13};
 }
 
 void GameUi::selectDestination(int index)
@@ -977,7 +979,7 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
     canvas.backdrop();
     drawMenuPlate(layout.rect({516, 25, 424, 506}), layout.scale);
     fill({34, 36, 468, 468}, border);
-    fill(mapView, panel);
+    fill({36,38,464,464}, panel);
     if (mapTexture) {
         const auto viewport = layout.rect(mapView);
         GLint oldScissor[4]{};
@@ -993,15 +995,20 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
         for (int i=0; i<travelCount; ++i) {
             if (!explored || !explored->known(i)) continue;
             const auto pin=mapPin(i);
-            fill({pin.x+10,pin.y+16,2,10},ink);
+            fill({pin.x+10,pin.y+pin.h,2,10},ink);
+        }
+        // Draw labels over all stems where the harbour stops are close.
+        for (int i=0; i<travelCount; ++i) {
+            if (!explored || !explored->known(i)) continue;
+            const auto pin=mapPin(i);
             fill(pin,ink);
-            fill({pin.x+1,pin.y+1,20,14},i==mapSelection ? gold : border);
-            text(std::to_string(i+1),pin.x+11,pin.y+8,13,i==mapSelection ? ink : UiColour{1,1,1,1});
+            fill({pin.x+1,pin.y+1,pin.w-2,pin.h-2},i==mapSelection ? gold : border);
+            text(std::to_string(i+1),pin.x+11,pin.y+pin.h/2,13,i==mapSelection ? ink : UiColour{1,1,1,1});
         }
         const auto position = mapPosition(worldX, worldZ);
         if (position[0] >= 0 && position[0] <= 1 && position[1] >= 0 && position[1] <= 1) {
-            const float x = image.x + position[0] * image.w;
-            const float y = image.y + position[1] * image.h;
+            const float x = image.x + std::clamp(position[0] * image.w, 16.f, image.w-16.f);
+            const float y = image.y + std::clamp(position[1] * image.h, 16.f, image.h-16.f);
             if (compassMarkerTexture)
                 canvas.imageRotated(layout.rect({x - 13, y - 13, 26, 26}), compassMarkerTexture, 1, -yaw);
         }
@@ -1022,11 +1029,7 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
     } else {
         text("Map artwork unavailable", 268, 270, 25, muted);
     }
-    if (mapFrameTexture) {
-        const float frameSize = mapView.w * 1.03f;
-        const float inset = (mapView.w - frameSize) * 0.5f;
-        canvas.image(layout.rect({mapView.x + inset, mapView.y + inset, frameSize, frameSize}), mapFrameTexture);
-    }
+    if (mapFrameTexture) canvas.image(layout.rect(mapFrame), mapFrameTexture);
 
     text("Map of Plymouth", 658, 64, 34, gold);
     if (menuButtonTexture) canvas.image(layout.rect(closeMap), menuButtonTexture);
@@ -1043,20 +1046,16 @@ void GameUi::drawMap(float width, float height, float worldX, float worldZ, floa
         text(std::to_string(i+1),566,row.y+12,16,gold);
         text(travelPoints[i].name,738,row.y+12,17,mapSelection==i ? gold : muted);
     }
-    if (known<=10) text("Visit places on foot to unlock travel.",728,395,16,muted);
     if (questObjective) text(questObjective, 268, 523, 15, gold);
     fill({537,420,383,1},border);
     if (mapSelection>=0) {
         text(travelPoints[mapSelection].description,728,442,16,gold);
-        text(travelFailed ? "Arrival blocked. Choose another marker." :
-            !travelAvailable ? "Fast travel unavailable" : "Press E or double-click to travel",728,466,16,muted);
-    } else {
-        text("Select a destination or a numbered pin",728,452,16,muted);
+        text(travelFailed ? "Arrival blocked" :
+            !travelAvailable ? "Fast travel unavailable" : "Travel   E",728,466,16,muted);
     }
     if (compassMarkerTexture)
         canvas.imageRotated(layout.rect({546,481,16,16}),compassMarkerTexture,1,-yaw);
     text("Your position (approx.)",684,489,15,muted);
-    if (mapTexture) text("Scroll zoom    Right-drag pan    Right-click set / clear pin",728,511,15,muted);
 }
 
 void GameUi::drawTitleBackground(float width, float height)
@@ -1129,7 +1128,6 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
                 label(rows[j],r.x+(r.w+23)/2,r.y+19+(float(j)-.5f*float(rows.size()-1))*16,
                     16,!topic.enabled ? muted : focus ? UiColour{1,.94f,.8f,1} : gold);
         }
-        label(answered ? "Hold Space to leave    Esc   Leave" : "Up / Down   Select       E   Reply       Esc   Leave",706,497,15,muted);
         canvas.end();
         return;
     }
@@ -1357,7 +1355,6 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             text(name,102+canvas.textWidth(name,18*layout.scale)/(2*layout.scale),y,18,colour);
             text("x"+std::to_string(bag.items[i]),269,y,17,colour);
         }
-        text("Select with click, wheel or arrows",174,399,15,muted);
 
         const auto& item=story::goods[selected];
         const bool food=item.healing>0;
@@ -1369,11 +1366,8 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             "Sells for "+std::to_string(item.price)+" pennies each",465,277,20,gold);
         const char* reason=inventoryBlockReason();
         if (reason) text(reason,465,315,16,muted);
-        else text(food ? "Eat to recover health" : "Sell to Nell at the market",465,315,16,muted);
         button(inventoryAction,food ? "Eat one    E" : "Sell one    E",!reason);
         if (!inventoryNotice.empty()) text(inventoryNotice,465,399,15,muted);
-        else if (!reason) text(food ? std::string("Quick eat in play    ")+keyLabel(SDL_SCANCODE_H) :
-            "Double-click a stack to sell one",465,399,15,muted);
 
         text("Equipment",770,101,21,gold);
         const auto condition=[](float n) -> std::string {
@@ -1418,7 +1412,7 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         text("Pennies earned     "+std::to_string(earnings),480,269,21,muted);
         text("Places discovered     "+std::to_string(explored->destinations.count()),480,306,21,muted);
         text("Minutes played     "+std::to_string(minutes),480,343,21,muted);
-        text("Press any key to continue exploring",480,409,17,gold);
+        text("Continue exploring",480,409,17,gold);
         canvas.end();
         return;
     }
@@ -1441,7 +1435,6 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
             text(std::string(mark)+story::book[i].title,196,y,17,i==page ? gold : muted);
         }
         text("Close   J",845,490,17,gold);
-        text("Left / Right   Sections     Wheel or arrows   Quests",495,490,16,muted);
         if (page<0) {
             text("No quests in this section",636,237,22,muted);
             canvas.end();
@@ -1542,11 +1535,8 @@ void GameUi::draw(float yaw, bool showCompass, float worldX, float worldZ, float
         else fill(r, panel);
         text(label, r.x + r.w * 0.5f, r.y + r.h * 0.5f, 26, highlighted ? gold : muted);
     }
-    if (screen == Screen::Options) {
-        if (menuNotice && !editingKeys) text(menuNotice,480,512,17,gold);
-        else text(editingKeys ? "Letters, digits or Space    I, J, M and G reserved    Esc cancels    Duplicate keys swap" :
-             "F5   Save     F9   Load     F10   Hide HUD     Ctrl   Hold crouch     Shift   Sprint",480,512,17,muted);
-    }
+    if (screen == Screen::Options && menuNotice && !editingKeys)
+        text(menuNotice,480,512,17,gold);
     if (screen == Screen::Pause && menuNotice) text(menuNotice, 480, 492, 19, gold);
     canvas.end();
 }

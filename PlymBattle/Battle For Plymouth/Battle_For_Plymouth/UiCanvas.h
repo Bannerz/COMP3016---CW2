@@ -16,7 +16,8 @@ using UiColour = std::array<float, 4>;
 class UiCanvas {
     struct Label {
         GLuint texture = 0;
-        int width = 0;
+        int textureWidth = 0;
+        int layoutWidth = 0;
     };
 
     GLuint program = 0, vao = 0;

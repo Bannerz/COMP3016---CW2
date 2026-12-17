@@ -199,7 +199,11 @@ UiCanvas::Label UiCanvas::makeLabel(const std::string& text, int pixelHeight)
     SIZE size{};
     GetTextExtentPoint32A(dc, text.c_str(), static_cast<int>(text.size()), &size);
     const int padding = labelPadding(pixelHeight);
-    const int width = (std::max(1L, size.cx) + padding + 3) & ~3;
+    const int layoutWidth = (std::max(1L, size.cx) + padding + 3) & ~3;
+    // GDI measures advances. Georgia's serifs can extend beyond either end
+    // of that span. Keep the extra transparent pixels out of menu layout.
+    const int margin = (pixelHeight / 4 + 3) & ~3;
+    const int width = layoutWidth + 2 * std::max(4, margin);
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth = width;
@@ -214,8 +218,9 @@ UiCanvas::Label UiCanvas::makeLabel(const std::string& text, int pixelHeight)
         std::memset(pixels, 0, static_cast<std::size_t>(width) * pixelHeight * 4);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(255, 255, 255));
-        RECT rect{0, 0, width, pixelHeight};
-        DrawTextA(dc, text.c_str(), -1, &rect, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+        // Draw the exact run measured above without a second formatting pass.
+        TextOutA(dc, (width - size.cx) / 2, (pixelHeight - size.cy) / 2,
+            text.data(), static_cast<int>(text.size()));
         GdiFlush();
         const auto* bgra = static_cast<const unsigned char*>(pixels);
         std::vector<unsigned char> coverage(static_cast<std::size_t>(width) * pixelHeight);
@@ -236,7 +241,7 @@ UiCanvas::Label UiCanvas::makeLabel(const std::string& text, int pixelHeight)
         DeleteObject(font);
     }
     DeleteDC(dc);
-    return {texture, width};
+    return {texture, width, layoutWidth};
 }
 
 void UiCanvas::begin(float viewportWidth, float viewportHeight)
@@ -368,7 +373,7 @@ UiCanvas::Label UiCanvas::labelFor(const std::string& value, int pixelHeight, Te
 int UiCanvas::textWidth(const std::string& value, float size, TextSlot slot)
 {
     if (value.empty() || size<=0) return 0;
-    return labelFor(value,std::max(1,int(std::lround(size))),slot).width;
+    return labelFor(value,std::max(1,int(std::lround(size))),slot).layoutWidth;
 }
 
 void UiCanvas::fitText(TextBlock& block, const std::string& value, float size, float maxWidth)
@@ -418,7 +423,7 @@ void UiCanvas::text(const std::string& value, float centreX, float centreY, floa
     const int pixelHeight = std::max(1, static_cast<int>(std::lround(size)));
     const Label label=labelFor(value,pixelHeight,slot);
     if (!label.texture) return;
-    const float w = static_cast<float>(label.width);
+    const float w = static_cast<float>(label.textureWidth);
     const float h = static_cast<float>(pixelHeight);
     quad({std::round(centreX - w * 0.5f), std::round(centreY - h * 0.5f), w, h},
         colour, 2, label.texture);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bitset>
 #include <cmath>
@@ -35,39 +36,51 @@ inline constexpr std::array<TravelPoint, 12> travelPoints{{
 }};
 inline constexpr int travelCount = static_cast<int>(travelPoints.size());
 
-inline std::array<float, 2> mapPosition(float x, float z)
+// Each triangle uses the same landmarks in world and artwork space. The
+// four corner anchors cover the entire terrain beyond the fast travel stops.
+inline std::array<float,2> project(float x, float y, bool inverse)
 {
-    // Start with a north-up scale, then interpolate offsets from the nearest
-    // landmarks. The artwork varies in scale, especially around the harbour.
-    constexpr float xScale = 1.0f / 2400;
-    constexpr float zScale = 1.0f / 2900;
-    float sum = 0.0f, u = 0.0f, v = 0.0f;
-    for (const auto& point : travelPoints) {
-        const float dx = x - point.x, dz = z - point.z;
-        const float distanceSquared = dx * dx + dz * dz;
-        if (distanceSquared < 1.0f) return {point.u, point.v};
-        const float weight = 1.0f / distanceSquared;
-        u += (point.u + dx * xScale) * weight;
-        v += (point.v + dz * zScale) * weight;
-        sum += weight;
+    struct Anchor { double x,z,u,v; };
+    static constexpr auto anchors = [] {
+        std::array<Anchor,16> points{};
+        for (int i=0; i<12; ++i) {
+            const auto& p=travelPoints[i];
+            points[i]={p.x,p.z,p.u,p.v};
+        }
+        points[12]={-1500,-1500,0,0};
+        points[13]={ 1500,-1500,1,0};
+        points[14]={ 1500, 1500,1,1};
+        points[15]={-1500, 1500,0,1};
+        return points;
+    }();
+    // Delaunay triangulation of the original twelve stops and the corners.
+    static constexpr int triangles[][3]={
+        {0,1,8}, {0,1,11}, {0,3,4}, {0,3,6}, {0,4,8},
+        {0,6,11}, {1,5,8}, {1,5,11}, {2,6,11}, {2,6,15},
+        {2,10,11}, {2,10,14}, {2,14,15}, {3,4,7}, {3,6,15},
+        {3,7,12}, {3,12,15}, {4,7,12}, {4,8,12}, {5,8,9},
+        {5,9,14}, {5,10,11}, {5,10,14}, {8,9,13}, {8,12,13},
+        {9,13,14},
+    };
+    const auto point=[&](int i) {
+        const auto& p=anchors[i];
+        return inverse ? Anchor{p.u,p.v,p.x,p.z} : p;
+    };
+    for (const auto& triangle : triangles) {
+        const auto a=point(triangle[0]), b=point(triangle[1]), c=point(triangle[2]);
+        const double bx=b.x-a.x, bz=b.z-a.z, cx=c.x-a.x, cz=c.z-a.z;
+        const double det=bx*cz-bz*cx;
+        const double s=((x-a.x)*cz-(y-a.z)*cx)/det;
+        const double t=(bx*(y-a.z)-bz*(x-a.x))/det;
+        if (s < -1e-6f || t < -1e-6f || s+t > 1.000001f) continue;
+        const double r=std::max(0.0,1-s-t);
+        return {float(r*a.u+s*b.u+t*c.u), float(r*a.v+s*b.v+t*c.v)};
     }
-    return {u / sum, v / sum};
+    return {-1,-1}; // Outside the world.
 }
 
-// Invert the illustrated map once per click. A fixed X/Z target keeps the
-// bearing stable as the player crosses between landmark correction regions.
-inline std::array<float,2> pinPosition(float u,float v)
-{
-    float x=(u-.5f)*2400, z=(v-.5f)*2900;
-    for (int i=0;i<12;++i) {
-        const auto projected=mapPosition(x,z);
-        const float dx=(u-projected[0])*2400, dz=(v-projected[1])*2900;
-        if (dx*dx+dz*dz<1) break;
-        x+=dx*.8f;
-        z+=dz*.8f;
-    }
-    return {x,z};
-}
+inline std::array<float,2> mapPosition(float x,float z) { return project(x,z,false); }
+inline std::array<float,2> pinPosition(float u,float v) { return project(u,v,true); }
 
 struct Progress {
     static constexpr int size = 128;

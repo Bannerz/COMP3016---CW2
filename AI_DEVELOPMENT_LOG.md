@@ -1233,3 +1233,27 @@ A separate full export from the saved Blender layout published a new set of pack
 **AI contribution** — AI added a display mode selector to the title and pause menus. The game reads preferences before showing the splash, defaults to fullscreen for older settings and saves the chosen mode after the key bindings.
 
 **Verification** — Release x64 built. A temporary SDL test with isolated preferences checked startup with legacy settings, switching by keyboard and mouse, restoring saved modes and relative mouse capture after resuming. SDL reported 2940 × 1846 for both fullscreen modes and 960 × 540 for the initial window.
+
+### AI-111 — Window glass and container water (16 December 2026)
+
+**Request** — Make building windows see-through and correct black water in wells and buckets.
+
+**AI contribution** — AI identified pane and container materials in the exported world, deferred visible panes until after scenery and sky rendering, and added tinted alpha blending without depth writes. Small water surfaces use their authored colour, fine ripples and sky reflections independent of the ocean depth map.
+
+**Verification** — Release x64 built. A temporary OpenGL test rendered sample triangles with three pane and six water material names. The panes retained background colour and left depth unchanged. Water produced visible colour and wrote depth. Three sampled openings in a house in part_1 had clear sightlines through the wall geometry. Full in-game visual review remains outstanding.
+
+### AI-112 — Text clipping and map edges (16 December 2026)
+
+**Request** — Fix cut-off words across the UI, fit the existing map inside its illustrated frame and show examples.
+
+**AI contribution** — AI separated text texture margins from layout widths and switched to drawing the measured run with TextOutA. It fitted the original artwork to the frame opening and used the travel landmarks and terrain corners for a reversible coordinate mapping. It separated the neighbouring harbour pin labels and added a grid test to CampaignSaveTest.
+
+**Verification** — Release x64 built. A temporary OpenGL test checked 2,070 labels across 69 pixel heights. Horizontal edge contacts fell from 27 to zero. The save test passed 62 round trips and 14,641 map coordinate checks. A temporary renderer captured inventory, dialogue, names and the fully revealed map with sample data. These are UI checks, not player progress or playtest evidence.
+
+### AI-113 — Menu text (16 December 2026)
+
+**Request** — Remove instructional tips such as the inventory selection instructions.
+
+**AI contribution** — AI removed navigation hints and redundant instructions from the inventory, map, journal, dialogue, options and controls. Action labels and availability messages remain.
+
+**Verification** — Release x64 built. A temporary OpenGL preview rendered the inventory, map and dialogue using sample data without GL errors.

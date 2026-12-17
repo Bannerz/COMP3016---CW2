@@ -60,6 +60,13 @@ int main(int argc, char** argv) {
     assert(SDL_SaveFile(path.c_str(),oldBytes.data(),oldBytes.size()));
     assert(GameSave::read(path,loaded) && loaded.explored.destinations.none());
 
+    // Include every edge and corner, where the old scale lost the player.
+    for (int x=-1500;x<=1500;x+=25) for (int z=-1500;z<=1500;z+=25) {
+        const auto uv=exploration::mapPosition(float(x),float(z));
+        assert(uv[0]>=0 && uv[0]<=1 && uv[1]>=0 && uv[1]<=1);
+        const auto pin=exploration::pinPosition(uv[0],uv[1]);
+        assert(std::hypot(pin[0]-x,pin[1]-z)<.02f);
+    }
     for (auto& stop : exploration::travelPoints) {
         const auto pin=exploration::pinPosition(stop.u,stop.v);
         assert(std::hypot(pin[0]-stop.x,pin[1]-stop.z)<2.f);

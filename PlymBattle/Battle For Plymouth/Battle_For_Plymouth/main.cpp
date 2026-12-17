@@ -1651,6 +1651,7 @@ static const char* runWorld(SDL_Window* window, UiCanvas& uiCanvas, GameUi& ui, 
             glUniform1i(skyPassLocation, 0);
             glDepthFunc(GL_LESS);
             glDepthMask(GL_TRUE);
+            map.drawWindows(modelLocation, mapTextureModeLocation, {bobbedEyeX, bobbedEyeY, bobbedEyeZ});
             map.flames.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ},campaignScene.fires);
             blood.draw({bobbedEyeX, bobbedEyeY, bobbedEyeZ}, mapYaw, mapPitch);
             if (canWalk && !flying && !ui.talking()) {
