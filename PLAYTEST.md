@@ -54,3 +54,16 @@ This log records my observations from playing or reviewing Battle for Plymouth d
 | Melee targeting and pursuit | I wanted soft targeting when in combat. Enemies gave up too quickly when I broke line of sight. | I added longer NPC pursuit and a search phase after enemies lost sight of me. |
 | Sprint stamina | Traversing the map took too long with the current stamina drain | I reduced the stamina cost of sprinting. |
 
+## Full campaign and side quests · December 2026
+
+I played through the entire campaign and completed every side quest on a **Steam Deck using a controller**. The full run took about an hour. I was happy with the amount of content, and I got through the final battle after an earlier attempt had stalled because the game didn't recognise the quay as open ground.
+
+| Playtest | What I observed | Follow-up |
+| --- | --- | --- |
+| Ships and the invasion | I didn't see the galleon models during my playthrough. | The game now places one galleon in the harbour and two offshore. Two more appear during the invasion. |
+| Sutton Quay | The paths leading inland from the main quay had no collision. There was also a sharp drop behind the quay that made it look disconnected from the town. | The three stone paths had downward-facing surfaces. Their faces were corrected in Blender and the exported assets, and the ground behind the quay was raised and blended into the surrounding streets. |
+
+**Reflection.** Finishing the campaign showed me that I could now get through the quay battle with a controller, but the paths leading away from it still needed work. For the next Steam Deck test, I'll walk each approach in both directions and check the view from the quay before and during the invasion.
+
+**Automated checks after the playthrough.** The player controller crossed all three stone paths and both timber jetties in both directions. All 108 objective location checks passed, and the ship placements had sufficient water depth. I haven't yet retested these changes on the Steam Deck.
+

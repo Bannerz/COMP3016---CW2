@@ -4,13 +4,11 @@
 
 Open `PlymBattle/Battle For Plymouth/Battle For Plymouth.sln` in **Visual Studio 2022 or 2026** with **Desktop development with C++**, the MSVC x64 tools, a Windows SDK and **C++ CMake tools for Windows**. The build uses the CMake included with Visual Studio when available. On lab PCs, use a writable local checkout. Build **Release | x64** for playtesting or **Debug | x64** for debugging.
 
-If double-clicking the solution opens Visual Studio 2019, start Visual Studio 2022 or 2026 from the Start menu and open the solution from **File > Open > Project/Solution**. On a fresh checkout, build once to install the Assimp headers used by IntelliSense.
+On a fresh checkout, build once to install the Assimp headers used by IntelliSense.
 
 The first build compiles Assimp and PhysX from the source in the repository, restores the SDL3 x64 development files and caches dependencies under `build/dependencies`. vcpkg also restores the pinned libwebp package into `build/dependencies/vcpkg_installed`; all downloaded and compiled dependencies stay under the ignored `build` folder and are regenerated for the local machine. This uses the local Visual Studio toolset and may take several minutes. For an offline build, place the official [SDL3-devel-3.4.16-VC.zip](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.16) at `build/dependencies/downloads/SDL3-devel-3.4.16-VC.zip` before building. The setup verifies its SHA-256 checksum. vcpkg must be available through the Visual Studio C++ installation, and the first restore requires network access. The decoder is statically linked, so the game bundle does not need an extra WebP DLL. Streamed chunk textures are stored as WebP; the loader resolves them through the existing texture paths in packed models.
 
 The build uses the runtime map in `assets/world`. Streamed-world textures, embedded GLB textures, UI and other color artwork use WebP; grayscale terrain and path masks remain lossless PNG data. Blender GLB export scripts emit WebP textures so regenerated models retain the same compact format. If your checkout is missing the map folder, copy it from a working checkout or export it in Blender as described below. The lab assets ZIP can also restore the map and the SDL3 download cache when extracted at the repository root.
-
-Edit the files in the repository's `assets` folder. It contains `ui` for menus and HUD art, `weapons` for the sword preview, `people` for character models, `shaders` for GLSL, `terrain` for the grass mask, and `world` for the generated map, collision, metadata and ambience.
 
 The build writes the game and its DLLs to `build/x64/Release` or `build/x64/Debug` and copies assets into the matching `assets` subfolder. Run `Battle_For_Plymouth.exe` from that bundle. It resolves assets beside the executable, including when launched from another folder.
 
@@ -69,7 +67,7 @@ Arne Claus designed the SDL logo. Jeremy Kratz designed the C++ logo for the Sta
 
 ## Music
 
-`assets/audio/music` contains the MP3 tracks re-encoded at 128 kbps to reduce the package size; their metadata and embedded cover art are retained. Windows Media Foundation decodes the files and SDL streams them in the background. This reduced the five tracks by about 6.9 MiB (31%). **Stone-Hall Resonance 1** loops on the title screen and during initial loading. **Stone-Hall Resonance 2** loops in the world. **Aah** plays once when the player walks into St Andrews Minster and fades back to the exploration track at the end of the cue or on exit. **The Charge at Dawn** is assigned to the battle state on `GameAudio::update` for future combat integration. Track changes crossfade over 1.1 seconds. Transitions away from the church cue use a 0.4-second fade. [Media Foundation Source Reader](https://learn.microsoft.com/en-us/windows/win32/medfound/processing-media-data-with-the-source-reader)
+`assets/audio/music` contains the MP3 tracks re-encoded at 128 kbps to reduce the package size. Windows Media Foundation decodes the files and SDL streams them in the background. This reduced the five tracks by about 6.9 MiB (31%). **Stone-Hall Resonance 1** loops on the title screen and during initial loading. **Stone-Hall Resonance 2** loops in the world. **Aah** plays once when the player walks into St Andrews Minster and fades back to the exploration track at the end of the cue or on exit. **The Charge at Dawn** is assigned to the battle state on `GameAudio::update` for future combat integration. Track changes crossfade over 1.1 seconds. Transitions away from the church cue use a 0.4-second fade. [Media Foundation Source Reader](https://learn.microsoft.com/en-us/windows/win32/medfound/processing-media-data-with-the-source-reader)
 
 ## Sound effects
 
